@@ -51,6 +51,32 @@ def _validate_base_url(v: str) -> str:
 BaseUrl = Annotated[str, AfterValidator(_validate_base_url)]
 
 
+def _validate_api_url(v: str) -> str:
+    """Full http(s) API base URL (SIMPUS needs a path prefix, e.g. /simpus-api).
+
+    Same internal-host block as BaseUrl (the worker calls it server-side), except
+    in APP_ENV=local where the dev SIMPUS lives on a .test valet domain.
+    """
+    from urllib.parse import urlsplit
+
+    from app.config import settings
+
+    parts = urlsplit(v)
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment:
+        raise ValueError("must be an http(s) URL without query or fragment, e.g. https://host/simpus-api")
+    host = parts.hostname.lower()
+    if settings.APP_ENV != "local" and parts.scheme != "https":
+        raise ValueError("must use https (the payload carries NIK and lab results)")
+    if settings.APP_ENV != "local" and (
+        _is_ip_literal(host) or host in _BLOCKED_HOSTS or host.endswith(_INTERNAL_SUFFIXES)
+    ):
+        raise ValueError("internal/reserved hostnames are not allowed")
+    return v.rstrip("/")
+
+
+ApiUrl = Annotated[str, AfterValidator(_validate_api_url)]
+
+
 class AsikAlamatLevel(BaseModel):
     name: str
     code: str
@@ -81,6 +107,8 @@ class PuskesmasUpdate(BaseModel):
     epus_url: BaseUrl | None = None
     asik_url: BaseUrl | None = None
     asik_default_alamat: AsikDefaultAlamat | None = None
+    # Optional source; null clears it (unlike epus/asik URLs).
+    simpus_api_url: ApiUrl | None = None
 
     @model_validator(mode="after")
     def _no_clearing_urls(self) -> "PuskesmasUpdate":
@@ -109,6 +137,7 @@ class PuskesmasOut(BaseModel):
     name: str
     epus_url: str | None
     asik_url: str | None
+    simpus_api_url: str | None
     asik_default_alamat: AsikDefaultAlamat | None
     created_at: datetime
     updated_at: datetime
@@ -117,3 +146,4 @@ class PuskesmasOut(BaseModel):
 class PuskesmasDetailOut(PuskesmasOut):
     is_epus_cred_set: bool
     is_asik_cred_set: bool
+    is_simpus_cred_set: bool

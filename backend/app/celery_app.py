@@ -15,6 +15,7 @@ celery_app = Celery(
         "app.tasks.create_patient",
         "app.tasks.gdp_report",
         "app.tasks.loop_agent",
+        "app.tasks.simpus",
     ],
 )
 
@@ -54,6 +55,12 @@ celery_app.conf.update(
         # Loop-agent nightly sweep (PLAN §6): picks never-checked portals up to
         # nightly_budget. No-op unless loop_config.nightly_enabled, so it is safe
         # to schedule unconditionally. Routed to the `loop` queue.
+        # SIMPUS pull (storage only, see app/tasks/simpus.py). No-op unless a
+        # puskesmas has simpus_api_url + simpus_cred set.
+        "simpus-pull-daily-0130": {
+            "task": "simpus.pull_due",
+            "schedule": crontab(hour=1, minute=30),
+        },
         "loop-agent-nightly-0000": {
             "task": "loop_agent.run_nightly",
             "schedule": crontab(hour=0, minute=0),

@@ -20,6 +20,11 @@ class Puskesmas(UUIDPKMixin, TimestampMixin, SoftDeleteMixin, Base):
     asik_url: Mapped[str | None] = mapped_column(nullable=True)
     epus_cred: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     asik_cred: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    # SIMPUS (SIDAK-BE) source: full API base URL incl. path prefix (prod uses
+    # /simpus-api), and the Basic credential {email: username, password: token}
+    # for its `ckgpull/kunjungan` read endpoint. See app/tasks/simpus.py.
+    simpus_api_url: Mapped[str | None] = mapped_column(nullable=True)
+    simpus_cred: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
     # Default domicile for the ASIK "create new patient" flow: ePus has only a
     # free-text address and the ASIK registration step-2 "Alamat Domisili" is a

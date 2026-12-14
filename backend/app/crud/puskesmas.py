@@ -7,7 +7,11 @@ from app.core.security import decrypt_cred, encrypt_cred
 from app.models.puskesmas import Puskesmas
 from app.schemas.puskesmas import CredIn, PuskesmasCreate, PuskesmasUpdate
 
-CredKind = Literal["epus", "asik"]
+CredKind = Literal["epus", "asik", "simpus"]
+
+# Explicit kind → column map. Never `epus if … else asik`: a third kind would
+# silently write into the ASIK credential.
+CRED_ATTR: dict[str, str] = {"epus": "epus_cred", "asik": "asik_cred", "simpus": "simpus_cred"}
 
 
 def create(db: Session, data: PuskesmasCreate) -> Puskesmas:
@@ -39,24 +43,17 @@ def soft_delete(db: Session, obj: Puskesmas) -> None:
 
 
 def set_cred(db: Session, obj: Puskesmas, kind: CredKind, data: CredIn) -> None:
-    encrypted = encrypt_cred(data.model_dump())
-    if kind == "epus":
-        obj.epus_cred = encrypted
-    else:
-        obj.asik_cred = encrypted
+    setattr(obj, CRED_ATTR[kind], encrypt_cred(data.model_dump()))
     db.commit()
 
 
 def clear_cred(db: Session, obj: Puskesmas, kind: CredKind) -> None:
-    if kind == "epus":
-        obj.epus_cred = None
-    else:
-        obj.asik_cred = None
+    setattr(obj, CRED_ATTR[kind], None)
     db.commit()
 
 
 def get_cred_decrypted(obj: Puskesmas, kind: CredKind) -> dict[str, str] | None:
-    token = obj.epus_cred if kind == "epus" else obj.asik_cred
+    token = getattr(obj, CRED_ATTR[kind])
     if token is None:
         return None
     return decrypt_cred(token)

@@ -119,6 +119,13 @@ class Settings(BaseSettings):
     # EPUS sibling within ±MATCH_WINDOW_DAYS for the same (puskesmas, nik).
     # Set to 0 to disable cross-date matching.
     MATCH_WINDOW_DAYS: int = 7
+    # SIMPUS (SIDAK-BE) pull — app/tasks/simpus.py. The daily beat re-pulls the
+    # last SIMPUS_PULL_DAYS days (incl. today) so late edits / un-flagged CKG
+    # visits are picked up. SIMPUS_CA_BUNDLE: optional CA file for a SIMPUS host
+    # with a private CA (e.g. the local valet cert); never disable TLS checks.
+    SIMPUS_PULL_DAYS: int = 7
+    SIMPUS_CA_BUNDLE: str | None = None
+    SIMPUS_TIMEOUT_S: float = 60.0
     # How many ASIK sync browsers a cron sync batch runs at once, all sharing
     # ONE ASIK login (ASIK invalidates on a second login, not on concurrent
     # requests — verified live). Almost all of a sync is idle waiting, so this
