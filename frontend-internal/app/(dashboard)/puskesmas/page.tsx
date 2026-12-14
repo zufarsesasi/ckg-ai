@@ -87,7 +87,6 @@ export default function PuskesmasPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Nama</TableHead>
-              <TableHead>EPUS</TableHead>
               <TableHead>ASIK</TableHead>
               <TableHead className="w-[120px]">Aksi</TableHead>
             </TableRow>
@@ -103,9 +102,6 @@ export default function PuskesmasPage() {
                   >
                     {p.name}
                   </Link>
-                </TableCell>
-                <TableCell className="text-[var(--muted-foreground)]">
-                  {p.epus_url ?? "—"}
                 </TableCell>
                 <TableCell className="text-[var(--muted-foreground)]">
                   {p.asik_url ?? "—"}

@@ -37,16 +37,6 @@ export function PatientActionBar({ patient }: { patient: Patient }) {
     }
   };
 
-  const onRescrapeEpus = async () => {
-    try {
-      const job = await startScrape.mutateAsync({ kind: "epus" });
-      toast.success("Scrape ulang ePus dimulai");
-      router.push(`/scrape-jobs/${job.id}`);
-    } catch (err) {
-      toast.error(asApiError(err).message);
-    }
-  };
-
   return (
     <div className="flex items-center gap-2">
       <Button
@@ -61,20 +51,10 @@ export function PatientActionBar({ patient }: { patient: Patient }) {
       </Button>
       <Button
         size="sm"
-        variant="outline"
-        onClick={onRescrapeEpus}
-        disabled={startScrape.isPending}
-        title="Scrape ulang data ePus pasien ini memakai tanggal filter-nya"
-      >
-        <RefreshCw className="h-4 w-4" />
-        Scrape ulang ePus
-      </Button>
-      <Button
-        size="sm"
         variant="default"
         onClick={onMerge}
         disabled={!canMerge || startMerge.isPending}
-        title={canMerge ? "Jalankan ulang merge LLM untuk pasien ini" : "Butuh data ASIK dan ePus hasil scrape sebelum merge"}
+        title={canMerge ? "Jalankan ulang merge LLM untuk pasien ini" : "Butuh data ASIK dan kunjungan SIMPUS sebelum merge"}
       >
         <Sparkles className="h-4 w-4" />
         Merge dengan AI

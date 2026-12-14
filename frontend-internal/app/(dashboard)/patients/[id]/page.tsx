@@ -76,7 +76,7 @@ export default function PatientDetailPage({
                 title={
                   p.has_merged_data
                     ? "Sync merged_data ke ASIK"
-                    : "Sync data EPUS-saja (dikonversi otomatis ke bentuk ASIK) ke ASIK"
+                    : "Sync data SIMPUS-saja (dikonversi otomatis ke bentuk ASIK) ke ASIK"
                 }
               >
                 <Upload className="h-4 w-4" />

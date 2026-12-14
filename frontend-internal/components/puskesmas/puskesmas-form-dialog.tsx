@@ -44,7 +44,6 @@ export function PuskesmasFormDialog({
     resolver: zodResolver(PuskesmasCreate),
     defaultValues: {
       name: "",
-      epus_url: "",
       asik_url: "",
       asik_default_alamat: null,
     },
@@ -54,7 +53,6 @@ export function PuskesmasFormDialog({
     if (open) {
       form.reset({
         name: puskesmas?.name ?? "",
-        epus_url: puskesmas?.epus_url ?? "",
         asik_url: puskesmas?.asik_url ?? "",
         asik_default_alamat: puskesmas?.asik_default_alamat ?? null,
       });
@@ -72,7 +70,7 @@ export function PuskesmasFormDialog({
       }
       onOpenChange(false);
     } catch (err) {
-      applyApiErrorToForm(err, form.setError, ["name", "epus_url", "asik_url"] as const);
+      applyApiErrorToForm(err, form.setError, ["name", "asik_url"] as const);
     }
   });
 
@@ -84,7 +82,7 @@ export function PuskesmasFormDialog({
         <DialogHeader>
           <DialogTitle>{isEdit ? "Edit Puskesmas" : "Puskesmas Baru"}</DialogTitle>
           <DialogDescription>
-            {isEdit ? "Perbarui nama dan URL dasar puskesmas ini." : "Daftarkan puskesmas baru dengan domain dasar EPUS dan ASIK."}
+            {isEdit ? "Perbarui nama dan URL dasar puskesmas ini." : "Daftarkan puskesmas baru dengan domain dasar ASIK."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4">
@@ -94,19 +92,6 @@ export function PuskesmasFormDialog({
             {form.formState.errors.name && (
               <p className="text-xs text-[var(--destructive)]">
                 {form.formState.errors.name.message}
-              </p>
-            )}
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="epus_url">EPUS URL (domain) *</Label>
-            <Input
-              id="epus_url"
-              placeholder="epuskesmas.example.id"
-              {...form.register("epus_url")}
-            />
-            {form.formState.errors.epus_url && (
-              <p className="text-xs text-[var(--destructive)]">
-                {form.formState.errors.epus_url.message}
               </p>
             )}
           </div>

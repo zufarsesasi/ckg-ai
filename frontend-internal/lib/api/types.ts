@@ -76,7 +76,6 @@ const baseDomain = z
 
 export const PuskesmasCreate = z.object({
   name: z.string().min(1, "Name is required"),
-  epus_url: baseDomain,
   asik_url: baseDomain,
   asik_default_alamat: AsikDefaultAlamat.nullable().optional(),
 });
@@ -84,7 +83,6 @@ export type PuskesmasCreateInput = z.infer<typeof PuskesmasCreate>;
 
 export const PuskesmasUpdate = z.object({
   name: z.string().min(1, "Name is required").optional(),
-  epus_url: baseDomain.optional(),
   asik_url: baseDomain.optional(),
   asik_default_alamat: AsikDefaultAlamat.nullable().optional(),
 });

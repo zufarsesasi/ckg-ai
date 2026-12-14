@@ -72,12 +72,8 @@ export default function PuskesmasDetailPage({
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {(["epus", "asik"] as const).map((kind) => {
-          const isCredSet = detail.data
-            ? kind === "epus"
-              ? detail.data.is_epus_cred_set
-              : detail.data.is_asik_cred_set
-            : undefined;
+        {(["asik"] as const).map((kind) => {
+          const isCredSet = detail.data?.is_asik_cred_set;
           return (
             <Card key={kind}>
               <CardHeader>
@@ -96,7 +92,7 @@ export default function PuskesmasDetailPage({
                   )}
                 </div>
                 <CardDescription>
-                  {kind === "epus" ? detail.data?.epus_url : detail.data?.asik_url}
+                  {detail.data?.asik_url}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -184,13 +180,7 @@ export default function PuskesmasDetailPage({
           onOpenChange={(v) => !v && setCredKind(null)}
           puskesmasId={id}
           kind={credKind}
-          isCredSet={
-            detail.data
-              ? credKind === "epus"
-                ? detail.data.is_epus_cred_set
-                : detail.data.is_asik_cred_set
-              : false
-          }
+          isCredSet={detail.data?.is_asik_cred_set ?? false}
         />
       )}
       <StartScrapeDialog

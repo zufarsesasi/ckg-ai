@@ -220,7 +220,7 @@ def asik_preview(
     if simpus_blob is None and obj.scraped_epus_data is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "Patient has no SIMPUS visit or scraped_epus_data to convert",
+            "Patient has no SIMPUS visit to convert",
         )
     enforce_decrypt_rate_limit(principal.id, id)
     if simpus_blob is not None:

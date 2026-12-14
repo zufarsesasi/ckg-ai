@@ -17,14 +17,11 @@ export function EpusToAsikDetail({
   fallbackName,
   fallbackNik,
   rightSlot,
-  sourceLabel = "ePuskesmas",
 }: {
   patientId: string;
   fallbackName: string;
   fallbackNik: string;
   rightSlot?: React.ReactNode;
-  // Which source the backend converted from (SIMPUS when a visit is paired).
-  sourceLabel?: string;
 }) {
   const { data, isLoading, error } = useAsikPreview(patientId, true);
 
@@ -87,8 +84,8 @@ export function EpusToAsikDetail({
               )}
               <p className="mt-2 text-xs text-[var(--muted-foreground)] max-w-prose">
                 Hasil pengisian formulir ASIK secara otomatis dari data
-                {` ${sourceLabel}`}. Field tanpa sumber di {sourceLabel}
-                {" "}dibiarkan kosong untuk diisi manual.
+                SIMPUS. Field tanpa sumber di SIMPUS dibiarkan kosong untuk
+                diisi manual.
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
@@ -113,7 +110,7 @@ export function EpusToAsikDetail({
       {blocks.length === 0 && (
         <Card className="shadow-sm">
           <CardContent className="py-8 text-center text-sm text-[var(--muted-foreground)]">
-            Tidak ada form yang dapat dikonversi dari data {sourceLabel}.
+            Tidak ada form yang dapat dikonversi dari data SIMPUS.
           </CardContent>
         </Card>
       )}
@@ -122,7 +119,7 @@ export function EpusToAsikDetail({
         <FormCard
           key={block.name}
           block={block}
-          emptyHint={`Form ini tersedia di ASIK untuk pasien tetapi tidak memiliki sumber di ${sourceLabel}. Diisi manual saat input ke ASIK.`}
+          emptyHint="Form ini tersedia di ASIK untuk pasien tetapi tidak memiliki sumber di SIMPUS. Diisi manual saat input ke ASIK."
         />
       ))}
     </div>

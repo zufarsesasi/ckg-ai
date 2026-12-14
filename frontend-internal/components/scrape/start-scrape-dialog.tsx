@@ -81,7 +81,6 @@ export function StartScrapeDialog({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="asik">ASIK</SelectItem>
-                <SelectItem value="epus">EPUS</SelectItem>
               </SelectContent>
             </Select>
           </div>

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { ErrorState } from "@/components/common/error-state";
-import { EpusSourceDetail } from "./epus-source-detail";
 import { AsikSourceDetail } from "./asik-source-detail";
 import { MergedDataDetail } from "./merged-data-detail";
 import { EpusToAsikDetail } from "./epus-to-asik-detail";
@@ -19,7 +18,6 @@ type Props = {
   hasEpus: boolean;
   hasSimpus: boolean;
   hasMerged: boolean;
-  ruangan?: string;
 };
 
 export function ScrapedDataToggle({
@@ -30,30 +28,24 @@ export function ScrapedDataToggle({
   hasEpus,
   hasSimpus,
   hasMerged,
-  ruangan,
 }: Props) {
-  // "Epus → Asik" tab is only meaningful for epus-only patients (no real ASIK
-  // record yet). Matched patients use the LLM merge instead; asik-only have
+  // The "SIMPUS → ASIK" preview is only meaningful for source-only patients (no
+  // real ASIK record yet). Matched patients use the merge instead; asik-only have
   // nothing to convert from.
-  // The preview converts from SIMPUS when a visit is paired, else from EPUS.
   const showEpusToAsik = (hasEpus || hasSimpus) && !hasAsik;
-  const sourceLabel = hasSimpus ? "SIMPUS" : "ePuskesmas";
 
   const defaultTab: Tab = hasMerged
     ? "merged"
     : showEpusToAsik
       ? "epus-to-asik"
-      : hasAsik
-        ? "asik"
-        : "epus";
+      : "asik";
 
   const [preferredTab, setPreferredTab] = useState<Tab>(defaultTab);
 
   const isPreferredAvailable =
     (preferredTab === "merged" && hasMerged) ||
     (preferredTab === "epus-to-asik" && showEpusToAsik) ||
-    (preferredTab === "asik" && hasAsik) ||
-    (preferredTab === "epus" && hasEpus);
+    (preferredTab === "asik" && hasAsik);
   const tab: Tab = isPreferredAvailable ? preferredTab : defaultTab;
 
   const decrypted = useDecryptedPatient(
@@ -109,7 +101,7 @@ export function ScrapedDataToggle({
               : "px-4 py-1.5 text-xs font-semibold rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           }
         >
-          {hasSimpus ? "SIMPUS → ASIK" : "Epus → Asik"}
+          SIMPUS → ASIK
         </button>
       )}
       <button
@@ -123,18 +115,6 @@ export function ScrapedDataToggle({
         }
       >
         ASIK
-      </button>
-      <button
-        type="button"
-        onClick={() => setPreferredTab("epus")}
-        disabled={!hasEpus}
-        className={
-          tab === "epus"
-            ? "px-4 py-1.5 text-xs font-semibold rounded-md bg-emerald-600 text-white shadow-sm"
-            : "px-4 py-1.5 text-xs font-semibold rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-40 disabled:cursor-not-allowed"
-        }
-      >
-        ePus
       </button>
     </div>
   );
@@ -159,30 +139,16 @@ export function ScrapedDataToggle({
         fallbackName={fallbackName}
         fallbackNik={fallbackNik}
         rightSlot={toggle}
-        sourceLabel={sourceLabel}
-      />
-    );
-  }
-
-  if (tab === "asik") {
-    return (
-      <AsikSourceDetail
-        rawData={decrypted.data.scraped_asik_data}
-        fallbackName={fallbackName}
-        fallbackNik={fallbackNik}
-        filterDate={decrypted.data.filter_date}
-        rightSlot={toggle}
       />
     );
   }
 
   return (
-    <EpusSourceDetail
-      rawData={decrypted.data.scraped_epus_data}
+    <AsikSourceDetail
+      rawData={decrypted.data.scraped_asik_data}
       fallbackName={fallbackName}
       fallbackNik={fallbackNik}
       filterDate={decrypted.data.filter_date}
-      ruangan={ruangan}
       rightSlot={toggle}
     />
   );

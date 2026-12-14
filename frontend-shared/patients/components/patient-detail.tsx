@@ -65,7 +65,6 @@ export function PatientDetail({
           hasEpus={p.has_epus_data}
           hasSimpus={p.has_simpus_data}
           hasMerged={p.has_merged_data}
-          ruangan={p.ruangan}
         />
       )}
     </div>

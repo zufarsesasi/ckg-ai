@@ -86,7 +86,6 @@ export default function ScrapeJobsPage() {
             <SelectContent>
               <SelectItem value="all">Semua</SelectItem>
               <SelectItem value="asik">CKG Pelayanan</SelectItem>
-              <SelectItem value="epus">ePuskesmas</SelectItem>
             </SelectContent>
           </Select>
         </div>

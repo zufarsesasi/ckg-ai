@@ -97,7 +97,8 @@ class AsikDefaultAlamat(BaseModel):
 
 class PuskesmasCreate(BaseModel):
     name: str
-    epus_url: BaseUrl
+    # Legacy source (reference only since the SIMPUS refocus): optional.
+    epus_url: BaseUrl | None = None
     asik_url: BaseUrl
     asik_default_alamat: AsikDefaultAlamat | None = None
 
