@@ -3,6 +3,11 @@ from celery.schedules import crontab
 
 from app.config import settings
 
+# The worker never imports app.main, so register the global soft-delete SELECT
+# filter here too — without it, worker queries see soft-deleted rows (e.g. the
+# SIMPUS-pruned patient rows the CREATE step must never pick up).
+from app.core import soft_delete  # noqa: F401
+
 celery_app = Celery(
     "ckg",
     broker=settings.REDIS_URL,

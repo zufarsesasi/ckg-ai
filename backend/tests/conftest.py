@@ -23,6 +23,8 @@ os.environ.setdefault("CRED_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
 import pytest  # noqa: E402
 
+from app.core import soft_delete  # noqa: F401  global filter, as in app.main / celery_app
+
 
 class StubRedis:
     """Minimal in-memory stand-in for the redis client used by the summary routes."""

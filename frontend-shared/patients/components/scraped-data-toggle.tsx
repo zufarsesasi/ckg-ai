@@ -17,6 +17,7 @@ type Props = {
   fallbackNik: string;
   hasAsik: boolean;
   hasEpus: boolean;
+  hasSimpus: boolean;
   hasMerged: boolean;
   ruangan?: string;
 };
@@ -27,13 +28,16 @@ export function ScrapedDataToggle({
   fallbackNik,
   hasAsik,
   hasEpus,
+  hasSimpus,
   hasMerged,
   ruangan,
 }: Props) {
   // "Epus → Asik" tab is only meaningful for epus-only patients (no real ASIK
   // record yet). Matched patients use the LLM merge instead; asik-only have
   // nothing to convert from.
-  const showEpusToAsik = hasEpus && !hasAsik;
+  // The preview converts from SIMPUS when a visit is paired, else from EPUS.
+  const showEpusToAsik = (hasEpus || hasSimpus) && !hasAsik;
+  const sourceLabel = hasSimpus ? "SIMPUS" : "ePuskesmas";
 
   const defaultTab: Tab = hasMerged
     ? "merged"
@@ -54,10 +58,10 @@ export function ScrapedDataToggle({
 
   const decrypted = useDecryptedPatient(
     patientId,
-    hasAsik || hasEpus || hasMerged,
+    hasAsik || hasEpus || hasSimpus || hasMerged,
   );
 
-  if (!hasAsik && !hasEpus && !hasMerged) {
+  if (!hasAsik && !hasEpus && !hasSimpus && !hasMerged) {
     return (
       <p className="text-sm text-[var(--muted-foreground)]">
         Tidak ada data hasil scrape.
@@ -105,7 +109,7 @@ export function ScrapedDataToggle({
               : "px-4 py-1.5 text-xs font-semibold rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           }
         >
-          Epus → Asik
+          {hasSimpus ? "SIMPUS → ASIK" : "Epus → Asik"}
         </button>
       )}
       <button
@@ -155,6 +159,7 @@ export function ScrapedDataToggle({
         fallbackName={fallbackName}
         fallbackNik={fallbackNik}
         rightSlot={toggle}
+        sourceLabel={sourceLabel}
       />
     );
   }

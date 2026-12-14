@@ -266,3 +266,15 @@ def test_simpus_step_success_is_its_link_firing():
     from app.tasks.cron import _previous_step_failed
 
     assert _previous_step_failed(None, None, "asik", S.BOTH, False) is None
+
+
+def test_worker_registers_soft_delete_filter():
+    # The worker never imports app.main; celery_app must register the filter
+    # itself or every worker SELECT sees soft-deleted rows.
+    import subprocess
+    import sys
+    code = (
+        "import sys, app.celery_app; "
+        "sys.exit(0 if 'app.core.soft_delete' in sys.modules else 1)"
+    )
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0

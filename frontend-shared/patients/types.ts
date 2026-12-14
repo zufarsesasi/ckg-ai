@@ -30,6 +30,8 @@ export const PatientOut = z.object({
   match_status: MatchStatus,
   has_asik_data: z.boolean(),
   has_epus_data: z.boolean(),
+  // A paired SIMPUS visit (same NIK + date) — the single-entry source.
+  has_simpus_data: z.boolean(),
   has_merged_data: z.boolean(),
   merged_at: z.string().nullable(),
   filter_date: z.string(),

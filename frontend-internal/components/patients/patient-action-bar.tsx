@@ -14,7 +14,8 @@ export function PatientActionBar({ patient }: { patient: Patient }) {
   const startScrape = useStartPatientScrape(patient.id);
   const startMerge = useStartPatientMerge(patient.id);
 
-  const canMerge = patient.has_asik_data && patient.has_epus_data;
+  const canMerge =
+    patient.has_asik_data && (patient.has_epus_data || patient.has_simpus_data);
 
   const onMerge = async () => {
     try {

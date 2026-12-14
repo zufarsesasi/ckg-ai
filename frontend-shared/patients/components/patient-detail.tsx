@@ -63,6 +63,7 @@ export function PatientDetail({
           fallbackNik={p.nik}
           hasAsik={p.has_asik_data}
           hasEpus={p.has_epus_data}
+          hasSimpus={p.has_simpus_data}
           hasMerged={p.has_merged_data}
           ruangan={p.ruangan}
         />

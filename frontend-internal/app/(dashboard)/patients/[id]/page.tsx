@@ -58,7 +58,7 @@ export default function PatientDetailPage({
     !!p &&
     p.match_status === "epus_only" &&
     p.epus_tandai_ckg === true &&
-    p.has_epus_data &&
+    (p.has_epus_data || p.has_simpus_data) &&
     !p.has_merged_data;
 
   return (

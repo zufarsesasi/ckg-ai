@@ -241,3 +241,17 @@ def test_epus_default_unchanged():
     form, key = "Gizi (BB - TB - Lingkar Perut) Perempuan", "Berat Badan (Kg)"
     out = _overwrite_epus_questions(_merged(form, key))
     assert out["sections"][_slugify_form(form)][0]["epus_question"] == EPUS_BREADCRUMBS[form][key]
+
+
+def test_patient_out_reports_simpus_source(db):
+    # The detail page gates Merge / Create / the SIMPUS→ASIK preview on this flag:
+    # a SIMPUS-only row has no scraped_epus_data, only a paired visit.
+    from app.api.deps import Principal
+    from app.api.routes.patients import get_patient
+    admin = Principal(typ="admin", id=uuid.uuid4(), puskesmas_id=None)
+    p = _seed(db, nik="3300000000000011", match=MatchStatus.EPUS_ONLY, asik=False,
+              visits=[("3300000000000011", DAY, 111)])
+    out = get_patient(p.id, db=db, principal=admin)
+    assert (out.has_simpus_data, out.has_epus_data) == (True, False)
+    q = _seed(db, nik="3300000000000012", match=MatchStatus.ASIK_ONLY, asik=True, visits=[])
+    assert get_patient(q.id, db=db, principal=admin).has_simpus_data is False
