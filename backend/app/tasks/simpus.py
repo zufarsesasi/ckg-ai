@@ -1,8 +1,10 @@
 """Pull SIMPUS CKG visits from SIDAK-BE into `simpus_visits` (raw mirror).
 
-Storage only: nothing here feeds merge / sync / reports yet. Wiring SIMPUS into
-the cron chain in place of the EPUS step needs `app/services/simpus_to_asik.py`
-first (every merge/report path reads patients.scraped_epus_data as EPUS shape).
+SIMPUS replaces ePuskesmas in this fork. After storing, the window's patient
+rows are re-paired (`crud.simpus_visit.sync_match`): an ASIK row with a same-day
+visit becomes MATCHED + tandai CKG. Merge converts the visit via
+`app/services/simpus_to_asik.py`. Registries / dashboards still read the EPUS
+blob (stage 3 of the migration).
 
 A pull for [start, end] makes the mirror for that window equal to what SIMPUS
 returns: upsert every returned visit, delete rows in the window SIMPUS no longer
@@ -23,6 +25,7 @@ from sqlalchemy.orm import Session, load_only
 from app.celery_app import celery_app
 from app.config import settings
 from app.core.security import decrypt_cred, encrypt_json
+from app.crud import simpus_visit as simpus_visit_crud
 from app.database import SessionLocal
 from app.integrations.simpus import fetch_ckg_visits
 from app.models.puskesmas import Puskesmas
@@ -68,8 +71,9 @@ def store_visits(
             SimpusVisit.id_kunjungan.not_in([r["id_kunjungan"] for r in rows]),
         )
     ).rowcount
+    paired = simpus_visit_crud.sync_match(db, puskesmas_id, start=start, end=end)
     db.commit()
-    return {"stored": len(rows), "removed": removed or 0}
+    return {"stored": len(rows), "removed": removed or 0, "patients_resynced": paired}
 
 
 @celery_app.task(name="simpus.pull")

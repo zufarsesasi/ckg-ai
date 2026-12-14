@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, load_only
 
@@ -14,6 +14,7 @@ from app.core.rate_limit import enforce_llm_test_rate_limit
 from app.core.security import decrypt_json
 from app.crud import llm_config as cfg_crud
 from app.crud import merge_job as merge_crud
+from app.crud import simpus_visit as simpus_visit_crud
 from app.integrations.llm_chat import chat_complete
 from app.models.llm_config import LlmConfig
 from app.models.llm_log import LlmLog
@@ -445,7 +446,9 @@ def retry_merge_bulk(
                 Patient.id,
                 Patient.puskesmas_id,
                 Patient.scraped_asik_data.isnot(None).label("has_asik"),
-                Patient.scraped_epus_data.isnot(None).label("has_epus"),
+                or_(
+                    Patient.scraped_epus_data.isnot(None), simpus_visit_crud.has_simpus_visit()
+                ).label("has_epus"),
             ).where(Patient.id == patient_id)
         ).one_or_none()
         if prow is None:

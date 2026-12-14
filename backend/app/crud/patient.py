@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.security import decrypt_json, encrypt_json
+from app.crud import simpus_visit as simpus_visit_crud
 from app.models.patient import MatchStatus, Patient
 from app.models.scrape_job import ScrapeKind
 from app.services.birthdate import birth_date_from_asik, birth_date_from_epus
@@ -62,10 +63,14 @@ def upsert_from_scrape(
     encrypted = encrypt_json(raw_data)
     if kind == ScrapeKind.ASIK:
         birth_date = birth_date_from_asik(raw_data)
-        return _upsert_asik(
+        res = _upsert_asik(
             db, puskesmas_id, nik, nama, encrypted, parsed_date, birth_date,
             has_mandiri=_mandiri_complete(raw_data),
         )
+        # SIMPUS replaces EPUS: an ASIK row with a same-day SIMPUS visit is MATCHED.
+        simpus_visit_crud.sync_match(db, puskesmas_id, keys=[(nik, parsed_date)])
+        db.flush()
+        return res
     birth_date = birth_date_from_epus(raw_data)
     return _upsert_epus(
         db, puskesmas_id, nik, nama, raw_data, encrypted, parsed_date, birth_date

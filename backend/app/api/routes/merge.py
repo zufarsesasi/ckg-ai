@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager, joinedload, load_only
 
@@ -22,6 +22,7 @@ from app.celery_app import celery_app
 from app.config import settings
 from app.core.rate_limit import redis_client
 from app.crud import merge_job as crud
+from app.crud import simpus_visit as simpus_visit_crud
 from app.models.merge_job import MergeJob, MergeStatus
 from app.models.patient import MatchStatus, Patient
 from app.models.puskesmas import Puskesmas
@@ -346,7 +347,9 @@ def start_patient_merge(
             Patient.nik,
             Patient.nama,
             Patient.scraped_asik_data.isnot(None).label("has_asik"),
-            Patient.scraped_epus_data.isnot(None).label("has_epus"),
+            or_(
+                Patient.scraped_epus_data.isnot(None), simpus_visit_crud.has_simpus_visit()
+            ).label("has_epus"),
         ).where(Patient.id == patient_id)
     ).one_or_none()
     if prow is None:
