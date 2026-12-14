@@ -434,6 +434,8 @@ _EXPECTED_PROD_SURFACE = {
     "GET /patients/{id}",
     "POST /patients/{id}/decrypt",
     "POST /patients/{id}/asik-preview",
+    # Sync-job list (read-only) for the dashboard's sync-progress page.
+    "GET /sync/jobs",
     "GET /prod/auth/me",
 }
 
@@ -447,16 +449,34 @@ def _dep_calls(dependant):
     return out
 
 
+def _api_routes(routes, prefix: str = "", deps_above: frozenset = frozenset()):
+    # FastAPI >=0.16x keeps include_router() lazy: app.routes holds
+    # _IncludedRouter wrappers, not the APIRoutes. Walk into them (with their
+    # prefix + router-level deps) or this guard silently sees an empty surface.
+    for route in routes:
+        if isinstance(route, APIRoute):
+            yield prefix + route.path, route, deps_above
+        elif hasattr(route, "original_router"):
+            ctx = route.include_context
+            extra = frozenset(d.dependency for d in ctx.dependencies)
+            yield from _api_routes(
+                route.original_router.routes, prefix + ctx.prefix, deps_above | extra
+            )
+
+
 def _prod_reachable_surface() -> set[str]:
     surface: set[str] = set()
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
-        if _dep_calls(route.dependant) & _PROD_DATA_DEPS:
+    for path, route, router_deps in _api_routes(app.routes):
+        if (_dep_calls(route.dependant) | router_deps) & _PROD_DATA_DEPS:
             for m in route.methods:
                 if m in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
-                    surface.add(f"{m} {route.path}")
+                    surface.add(f"{m} {path}")
     return surface
+
+
+def test_route_walker_sees_the_app():
+    # Guard the guard: an empty walk would make the allowlist test vacuous.
+    assert sum(1 for _ in _api_routes(app.routes)) > 50
 
 
 def test_prod_token_data_surface_is_exactly_the_allowlist():

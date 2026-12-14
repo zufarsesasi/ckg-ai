@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, contains_eager, load_only
 
 from app.api.deps import (
     Principal,
+    get_dashboard_principal,
     get_db,
     get_principal,
     get_principal_from_query,
@@ -288,7 +289,8 @@ def list_jobs(
     patient_id: uuid.UUID | None = Query(None),
     job_status: SyncStatus | None = Query(None, alias="status"),
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    # Read-only list: also reachable by the client dashboard's sync-progress page.
+    principal: Principal = Depends(get_dashboard_principal),
 ) -> Page[SyncJobOut]:
     if principal.typ == "user":
         if puskesmas_id is not None and puskesmas_id != principal.puskesmas_id:

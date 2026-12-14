@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/badge";
-import type { SyncStatus } from "@/lib/api/types";
+import type { SyncStatus } from "../types";
 
 const VARIANT: Record<
   SyncStatus,
@@ -12,6 +12,14 @@ const VARIANT: Record<
   cancelled: "secondary",
 };
 
+export const SYNC_STATUS_LABEL: Record<SyncStatus, string> = {
+  pending: "Menunggu",
+  running: "Berjalan",
+  success: "Berhasil",
+  failed: "Gagal",
+  cancelled: "Dibatalkan",
+};
+
 export function SyncStatusBadge({ status }: { status: SyncStatus }) {
-  return <Badge variant={VARIANT[status]}>{status}</Badge>;
+  return <Badge variant={VARIANT[status]}>{SYNC_STATUS_LABEL[status]}</Badge>;
 }

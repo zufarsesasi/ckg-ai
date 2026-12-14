@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import type { SyncStatus } from "@/lib/api/types";
+import type { SyncStatus } from "./types";
 
 type State = {
   page: number;

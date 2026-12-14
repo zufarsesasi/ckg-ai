@@ -9,6 +9,7 @@ import {
   GitCompareArrows,
   HeartPulse,
   LogOut,
+  RefreshCw,
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -46,6 +47,7 @@ function activeChildHref(children: NavItem[], pathname: string): string | null {
 const NAV: NavEntry[] = [
   { href: "/patients", label: "Pasien CKG", icon: HeartPulse },
   { href: "/merge-conflicts", label: "Conflict Analysis", icon: GitCompareArrows },
+  { href: "/sync-progress", label: "Progress Sync", icon: RefreshCw },
 ];
 
 export function AppSidebar() {

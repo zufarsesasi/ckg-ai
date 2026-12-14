@@ -14,7 +14,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ErrorState } from "@/components/common/error-state";
-import { SyncStatusBadge } from "@/components/sync/sync-status-badge";
+import { SyncStatusBadge } from "@shared/sync/components/sync-status-badge";
 import { SyncLogStream, SyncLogHistory } from "@/components/sync/sync-log-stream";
 import { useCancelSyncJob, useSyncJob } from "@/lib/hooks/use-sync";
 import { asApiError } from "@/lib/api/client";
