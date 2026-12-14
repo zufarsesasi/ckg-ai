@@ -3,21 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity,
-  Baby,
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
-  // Droplet, // Kertas Kerja DM Terkendali hidden from sidebar (page still at /gdp-report)
-  Droplets,
-  // GitCompareArrows, // Conflict Analysis hidden from sidebar (page still at /merge-conflicts)
-  GraduationCap,
+  GitCompareArrows,
   HeartPulse,
-  LayoutDashboard,
   LogOut,
-  PhoneCall,
-  TestTube,
-  Weight,
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -39,10 +30,9 @@ function matches(href: string, pathname: string) {
 }
 
 /**
- * Which child of a group is the active one: the LONGEST matching href. A parent
- * route can be a prefix of its own sub-page (/hipertensi-report is a prefix of
- * /hipertensi-report/gap-tatalaksana), and a plain prefix test would light up
- * both. Returns null when the group holds nothing for this path.
+ * Which child of a group is the active one: the LONGEST matching href (a parent
+ * route can be a prefix of its own sub-page, and a plain prefix test would light
+ * up both). Returns null when the group holds nothing for this path.
  */
 function activeChildHref(children: NavItem[], pathname: string): string | null {
   let best: string | null = null;
@@ -54,53 +44,8 @@ function activeChildHref(children: NavItem[], pathname: string): string | null {
 }
 
 const NAV: NavEntry[] = [
-  {
-    group: "Dashboard",
-    icon: LayoutDashboard,
-    children: [
-      { href: "/dashboard/hipertensi", label: "Hipertensi", icon: HeartPulse },
-      { href: "/dashboard/diabetes-melitus", label: "Diabetes Melitus", icon: Droplets },
-    ],
-  },
-  {
-    group: "Patients",
-    icon: HeartPulse,
-    children: [
-      { href: "/patients", label: "CKG Umum", icon: HeartPulse },
-      { href: "/school-patients", label: "CKG Sekolah", icon: GraduationCap },
-    ],
-  },
-  // { href: "/merge-conflicts", label: "Conflict Analysis", icon: GitCompareArrows }, // hidden
-  // { href: "/gdp-report", label: "Kertas Kerja DM Terkendali", icon: Droplet }, // hidden (page still at /gdp-report)
-  {
-    group: "Registri Hipertensi CKG",
-    icon: Activity,
-    children: [
-      { href: "/hipertensi-report", label: "Registri Hipertensi CKG", icon: Activity },
-      {
-        href: "/hipertensi-report/gap-tatalaksana",
-        label: "Gap Tatalaksana",
-        icon: PhoneCall,
-      },
-    ],
-  },
-  { href: "/dm-report", label: "Registri Diabetes Melitus CKG", icon: Droplets },
-  { href: "/lipid-report", label: "Registri Dislipidemia CKG", icon: TestTube },
-  { href: "/obesitas-report", label: "Registri Obesitas CKG", icon: Weight },
-  // Registri bayi baru lahir (PJB-K). PJBK sheet joins the dropdown once its
-  // page is built; the two Bayi Kuning (ikterus) sheets are live now.
-  {
-    group: "Registri PJB-K",
-    icon: Baby,
-    children: [
-      { href: "/bayi-kuning-ikterus", label: "Bayi Kuning - Ikterus", icon: Baby },
-      {
-        href: "/bayi-kuning-ikterus-berat",
-        label: "Bayi Kuning - Ikterus Berat",
-        icon: Baby,
-      },
-    ],
-  },
+  { href: "/patients", label: "Pasien CKG", icon: HeartPulse },
+  { href: "/merge-conflicts", label: "Conflict Analysis", icon: GitCompareArrows },
 ];
 
 export function AppSidebar() {

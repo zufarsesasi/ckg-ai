@@ -3,9 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity,
-  Baby,
-  Bot,
   BookOpen,
   Calculator,
   ChevronDown,
@@ -13,22 +10,15 @@ import {
   ChevronsRight,
   Clock,
   Cpu,
-  Droplet,
-  Droplets,
   GitCompareArrows,
-  GraduationCap,
   HeartPulse,
   LayoutDashboard,
   LogOut,
-  PhoneCall,
-  PieChart,
   PlayCircle,
   Receipt,
   RefreshCw,
   Sparkles,
   Stethoscope,
-  TestTube,
-  Weight,
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -66,14 +56,7 @@ function activeChildHref(children: NavItem[], pathname: string): string | null {
 
 const NAV: NavEntry[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  {
-    group: "Patients",
-    icon: HeartPulse,
-    children: [
-      { href: "/patients", label: "CKG Umum", icon: HeartPulse },
-      { href: "/school-patients", label: "CKG Sekolah", icon: GraduationCap },
-    ],
-  },
+  { href: "/patients", label: "Pasien CKG", icon: HeartPulse },
   { href: "/puskesmas", label: "Puskesmas", icon: Stethoscope },
   // { href: "/users", label: "Users", icon: Users },
   {
@@ -87,11 +70,7 @@ const NAV: NavEntry[] = [
   {
     group: "Referensi",
     icon: BookOpen,
-    children: [
-      { href: "/calculator", label: "Kalkulator", icon: Calculator },
-      { href: "/mapping-reference", label: "Referensi Pemetaan", icon: BookOpen },
-      { href: "/visit-summary", label: "Ringkasan Kunjungan", icon: PieChart },
-    ],
+    children: [{ href: "/calculator", label: "Kalkulator", icon: Calculator }],
   },
   {
     group: "Jobs",
@@ -100,45 +79,10 @@ const NAV: NavEntry[] = [
       { href: "/scrape-jobs", label: "Scrape Jobs", icon: PlayCircle },
       { href: "/sync-jobs", label: "Sync Jobs", icon: RefreshCw },
       { href: "/merge-with-ai", label: "Merge With AI", icon: Sparkles },
-      { href: "/loop-runs", label: "Loop Agent", icon: Bot },
     ],
   },
   { href: "/merge-conflicts", label: "Conflict Analysis", icon: GitCompareArrows },
   { href: "/cron-runs", label: "Cron Runs", icon: Clock },
-  { href: "/gdp-report", label: "Kertas Kerja DM Terkendali", icon: Droplet },
-  // The four dirjen registries, in the same order the client dashboard lists
-  // them. Both apps render the SAME shared view (frontend-shared/<resource>/
-  // components/*-registry-view.tsx); the only difference is that internal passes
-  // showClearCache so an admin can force a cache rebuild.
-  {
-    group: "Kertas Kerja Hipertensi",
-    icon: Activity,
-    children: [
-      { href: "/hipertensi-report", label: "Kertas Kerja Hipertensi", icon: Activity },
-      {
-        href: "/hipertensi-report/gap-tatalaksana",
-        label: "Gap Tatalaksana",
-        icon: PhoneCall,
-      },
-    ],
-  },
-  { href: "/dm-report", label: "Kertas Kerja Diabetes Melitus", icon: Droplets },
-  { href: "/lipid-report", label: "Kertas Kerja Dislipidemia", icon: TestTube },
-  { href: "/obesitas-report", label: "Kertas Kerja Obesitas", icon: Weight },
-  // Registri bayi baru lahir (PJB-K). PJBK sheet joins the dropdown once its
-  // page is built; the two Bayi Kuning (ikterus) sheets are live now.
-  {
-    group: "Registri PJB-K",
-    icon: Baby,
-    children: [
-      { href: "/bayi-kuning-ikterus", label: "Bayi Kuning - Ikterus", icon: Baby },
-      {
-        href: "/bayi-kuning-ikterus-berat",
-        label: "Bayi Kuning - Ikterus Berat",
-        icon: Baby,
-      },
-    ],
-  },
 ];
 
 export function AppSidebar() {

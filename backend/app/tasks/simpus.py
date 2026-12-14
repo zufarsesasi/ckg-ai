@@ -1,8 +1,10 @@
 """Pull SIMPUS CKG visits from SIDAK-BE into `simpus_visits` (raw mirror).
 
-SIMPUS replaces ePuskesmas in this fork. After storing, the window's patient
-rows are re-paired (`crud.simpus_visit.sync_match`): an ASIK row with a same-day
-visit becomes MATCHED + tandai CKG. Merge converts the visit via
+SIMPUS replaces ePuskesmas (single entry: staff enter in SIMPUS only). After
+storing, every visit gets a patient row (`ensure_patient_rows`; the cron CREATE
+step registers rows ASIK lacks), orphaned rows are pruned, and the window is
+re-paired (`sync_match`): an ASIK row with a same-day visit becomes MATCHED +
+tandai CKG. Merge converts the visit via
 `app/services/simpus_to_asik.py`. Registries / dashboards still read the EPUS
 blob (stage 3 of the migration).
 
@@ -47,6 +49,14 @@ def _row(puskesmas_id: uuid.UUID, item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _birth_date(item: dict[str, Any]) -> date | None:
+    raw = ((item.get("pasien") or {}).get("tanggal_lahir") or "")[:10]
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:  # "", "0000-00-00", junk
+        return None
+
+
 def store_visits(
     db: Session, puskesmas_id: uuid.UUID, start: date, end: date, items: list[dict[str, Any]],
 ) -> dict[str, int]:
@@ -71,9 +81,18 @@ def store_visits(
             SimpusVisit.id_kunjungan.not_in([r["id_kunjungan"] for r in rows]),
         )
     ).rowcount
+    # Single entry: every visit gets a patient row (CREATE registers it into ASIK
+    # when ASIK has none); rows whose visit vanished are pruned; then re-pair.
+    created = simpus_visit_crud.ensure_patient_rows(db, puskesmas_id, [
+        (r["nik"], r["nama"], r["tanggal"], _birth_date(it)) for r, it in zip(rows, items, strict=True)
+    ])
+    pruned = simpus_visit_crud.prune_orphans(db, puskesmas_id, start, end)
     paired = simpus_visit_crud.sync_match(db, puskesmas_id, start=start, end=end)
     db.commit()
-    return {"stored": len(rows), "removed": removed or 0, "patients_resynced": paired}
+    return {
+        "stored": len(rows), "removed": removed or 0, "patients_created": created,
+        "patients_pruned": pruned, "patients_resynced": paired,
+    }
 
 
 @celery_app.task(name="simpus.pull")

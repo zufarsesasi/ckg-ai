@@ -10,10 +10,12 @@ from app.api.deps import get_current_admin_id, get_db
 from app.api.pagination import Page, PageParams, page_params, paginate
 from app.celery_app import celery_app
 from app.crud import cron_run as crud
-from app.models.cron_run import CronRun, CronRunStatus, CronStep
+from app.models.cron_config import CronSourceScope
+from app.models.cron_run import CronRun, CronRunStatus
 from app.models.puskesmas import Puskesmas
 from app.models.sync_job import SyncJob, SyncStatus
 from app.schemas.cron_run import CronRunOut, CronRunSyncSummary, cron_run_to_out
+from app.tasks.cron import _first_step
 
 router = APIRouter(tags=["cron"])
 
@@ -206,10 +208,11 @@ def retry_run(
             "a cron run is already in progress for this puskesmas",
         ) from e
     try:
-        celery_app.send_task("cron.advance", args=[str(new_run.id), CronStep.EPUS.value])
+        first = _first_step(new_run.source_scope or CronSourceScope.BOTH)
+        celery_app.send_task("cron.advance", args=[str(new_run.id), first.value])
     except Exception as e:
         crud.mark_failed(
-            db, new_run, CronStep.EPUS,
+            db, new_run, first,
             f"broker unreachable: {e}", datetime.now(UTC),
         )
         raise HTTPException(

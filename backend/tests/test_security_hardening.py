@@ -286,31 +286,6 @@ def test_revoke_token_past_exp_clamps_ttl(monkeypatch):
     assert fake.store.get("jwt:bl:j") == "1"
 
 
-# ──────────────────────── Excel formula injection ────────────────────────────
-
-from app.services.gdp_export import _formula_safe as gdp_safe  # noqa: E402
-from app.services.hipertensi_export import _formula_safe as hyp_safe  # noqa: E402
-
-
-@pytest.mark.parametrize("fn", [gdp_safe, hyp_safe])
-@pytest.mark.parametrize(
-    "raw,expected",
-    [
-        ("=HYPERLINK(\"http://evil\")", "'=HYPERLINK(\"http://evil\")"),
-        ("+1+1", "'+1+1"),
-        ("-2+3", "'-2+3"),
-        ("@SUM(A1)", "'@SUM(A1)"),
-        ("\tx", "'\tx"),
-        ("\rx", "'\rx"),
-        ("Budi Santoso", "Budi Santoso"),   # normal name untouched
-        ("a=b", "a=b"),                       # trigger only matters at position 0
-        ("", ""),                             # empty safe
-    ],
-)
-def test_formula_safe(fn, raw, expected):
-    assert fn(raw) == expected
-
-
 # ───────── payload / parameter tampering (Network-tab editing the request) ────
 
 import uuid as _uuid  # noqa: E402
@@ -384,57 +359,6 @@ def test_usercreate_ignores_privilege_escalation_fields():
     assert "deleted_at" not in d
 
 
-def test_report_totals_scopes_user_to_own_puskesmas(monkeypatch, stub_redis):
-    # BOLA via the Network tab: a puskesmas user calling /report-dashboards/totals
-    # must see ONLY their own clinic, never every clinic's counts.
-    import json
-    from types import SimpleNamespace
-    from unittest.mock import MagicMock
-
-    from fastapi.testclient import TestClient
-
-    from app.api.deps import Principal, get_dashboard_principal, get_db
-    from app.api.routes.gdp_report import _dashboard_cache_key as gdp_key
-    import app.api.routes.report_dashboards as rd
-
-    year = 2026
-    p1, p2 = _uuid.uuid4(), _uuid.uuid4()
-    rows = [SimpleNamespace(id=p1, name="Alpha"), SimpleNamespace(id=p2, name="Beta")]
-
-    def _execute(stmt, *a, **k):
-        # Honor the WHERE the handler adds for users: when it scopes with
-        # .where(Puskesmas.id == principal.puskesmas_id), return only that row;
-        # an admin statement has no whereclause → all rows.
-        res = MagicMock()
-        where = getattr(stmt, "whereclause", None)
-        if where is not None:
-            wanted = where.right.value  # the bound puskesmas UUID
-            res.all.return_value = [r for r in rows if r.id == wanted]
-        else:
-            res.all.return_value = list(rows)
-        return res
-
-    fake_db = MagicMock()
-    fake_db.execute.side_effect = _execute
-    app.dependency_overrides[get_db] = lambda: fake_db
-    # USER token scoped to p1 (the attacker's own clinic).
-    app.dependency_overrides[get_dashboard_principal] = lambda: Principal("user", _uuid.uuid4(), p1)
-    monkeypatch.setattr(rd, "redis_client", lambda: stub_redis)
-    monkeypatch.setattr(rd, "request_warm", lambda *a, **k: None)
-    stub_redis.set(gdp_key(p1, year), json.dumps({"niks": [{"nik": "1"}]}))
-    stub_redis.set(gdp_key(p2, year), json.dumps({"niks": [{"nik": "2"}, {"nik": "3"}]}))
-
-    try:
-        with TestClient(app) as client:
-            r = client.get(f"/report-dashboards/totals?disease=gdp&year={year}")
-    finally:
-        app.dependency_overrides.clear()
-
-    assert r.status_code == 200
-    ids = {i["puskesmas_id"] for i in r.json()["items"]}
-    assert ids == {str(p1)}, "user must not see other clinics' totals"
-
-
 # ───────────────────── production secret-strength guard ───────────────────────
 
 from app.config import Settings  # noqa: E402
@@ -483,7 +407,6 @@ from fastapi import HTTPException  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402
 
 from app.api import deps  # noqa: E402
-from app.api.routes import gdp_report as _gdp  # noqa: E402
 from app.api.routes import merge as _merge  # noqa: E402
 from app.api.routes import patients as _patients  # noqa: E402
 from app.api.routes import scrape as _scrape  # noqa: E402
@@ -497,64 +420,13 @@ _PROD_DATA_DEPS = {
 }
 
 # The COMPLETE set a prod token may reach: the read-only dashboard endpoints +
-# the prod session check + the one deliberate write (the explainer chatbot,
-# which mutates no patient/business data). If a new endpoint appears here, it
-# was accidentally exposed to the external team — this test fails until it's
-# deliberate.
+# the prod session check. If a new endpoint appears here, it was accidentally
+# exposed to the external team — this test fails until it's deliberate.
 _EXPECTED_PROD_SURFACE = {
     "GET /puskesmas",
     "GET /puskesmas/{id}",
     "GET /merge-conflicts/summary",
     "DELETE /merge-conflicts/cache",
-    "GET /gdp-reports/dashboard",
-    "GET /gdp-reports/dashboard/export",
-    "GET /gdp-reports/dashboard/diagnose-export",
-    "DELETE /gdp-reports/dashboard/cache",
-    "GET /gdp-reports/dashboard/summary",
-    "GET /gdp-reports/dashboard/terkendali",
-    "GET /hipertensi-reports/dashboard",
-    "GET /hipertensi-reports/dashboard/export",
-    "GET /hipertensi-reports/dashboard/diagnose-export",
-    "DELETE /hipertensi-reports/dashboard/cache",
-    "GET /hipertensi-reports/dashboard/summary",
-    "GET /hipertensi-reports/dashboard/terkendali",
-    "GET /hipertensi-reports/registry",
-    "GET /hipertensi-reports/registry/summary",
-    "GET /hipertensi-reports/registry/export",
-    "DELETE /hipertensi-reports/registry/cache",
-    "GET /hipertensi-reports/charts",
-    "DELETE /hipertensi-reports/charts/cache",
-    # Gap Tatalaksana — the per-patient drill-down behind the Tertatalaksana
-    # chart. Read-only, and scoped by the SAME _authorize(principal,
-    # puskesmas_id) as the registry it is derived from, so a prod token still
-    # only ever sees its own puskesmas. It carries contact details (no telp /
-    # alamat) — no more than "GET /hipertensi-reports/registry" already does.
-    "GET /hipertensi-reports/charts/gap",
-    "GET /hipertensi-reports/charts/gap/export",
-    # Registri Diabetes Melitus — same read-only shape as the Hipertensi
-    # registry above, for the client-facing dashboard page.
-    "GET /dm-reports/registry",
-    "GET /dm-reports/registry/summary",
-    "GET /dm-reports/registry/export",
-    "DELETE /dm-reports/registry/cache",
-    # Registri Dislipidemia — same read-only shape again.
-    "GET /lipid-reports/registry",
-    "GET /lipid-reports/registry/summary",
-    "GET /lipid-reports/registry/export",
-    "DELETE /lipid-reports/registry/cache",
-    # Registri Obesitas — same read-only shape again. The DELETE is a cache
-    # rebuild (Redis only), not a data mutation, exactly as in the three
-    # registries above.
-    "GET /obesitas-reports/registry",
-    "GET /obesitas-reports/registry/summary",
-    "GET /obesitas-reports/registry/export",
-    "DELETE /obesitas-reports/registry/cache",
-    "GET /report-dashboards/totals",
-    # School-patients (CKG Sekolah) read-only dashboard page. decrypt is POST by
-    # convention (PII in the body, never the URL) but mutates nothing.
-    "GET /school-patients",
-    "GET /school-patients/facets",
-    "POST /school-patients/{id}/decrypt",
     # Patient list + detail (read-only) for the dashboard's Patients page.
     # decrypt / asik-preview are POST by convention (PII rides in the body, never
     # the URL) but mutate nothing — they only read + decrypt / convert.
@@ -563,8 +435,6 @@ _EXPECTED_PROD_SURFACE = {
     "POST /patients/{id}/decrypt",
     "POST /patients/{id}/asik-preview",
     "GET /prod/auth/me",
-    # The explainer chatbot — the one deliberate prod-reachable write (POST).
-    "POST /chatbot/messages",
 }
 
 
@@ -594,24 +464,18 @@ def test_prod_token_data_surface_is_exactly_the_allowlist():
     assert _prod_reachable_surface() == _EXPECTED_PROD_SURFACE
 
 
-# The explainer chatbot is the one deliberate prod-reachable POST: it mutates no
-# patient/business data (only writes an llm_logs usage row) and sends zero
-# patient data to the LLM. See app/api/routes/chatbot.py.
-# POSTs reachable by prod that mutate NO patient/business data:
-#  - the explainer chatbot (writes only an llm_logs usage row)
-#  - patient decrypt / asik-preview: read-only in effect; POST only so PII
-#    travels in the request body, never the URL / query / access logs.
+# POSTs reachable by prod that mutate NO patient/business data: patient decrypt /
+# asik-preview are read-only in effect; POST only so PII travels in the request
+# body, never the URL / query / access logs.
 _PROD_WRITE_EXCEPTIONS = {
-    "POST /chatbot/messages",
     "POST /patients/{id}/decrypt",
     "POST /patients/{id}/asik-preview",
-    "POST /school-patients/{id}/decrypt",
 }
 
 
 def test_prod_surface_is_read_only_or_cache_clear():
     # No data mutation reachable: only GETs, plus DELETE on derived /cache keys,
-    # plus the explicitly-allowlisted chatbot POST.
+    # plus the explicitly-allowlisted read-only POSTs.
     for entry in _prod_reachable_surface():
         if entry in _PROD_WRITE_EXCEPTIONS:
             continue
@@ -624,9 +488,9 @@ def test_prod_surface_is_read_only_or_cache_clear():
 def test_prod_login_is_rate_limited():
     # prod_login routes through login_admin, which must call the rate limiter
     # BEFORE doing the (DB) auth — same guard as internal + user login.
-    import app.api.routes.admin_auth_ops as ops
     from unittest.mock import MagicMock
 
+    import app.api.routes.admin_auth_ops as ops
     from app.schemas.auth import LoginRequest
 
     enforced: list[str] = []
@@ -667,7 +531,6 @@ def test_object_level_authz_returns_404_not_403():
         (lambda: _sync._authorize_job(user, job), "Job not found"),
         (lambda: _scrape._authorize_job(user, job), "Job not found"),
         (lambda: _merge._authorize_job(user, job), "Job not found"),
-        (lambda: _gdp._authorize_job(user, other), "Job not found"),
     ]
     for fn, detail in cases:
         with pytest.raises(HTTPException) as ei:
@@ -684,7 +547,6 @@ def test_puskesmas_scope_checks_stay_403():
     for fn in (
         lambda: _merge._authorize(user, other),
         lambda: _scrape._authorize(user, other),
-        lambda: _gdp._authorize(user, other),
     ):
         with pytest.raises(HTTPException) as ei:
             fn()
@@ -694,7 +556,7 @@ def test_puskesmas_scope_checks_stay_403():
 def test_admin_principal_bypasses_object_authz():
     admin = deps.Principal("admin", _uuid.uuid4(), None)
     _patients._authorize(admin, _uuid.uuid4())  # must not raise
-    _gdp._authorize_job(admin, _uuid.uuid4())   # must not raise
+    _sync._authorize(admin, _uuid.uuid4())  # must not raise
 
 
 # ───────────────────── security response headers (e2e) ───────────────────────

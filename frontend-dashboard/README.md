@@ -2,8 +2,8 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Local development (CKG frontend-dashboard)
 
-This is the **external, read-only dashboard** (scope=`prod` admin pool), including the
-floating explainer chatbot. To run it against a local backend:
+This is the **external, read-only dashboard** (scope=`prod` admin pool): patient
+monitoring and Conflict Analysis. To run it against a local backend:
 
 1. **Set the API URL — required, or the browser blocks every API call:**
 

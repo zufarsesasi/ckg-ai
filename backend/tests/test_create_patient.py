@@ -20,7 +20,7 @@ from app.tasks.create_patient import (
     _derive_from_nik,
     _title_case_name,
     _wali_block_reason,
-    _whatsapp_from_epus,
+    _whatsapp_from_simpus,
 )
 
 
@@ -64,16 +64,15 @@ _ALAMAT_CFG = {
 def test_build_step2_skips_when_no_default_alamat():
     # No configured alamat ⇒ None ⇒ caller SKIPs (we never fabricate an address).
     pk = SimpleNamespace(asik_default_alamat=None)
-    assert _build_step2(None, {"data_pasien": {"Alamat": "JL X"}}, pk) is None
+    assert _build_step2(None, {"pasien": {"alamat": "JL X"}}, pk) is None
 
 
-def test_build_step2_uses_cfg_names_and_epus_detail():
+def test_build_step2_uses_cfg_names_and_simpus_detail():
     pk = SimpleNamespace(asik_default_alamat=_ALAMAT_CFG)
-    epus = {"data_pasien": {
-        "Alamat": "JL. KEMANDORAN  RT 008\n RW 022",
-        "Status Perkawinan": None,
-    }}
-    s = _build_step2(None, epus, pk)
+    simpus = {"pasien": {
+        "alamat": "JL. KEMANDORAN  NO 5\n", "rt": "008", "rw": "022", "status": None,
+    }, "catatan_medis": [{"id": 1, "penyandang_cacat": 0}]}
+    s = _build_step2(None, simpus, pk)
     assert s["pekerjaan"] == "Lainnya"
     assert s["status_pernikahan"] == "Belum Menikah"
     assert s["disabilitas"] == "Tidak memiliki disabilitas"
@@ -83,21 +82,30 @@ def test_build_step2_uses_cfg_names_and_epus_detail():
         "kecamatan": "Bekasi Selatan",
         "kelurahan": "Pekayonjaya",
     }
-    # ePus free-text address → Detail Alamat, whitespace-collapsed.
-    assert s["detail_alamat"] == "JL. KEMANDORAN RT 008 RW 022"
+    # SIMPUS address line → Detail Alamat, whitespace-collapsed. penyandang_cacat 0 is
+    # the unfilled default → "Tidak memiliki disabilitas".
+    assert s["detail_alamat"] == "JL. KEMANDORAN NO 5, RT 008/RW 022"
 
 
-# --- _whatsapp_from_epus: a fabricated number must be flagged, real ones normalized ---
+def test_build_step2_reads_simpus_status_and_disability():
+    pk = SimpleNamespace(asik_default_alamat=_ALAMAT_CFG)
+    simpus = {"pasien": {"alamat": "X", "status": "janda"},
+              "catatan_medis": [{"id": 1, "penyandang_cacat": 0},
+                                {"id": 2, "penyandang_cacat": 3}]}
+    s = _build_step2(None, simpus, pk)
+    assert s["status_pernikahan"] == "Cerai Mati"
+    assert s["disabilitas"] == "Memiliki disablilitas"  # ASIK's own typo
+
+
+# --- _whatsapp_from_simpus: a fabricated number must be flagged, real ones normalized ---
 def test_whatsapp_normalizes_leading_zero():
-    wa, used_default = _whatsapp_from_epus(
-        {"data_pasien": {"No Telp / HP": "081319373789"}}
-    )
+    wa, used_default = _whatsapp_from_simpus({"pasien": {"nomor_telepon": "081319373789"}})
     assert wa == "81319373789"
     assert used_default is False
 
 
 def test_whatsapp_falls_back_and_flags_default():
-    wa, used_default = _whatsapp_from_epus({"data_pasien": {"No Telp / HP": "-"}})
+    wa, used_default = _whatsapp_from_simpus({"pasien": {"nomor_telepon": "-"}})
     assert used_default is True
     assert wa.startswith("8")
 

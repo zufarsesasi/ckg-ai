@@ -19,6 +19,7 @@ from app.api.pagination import Page, PageParams, page_params, paginate
 from app.celery_app import celery_app
 from app.config import settings
 from app.core.rate_limit import redis_client
+from app.crud import simpus_visit as simpus_visit_crud
 from app.crud import sync_job as crud
 from app.models.patient import MatchStatus, Patient
 from app.models.puskesmas import Puskesmas
@@ -204,7 +205,7 @@ def start_create(
         select(Patient)
         .options(load_only(
             Patient.id, Patient.puskesmas_id, Patient.nik, Patient.nama,
-            Patient.match_status, Patient.epus_tandai_ckg, Patient.scraped_epus_data,
+            Patient.match_status, Patient.epus_tandai_ckg,
         ))
         .where(Patient.id == patient_id)
     )
@@ -214,11 +215,11 @@ def start_create(
     if not (
         patient.match_status == MatchStatus.EPUS_ONLY
         and patient.epus_tandai_ckg
-        and patient.scraped_epus_data is not None
+        and db.scalar(select(simpus_visit_crud.has_simpus_visit()).where(Patient.id == patient.id))
     ):
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "Create requires an epus_only + Tandai-CKG patient with ePus data",
+            "Create requires a SIMPUS-only + Tandai-CKG patient with a SIMPUS visit",
         )
 
     row = db.execute(

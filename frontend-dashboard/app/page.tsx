@@ -10,7 +10,7 @@ export default function RootPage() {
 
   useEffect(() => {
     if (!hydrated) return;
-    router.replace(auth ? "/dashboard/hipertensi" : "/login");
+    router.replace(auth ? "/patients" : "/login");
   }, [hydrated, auth, router]);
 
   return (

@@ -179,17 +179,10 @@ export default function LlmConfigsPage() {
                     {c.is_active && <Badge variant="success">aktif</Badge>}
                     {/* "nonaktif" = used by NOTHING: no merge role, no specialist
                         role. A config holding any role shows only its badges. */}
-                    {!(
-                      c.is_active ||
-                      c.is_active_captcha ||
-                      c.is_active_chatbot ||
-                      c.is_active_loop_agent ||
-                      c.is_active_loop_reviewer
-                    ) && <Badge variant="outline">nonaktif</Badge>}
+                    {!(c.is_active || c.is_active_captcha) && (
+                      <Badge variant="outline">nonaktif</Badge>
+                    )}
                     {c.is_active_captcha && <Badge variant="success">captcha</Badge>}
-                    {c.is_active_chatbot && <Badge variant="success">chatbot</Badge>}
-                    {c.is_active_loop_agent && <Badge variant="success">loop agent</Badge>}
-                    {c.is_active_loop_reviewer && <Badge variant="success">loop reviewer</Badge>}
                   </div>
                 </TableCell>
                 <TableCell>

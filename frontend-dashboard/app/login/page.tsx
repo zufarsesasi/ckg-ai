@@ -24,7 +24,7 @@ export default function LoginPage() {
   const login = useLogin();
 
   useEffect(() => {
-    if (hydrated && auth) router.replace("/dashboard/hipertensi");
+    if (hydrated && auth) router.replace("/patients");
   }, [hydrated, auth, router]);
 
   const form = useForm<LoginValues>({
@@ -35,7 +35,7 @@ export default function LoginPage() {
   const onSubmit = form.handleSubmit(async (values) => {
     try {
       await login.mutateAsync(values);
-      router.replace("/dashboard/hipertensi");
+      router.replace("/patients");
     } catch (err) {
       applyApiErrorToForm(err, form.setError, ["email", "password"] as const);
     }

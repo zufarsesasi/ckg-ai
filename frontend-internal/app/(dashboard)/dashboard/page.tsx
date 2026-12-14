@@ -7,7 +7,6 @@ import { usePuskesmasList } from "@/lib/hooks/use-puskesmas";
 import { useUsersList } from "@/lib/hooks/use-users";
 import { useLlmConfigsList } from "@/lib/hooks/use-llm";
 import { useCapacityStats } from "@/lib/hooks/use-stats";
-import { HipertensiChartsSection } from "@/components/dashboard/hipertensi-charts-section";
 
 const ONE = { page: 1, size: 1 };
 const WINDOWS = [7, 30, 90] as const;
@@ -167,8 +166,6 @@ export default function DashboardPage() {
           />
         </div>
       </div>
-
-      <HipertensiChartsSection />
     </div>
   );
 }

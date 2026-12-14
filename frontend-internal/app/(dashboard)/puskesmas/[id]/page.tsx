@@ -28,7 +28,6 @@ import { CredentialsDialog } from "@/components/puskesmas/credentials-dialog";
 import { StartScrapeDialog } from "@/components/scrape/start-scrape-dialog";
 import { ScrapeStatusBadge } from "@/components/scrape/scrape-status-badge";
 import { CronConfigCard } from "@/components/cron/cron-config-card";
-import { SchoolCronCard } from "@/components/school/school-cron-card";
 import { usePuskesmas } from "@/lib/hooks/use-puskesmas";
 import { useScrapeJobList } from "@/lib/hooks/use-scrape";
 import type { CredKind } from "@/lib/api/puskesmas";
@@ -117,7 +116,6 @@ export default function PuskesmasDetailPage({
 
       <div className="grid gap-4 md:grid-cols-2">
         <CronConfigCard puskesmasId={id} />
-        <SchoolCronCard puskesmasId={id} />
       </div>
 
       <div className="space-y-3">

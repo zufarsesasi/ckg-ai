@@ -44,8 +44,7 @@ _TEST_MAX_TOKENS = 512
 
 _CFG_OUT_COLS = (
     LlmConfig.id, LlmConfig.provider, LlmConfig.model, LlmConfig.base_url,
-    LlmConfig.is_active, LlmConfig.is_active_captcha, LlmConfig.is_active_chatbot,
-    LlmConfig.is_active_loop_agent, LlmConfig.is_active_loop_reviewer,
+    LlmConfig.is_active, LlmConfig.is_active_captcha,
     LlmConfig.label, LlmConfig.reasoning_effort,
     LlmConfig.input_price_per_1m, LlmConfig.output_price_per_1m,
     LlmConfig.created_at, LlmConfig.updated_at,
@@ -131,8 +130,7 @@ def delete_llm_config(
         select(LlmConfig)
         .options(load_only(
             LlmConfig.id, LlmConfig.is_active,
-            LlmConfig.is_active_captcha, LlmConfig.is_active_chatbot,
-            LlmConfig.is_active_loop_agent, LlmConfig.is_active_loop_reviewer,
+            LlmConfig.is_active_captcha,
         ))
         .where(LlmConfig.id == id)
     )
@@ -157,33 +155,6 @@ def activate_llm_config_captcha(
     _: uuid.UUID = Depends(get_current_admin_id),
 ) -> LlmConfigOut:
     return LlmConfigOut.model_validate(cfg_crud.set_active_captcha(db, id))
-
-
-@router.post("/llm-configs/{id}/activate-chatbot", response_model=LlmConfigOut)
-def activate_llm_config_chatbot(
-    id: uuid.UUID,
-    db: Session = Depends(get_db),
-    _: uuid.UUID = Depends(get_current_admin_id),
-) -> LlmConfigOut:
-    return LlmConfigOut.model_validate(cfg_crud.set_active_chatbot(db, id))
-
-
-@router.post("/llm-configs/{id}/activate-loop-agent", response_model=LlmConfigOut)
-def activate_llm_config_loop_agent(
-    id: uuid.UUID,
-    db: Session = Depends(get_db),
-    _: uuid.UUID = Depends(get_current_admin_id),
-) -> LlmConfigOut:
-    return LlmConfigOut.model_validate(cfg_crud.set_active_loop_agent(db, id))
-
-
-@router.post("/llm-configs/{id}/activate-loop-reviewer", response_model=LlmConfigOut)
-def activate_llm_config_loop_reviewer(
-    id: uuid.UUID,
-    db: Session = Depends(get_db),
-    _: uuid.UUID = Depends(get_current_admin_id),
-) -> LlmConfigOut:
-    return LlmConfigOut.model_validate(cfg_crud.set_active_loop_reviewer(db, id))
 
 
 @router.get("/llm-configs/{id}/reveal", response_model=LlmConfigReveal)

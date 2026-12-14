@@ -3,8 +3,8 @@ import uuid
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, DateTime, Enum as SAEnum
-from sqlalchemy import ForeignKey, Integer, Text
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, Text
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -30,7 +30,12 @@ class CronRunStatus(str, enum.Enum):
 
 class CronStep(str, enum.Enum):
     ASIK = "asik"
+    # Legacy: ePuskesmas scrape step. No longer dispatched (SIMPUS replaced it);
+    # kept so historical cron_runs rows still load.
     EPUS = "epus"
+    # Source step: pull this date's SIMPUS CKG visits (simpus.pull). No job row —
+    # like SYNC/CREATE, the task raises on failure → link_error → retry.
+    SIMPUS = "simpus"
     MERGE = "merge"
     # Optional final step: push merged data into ASIK for this puskesmas+date.
     # Runs after MERGE only when the parent config/backfill has sync_mode != OFF.

@@ -20,7 +20,8 @@ import uuid
 from collections.abc import Iterable
 from datetime import date
 
-from sqlalchemy import and_, case, cast, exists, select, tuple_, update
+from sqlalchemy import and_, case, cast, exists, func, select, tuple_, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -86,6 +87,71 @@ def sync_match(
     else:
         raise ValueError("sync_match needs keys or a start/end window")
     return db.execute(stmt).rowcount or 0
+
+
+def ensure_patient_rows(
+    db: Session,
+    puskesmas_id: uuid.UUID,
+    visits: Iterable[tuple[str, str, date, date | None]],
+) -> int:
+    """Single entry: a SIMPUS CKG visit needs a ``patients`` row even when ASIK
+    has no record yet — that row is what the CREATE step registers into ASIK and
+    what the monitoring pages list. ``visits`` = (nik, nama, tanggal, birth_date).
+
+    Inserts one row (ruangan "", ``EPUS_ONLY`` = "source only"; ``sync_match``
+    then sets the real status) per (nik, tanggal) that has no live row, in ONE
+    statement. A soft-deleted row on the same key is revived instead (the
+    unique key is not partial). Empty NIKs are skipped — they cannot be
+    registered. Returns rows inserted or revived. Caller commits."""
+    wanted: dict[tuple[str, date], tuple[str, date | None]] = {}
+    for nik, nama, tgl, birth in visits:
+        if nik:
+            wanted.setdefault((nik, tgl), (nama, birth))
+    if not wanted:
+        return 0
+    live = set(db.execute(
+        select(Patient.nik, Patient.filter_date).where(
+            Patient.puskesmas_id == puskesmas_id,
+            tuple_(Patient.nik, Patient.filter_date).in_(list(wanted)),
+        )
+    ).tuples())
+    rows = [
+        {"id": uuid.uuid4(), "puskesmas_id": puskesmas_id, "nik": nik, "nama": nama,
+         "match_status": MatchStatus.EPUS_ONLY, "filter_date": tgl, "ruangan": "",
+         "birth_date": birth}
+        for (nik, tgl), (nama, birth) in wanted.items() if (nik, tgl) not in live
+    ]
+    if not rows:
+        return 0
+    stmt = pg_insert(Patient).values(rows)
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_patient_puskesmas_nik_date_ruangan",
+        set_={"deleted_at": None, "updated_at": func.now()},
+        where=Patient.deleted_at.isnot(None),
+    )
+    # rowcount is -1 for a multi-row INSERT here; count the RETURNING rows instead.
+    return len(db.execute(stmt.returning(Patient.id)).all())
+
+
+def prune_orphans(db: Session, puskesmas_id: uuid.UUID, start: date, end: date) -> int:
+    """Soft-delete rows in [start, end] that only existed for a SIMPUS visit that
+    is gone (CKG flag removed / visit cancelled): no ASIK data, no EPUS data, no
+    merge, never synced, and no SIMPUS visit left. Caller commits."""
+    return db.execute(
+        update(Patient)
+        .where(
+            Patient.puskesmas_id == puskesmas_id,
+            Patient.filter_date.between(start, end),
+            Patient.deleted_at.is_(None),
+            Patient.scraped_asik_data.is_(None),
+            Patient.scraped_epus_data.is_(None),
+            Patient.merged_data.is_(None),
+            Patient.asik_synced_at.is_(None),
+            ~has_simpus_visit(),
+        )
+        .values(deleted_at=func.now())
+        .execution_options(synchronize_session=False)
+    ).rowcount or 0
 
 
 def blobs_for_patients(db: Session, patient_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, bytes]:

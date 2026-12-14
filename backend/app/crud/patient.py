@@ -118,6 +118,10 @@ def _find_cross_date_twin(
             Patient.puskesmas_id == puskesmas_id,
             Patient.nik == nik,
             Patient.match_status == require_status,
+            # The blob must really be there: a SIMPUS-only row is also EPUS_ONLY
+            # but carries no EPUS blob, and SIMPUS pairs on the exact date only
+            # (crud.simpus_visit) — it must never become a cross-date twin.
+            (Patient.scraped_epus_data if need_blob == "epus" else Patient.scraped_asik_data).isnot(None),
             Patient.match_group_id.is_(None),
             Patient.filter_date != parsed_date,
             Patient.filter_date.between(

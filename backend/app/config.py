@@ -55,66 +55,10 @@ class Settings(BaseSettings):
     SCRAPERS_ROOT: str | None = None
     SCRAPER_SESSIONS_ROOT: str | None = None
 
-    # ---- Loop agent (self-maintaining EPUS scraper/converter agent, PLAN §8.1) ----
-    # The throwaway container image the loop task launches per run, built from
-    # loop-agent/Dockerfile (backend image + node + pinned OpenCode + gh + git).
-    LOOP_AGENT_IMAGE: str = "ckg-loop-agent:latest"
-    # docker CLI name — the loop worker shells out to `docker run`. The loop
-    # worker needs the host docker socket (mounted in compose, native on the Mac).
-    LOOP_DOCKER_BIN: str = "docker"
-    # Per-container hard caps. The prod box has been taken down by unbounded
-    # Chrome before, so these are non-negotiable. --init reaps zombie renderers.
-    LOOP_AGENT_MEMORY: str = "1.5g"
-    LOOP_AGENT_PIDS_LIMIT: int = 512
-    LOOP_AGENT_CPUS: str = "1.5"
-    LOOP_AGENT_SHM_SIZE: str = "1g"
-    # Wall-clock ceiling on ONE loop run — over budget = killed. A covered check
-    # is minutes; a maxed-out fix+review loop (5 cycles + 3 review rounds) is
-    # ~1-2 h, so 4 h is ~2x honest headroom. Sized together with the fix-cycle
-    # cap: raising one should raise the other.
-    LOOP_RUN_TIMEOUT_SECONDS: int = 14400  # 4 h
-    # How many patients one run deep-checks on BOTH sides (live capture AND
-    # scraper --detail-limit): every tab of each, full list compared at count +
-    # row level. Deep per patient, small sample per run.
-    LOOP_DETAIL_LIMIT: int = 5
-    # Per-run persisted-event cap so one runaway session can't bloat the table.
-    LOOP_EVENT_CAP: int = 20000
-    # Host path to the repo checkout, bind-mounted read-only into the container
-    # as the seed tree. MUST be set when the worker runs in a container (the HOST
-    # path is what `docker run -v` needs); auto-detected when the worker is native.
-    LOOP_HOST_REPO_PATH: str | None = None
-    # GitHub token scoped to push-branch + open-PR. None = local-branch-only mode
-    # (the run still gates + fixes; it just can't push or open a PR).
-    LOOP_GITHUB_TOKEN: str | None = None
-    # HTTPS remote the container pushes branches to (owner/repo or full URL).
-    LOOP_GITHUB_REPO: str | None = None
-    # Comma-separated GitHub handles to request review from / assign on a new PR.
-    # Reviewers get a notification; a PR's own author cannot be its reviewer, so
-    # put the author in ASSIGNEES only. Empty = the PR opens with neither.
-    LOOP_PR_REVIEWERS: str | None = None
-    LOOP_PR_ASSIGNEES: str | None = None
-    # OpenRouter provider-order lock (e.g. "z-ai") forwarded to the container so
-    # BOTH the agent and reviewer models pin their upstream and forbid fallbacks.
-    # Confirm the slug via the dashboard's Test-connection.
-    LOOP_LLM_ROUTE_ORDER: str | None = None
-    # The in-container gate + regression check READ the DB, so the container gets
-    # a READ-ONLY DATABASE_URL (the gate never writes). None → fall back to the
-    # worker's own DATABASE_URL (NOT read-only; fine for local, set a read-only
-    # role in prod). The container also receives CRED_ENCRYPTION_KEY + the other
-    # app-config secrets so `import app.config` succeeds — a documented exposure:
-    # the agent can read them via `env` (PLAN §8.2).
-    LOOP_AGENT_DB_URL: str | None = None
-    # Docker network the loop container joins so it can resolve `postgres`
-    # (e.g. "ckg-ai_default"). None → the in-container gate can't reach the DB.
-    LOOP_AGENT_NETWORK: str | None = None
     OPENAI_API_KEY: str | None = None
     LLM_MODEL: str = "gpt-4o"
     LLM_BASE_URL: str = "https://api.openai.com/v1"
     LLM_PROVIDER: str = "openai"
-    # Directory holding the explainer-chatbot knowledge packs (system.md,
-    # manifest.json, knowledge/*.md). Default is the container path baked by the
-    # Dockerfile (COPY chatbot /app/chatbot); set CHATBOT_DIR=../chatbot for dev.
-    CHATBOT_DIR: str = "/app/chatbot"
     # Cross-date match window (days). ASIK upsert at date D looks for an
     # EPUS sibling within ±MATCH_WINDOW_DAYS for the same (puskesmas, nik).
     # Set to 0 to disable cross-date matching.

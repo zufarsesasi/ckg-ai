@@ -360,72 +360,22 @@ its `RESEARCH_STATUS.md` (`.claude/skills/ckg-form-research/RESEARCH_STATUS.md`)
 When you change a converter or anything under `backend/app/`: **restart the Celery worker**
 and **re-merge** affected patients with `force_remerge` (see project memory).
 
-## 10. Chatbot knowledge packs (`chatbot/`)
+## 10. Scope: SIMPUS → ASIK single entry (what was removed, and why)
 
-frontend-dashboard ships an explainer chatbot whose ONLY knowledge is
-`chatbot/knowledge/*.md` (Indonesian, fact-only; composed with
-`chatbot/system.md` per `chatbot/manifest.json`). The packs are a distillation
-of the code — never write a rule there from general knowledge; **the code
-always wins** (client-feedback changes often ship without a docs update).
+Since 2026-12-14 this app has one job: puskesmas staff enter a CKG visit **once,
+in SIMPUS**, and ckg-ai fills ASIK from it (cron: SIMPUS pull → ASIK scrape →
+merge → sync → create). ePuskesmas code stays only as a reference.
 
-**Whenever you change any logic, label, threshold, feature, page, or on-screen
-copy that the chatbot describes, update the affected `chatbot/knowledge/*.md`
-pack IN THE SAME change.** The chatbot is live for clients: if the code and the
-packs disagree, users get wrong answers about what they see on screen, and that
-confusion is the whole failure mode this rule exists to prevent. This is
-**behavior-driven, not hash-driven** — the `knowledge.lock.json` hash-lock below
-only catches edits to *pinned* sources, but a pack can also describe a
-NON-pinned file (e.g. a patient-detail component) and go stale silently. Do not
-rely on the lock alone: if you touched anything a pack talks about (backend
-logic, a route, a threshold/band, a filter, a UI label/layout/flow), open that
-pack and reconcile every claim — and keep the three surfaces that share this
-content in sync (the pack, the "Cara Membaca" formula card, the Excel "Formula &
-Logika" sheet). `manifest.json` maps page → packs when you're unsure which pack.
+Removed in that refocus — do not reintroduce without an explicit decision:
+the disease registries / Kertas Kerja (hipertensi, DM, dislipidemia, obesitas,
+bayi kuning), the GD Puasa report, the HT/DM dashboards, the explainer chatbot
+(`chatbot/`), the loop agent (`loop-agent/`), CKG Sekolah (`asik_sekolah`), the
+visit summary and the mapping-reference page. Their DB tables / columns were
+deliberately left in place (dropping them destroys data); the code no longer
+reads them.
 
-**It triggers more often than you think.** Assume you owe the packs an update if
-your change touches any of these — this is the list people skip:
-
-- a **user-visible string** in either app: a chart/card/page title, an axis or
-  legend label, a button, a tooltip, an empty/error message;
-- a **number the bot quotes**: a threshold, a band, a denominator, a percentage
-  base, a date floor, a cache TTL;
-- **what a chart plots** — swapping a Y axis from absolute counts to a share
-  changes what the bot must say about it, even though no backend code moved;
-- a **page**: added, removed, renamed, re-routed (then also do the 4-step
-  route wiring in `frontend-dashboard/AGENTS.md` — the page key is a strict enum
-  in THREE places);
-- **filters, ordering, or gating** that change which rows a user sees;
-- **moving a described file** — including into `frontend-shared/`. The claim did
-  not change, but its pin did (§11.6, §12.3).
-
-A pure refactor usually changes no claim — still re-read the pack, because
-"usually" is doing real work in that sentence.
-
-If you change ANY pinned source file (`chatbot/knowledge.lock.json` lists
-them — the hipertensi registry scan, report routes, dashboard scan/cards, the
-formula card, the dashboard/registry pages, the shared charts + charts grid):
-
-1. Re-read the affected pack(s) and update any claim that changed (a pure
-   refactor changes the hash but usually no claims — still re-check).
-2. Re-bless: `cd backend && python scripts/bless_chatbot_knowledge.py`
-3. `pytest tests/test_chatbot_knowledge.py` must pass (hash lock +
-   byte-identical label/threshold greps). Commit pack + lock in the same PR.
-
-**⛔ Steps 2–3 are NOT optional, and editing the pack prose is NOT a substitute
-for them.** The lock stores each pinned file's *content hash*; touching the source
-file — even a pure refactor, even while correctly reconciling the pack — changes
-that hash. Skip the re-bless and `test_pinned_sources_match_lock` lands **RED on
-master and stays red until someone else re-blesses**, blocking everyone's CI.
-**This has happened:** the 2026-07-21 Hipertensi chart-2 Y-axis revert edited two
-pinned chart files and reconciled `dashboard.md`, but never re-blessed — master
-shipped red. So: after ANY edit to a pinned source, **run step 3 and watch it pass
-before you commit.** `knowledge.lock.json` (the refreshed lock) MUST be in the same
-commit as the source change. If a pinned file moved/renamed, its pin path moves too
-(§11.6, §12.3).
-
-Keep the packs in sync with the user-facing "Cara Membaca Kertas Kerja Ini"
-card and the Excel "Formula & Logika" sheet — the bot must never contradict
-what is on screen. Full contract: `chatbot/README.md`.
+The client app (frontend-dashboard) shows only: patient monitoring, Conflict
+Analysis, and sync progress.
 
 ---
 
@@ -517,9 +467,7 @@ server is running, re-run `npm run sync-shared` (dashboard) / `pnpm sync-shared`
 3. **Charts stay lazy.** Heavy recharts widgets load via `next/dynamic` with
    `ssr: false` (README rule 4) — recharts v3 renders nothing server-side, so
    SSR only costs bundle weight.
-4. **Chatbot pins follow the code.** If you move a file the chatbot packs
-   describe, the pin must move with it — see §10 and §12.3.
-5. **Deploy rebuilds both frontends** when anything under `frontend-shared/`
+4. **Deploy rebuilds both frontends** when anything under `frontend-shared/`
    changes (`.claude/skills/ckg-deploy/preflight.sh` detects this). Never ship
    one app against a changed shared tree.
 
@@ -536,7 +484,6 @@ done, not after review.
 | `frontend-shared/**` | **both** apps' typecheck (§11.6) + lint |
 | either `frontend-*/**` | that app's `typecheck` + `lint` |
 | `backend/app/**` | `pytest` for the affected area + **restart the Celery worker** |
-| a chatbot-pinned source | re-bless + `pytest tests/test_chatbot_knowledge.py` (§10) |
 | a `<source>_to_asik` converter | the `ckg-form-research` tooling + re-merge with `force_remerge` (§9) |
 
 "It typechecks" is not "it works". Typecheck and lint prove the code compiles —
@@ -552,11 +499,9 @@ the strength of a check you did not run.
 
 ### 12.3 A guard you add must be a guard that can't be dropped
 
-When you extend a drift guard, wire it **all the way**. Adding a file to
-`PINNED_SOURCES` in `backend/scripts/bless_chatbot_knowledge.py` without also
-adding it to `REQUIRED_PINNED` in `backend/tests/test_chatbot_knowledge.py`
-gives a pin that any later edit can silently remove with no test failing — a
-guard that looks present and isn't. Same principle everywhere: a check nothing
+When you extend a drift guard, wire it **all the way**. A guard that a later
+edit can silently remove with no test failing (e.g. an allowlist entry that no
+test asserts) looks present and isn't. Same principle everywhere: a check nothing
 enforces is documentation, not a check.
 
 ## 13. Production is not a scratchpad

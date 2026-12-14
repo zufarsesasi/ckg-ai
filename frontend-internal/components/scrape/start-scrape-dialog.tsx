@@ -49,15 +49,11 @@ export function StartScrapeDialog({
     }
   }, [open]);
 
-  const isSekolah = kind === "asik_sekolah";
-
   const onSubmit = async () => {
     try {
       const job = await start.mutateAsync({
         kind,
-        // CKG Sekolah is date-less (filtered by school × class). The backend
-        // ignores date for asik_sekolah; send null.
-        input: { date: isSekolah ? null : date || null },
+        input: { date: date || null },
       });
       toast.success("Scrape started");
       onOpenChange(false);
@@ -86,26 +82,18 @@ export function StartScrapeDialog({
               <SelectContent>
                 <SelectItem value="asik">ASIK</SelectItem>
                 <SelectItem value="epus">EPUS</SelectItem>
-                <SelectItem value="asik_sekolah">CKG Sekolah</SelectItem>
               </SelectContent>
             </Select>
           </div>
-          {isSekolah ? (
-            <p className="text-xs text-[var(--muted-foreground)]">
-              CKG Sekolah has no date — it scrapes every school × class for this
-              puskesmas. This can take a while.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              <Label htmlFor="scrape-date">Date</Label>
-              <Input
-                id="scrape-date"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-              />
-            </div>
-          )}
+          <div className="space-y-2">
+            <Label htmlFor="scrape-date">Date</Label>
+            <Input
+              id="scrape-date"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </div>
         </div>
         <DialogFooter>
           <Button

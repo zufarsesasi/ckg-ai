@@ -35,15 +35,23 @@ from sqlalchemy.orm import Session, aliased, load_only
 
 from app.celery_app import celery_app
 from app.config import settings
-from app.crud import patient as patient_crud
+from app.core.security import decrypt_json
 from app.crud import puskesmas as puskesmas_crud
+from app.crud import simpus_visit as simpus_visit_crud
 from app.crud import sync_job as sync_job_crud
 from app.database import SessionLocal
 from app.models.patient import MatchStatus, Patient
 from app.models.puskesmas import Puskesmas
-from app.models.scrape_job import ScrapeKind, TriggererType
+from app.models.scrape_job import TriggererType
 from app.models.sync_job import SyncJob, SyncStatus
-from app.services.epus_to_asik import _disabilitas, _status_perkawinan, epus_to_asik
+from app.services.simpus_to_asik import (
+    _STATUS_KAWIN,
+    _clean_text,
+    _code,
+    _latest,
+    _map_identitas,
+    simpus_to_asik,
+)
 from app.tasks.scrape import (
     LOG_RING_MAX,
     LOG_TTL_SECONDS,
@@ -149,6 +157,18 @@ def _wali_block_reason(nik: str, birth_date: date | None, exam_date: date) -> st
     return None
 
 
+def _decrypt_visit(blob: bytes | None) -> dict | None:
+    """Decrypt a SIMPUS visit blob; None (logged by the caller) when absent/bad."""
+    if blob is None:
+        return None
+    try:
+        data = decrypt_json(blob)
+    except Exception as exc:
+        log.warning("SIMPUS visit decrypt failed: %s", exc)
+        return None
+    return data if isinstance(data, dict) and data else None
+
+
 def _title_case_name(nama: str) -> str:
     """"SANTI" → "Santi", per word. ASIK stores names in title case.
 
@@ -158,18 +178,18 @@ def _title_case_name(nama: str) -> str:
     return " ".join(w[:1].upper() + w[1:].lower() for w in (nama or "").split())
 
 
-def _whatsapp_from_epus(epus: dict) -> tuple[str, bool]:
-    """Normalize the ePus phone to an ASIK-fillable number.
+def _whatsapp_from_simpus(simpus: dict) -> tuple[str, bool]:
+    """Normalize the SIMPUS phone to an ASIK-fillable number.
 
     ASIK's field carries a +62 prefix and requires the local part to start with
-    8. ePus stores it under `data_pasien["No Telp / HP"]` (e.g. "081319373789").
+    8. SIMPUS stores it in `pasien.nomor_telepon` (e.g. "081319373789").
     Strip non-digits, drop a single leading 0, and accept it only if it then
     starts with 8 and is 9-14 digits long. Otherwise fall back to a placeholder.
 
     Returns (whatsapp, used_default) — used_default=True is worth logging to
     asik_default_fills so a fabricated number is never mistaken for real data.
     """
-    raw = ((epus or {}).get("data_pasien") or {}).get("No Telp / HP")
+    raw = ((simpus or {}).get("pasien") or {}).get("nomor_telepon")
     digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
     if digits.startswith("0"):
         digits = digits[1:]
@@ -178,31 +198,39 @@ def _whatsapp_from_epus(epus: dict) -> tuple[str, bool]:
     return _DEFAULT_WHATSAPP, True
 
 
-def _build_step2(patient: Patient, epus: dict, puskesmas: Puskesmas) -> dict[str, Any] | None:
+def _build_step2(patient: Patient, simpus: dict, puskesmas: Puskesmas) -> dict[str, Any] | None:
     """Assemble the ASIK step-2 "Isi data pendukung" values for a live create.
 
     Returns None when the puskesmas has NO configured default alamat — the caller
     must then SKIP the patient, because the 4-level Alamat Domisili cascade is
     required and we never guess a domicile.
 
-    Sourcing (FINDINGS.md §Step2): Status Pernikahan + disabilitas reuse the
-    `epus_to_asik` converter (default when ePus lacks them); Pekerjaan has no
-    ePus source → always "Lainnya"; the Alamat cascade uses the puskesmas'
-    configured Prov/Kota/Kec/Kel names; Detail Alamat = ePus free-text `Alamat`.
+    Sourcing (FINDINGS.md §Step2): Status Pernikahan + disabilitas read the SIMPUS
+    visit the same way `simpus_to_asik` does (default when SIMPUS lacks them);
+    Pekerjaan → always "Lainnya" (SIMPUS pekerjaan codes are not mapped); the
+    Alamat cascade uses the puskesmas' configured Prov/Kota/Kec/Kel names;
+    Detail Alamat = the SIMPUS address line (alamat, dusun, RT/RW).
     Defaulted fields should be logged to `patient.asik_default_fills` by the live
     create task that commits the registration.
     """
     alamat_cfg = puskesmas.asik_default_alamat
     if not alamat_cfg:
         return None
-    pasien = ((epus or {}).get("data_pasien")) or {}
-    status = _status_perkawinan(pasien.get("Status Perkawinan")) or _DEFAULT_STATUS_PERNIKAHAN
+    simpus = simpus or {}
+    pasien = simpus.get("pasien") or {}
+    status = (
+        _STATUS_KAWIN.get((_clean_text(pasien.get("status")) or "").lower())
+        or _DEFAULT_STATUS_PERNIKAHAN
+    )
+    # catatan_medis.penyandang_cacat 1..6 = a disability type; 0 is also the unfilled
+    # column default, so only 1..6 counts (same rule as simpus_to_asik).
+    cacat = _code(_latest(simpus.get("catatan_medis")), "penyandang_cacat")
     disabilitas = (
         "Memiliki disablilitas"
-        if _disabilitas(epus or {}) == "Penyandang disabilitas"
+        if cacat in {"1", "2", "3", "4", "5", "6"}
         else _DEFAULT_DISABILITAS
     )
-    raw_alamat = pasien.get("Alamat")
+    raw_alamat = _map_identitas(simpus).get("Alamat Domisili")
     detail_alamat = re.sub(r"\s+", " ", str(raw_alamat)).strip() if raw_alamat else ""
     return {
         "status_pernikahan": status,
@@ -223,7 +251,7 @@ def _build_register_config(
     asik_creds: dict,
     base_url: str,
     patient: Patient,
-    epus: dict,
+    simpus: dict,
     exam_date: date,
     dry_run_probe: bool,
     captcha_solver: dict[str, Any],
@@ -233,16 +261,16 @@ def _build_register_config(
 ) -> dict[str, Any]:
     """Build the config.json the `register.py` scraper reads.
 
-    Identity is derived here, not taken from the ORM: name from the ePus
-    `data_pasien["Nama Pasien"]` (title-cased), DOB + gender from the NIK,
-    whatsapp normalized from ePus. `_derive_from_nik` may raise ValueError for a
+    Identity is derived here, not taken from the ORM: name from the SIMPUS
+    `pasien.nama_lengkap` (title-cased), DOB + gender from the NIK,
+    whatsapp normalized from SIMPUS. `_derive_from_nik` may raise ValueError for a
     malformed NIK — the caller treats that as an un-probable patient. `step2` is
     the assembled step-2 fill (from `_build_step2`) — supplied only on the LIVE
     path; the dry-run probe stops before step 2 and omits it.
     """
     birth_date, gender = _derive_from_nik(patient.nik)
-    nama_raw = ((epus or {}).get("data_pasien") or {}).get("Nama Pasien") or patient.nama
-    whatsapp, _used_default = _whatsapp_from_epus(epus)
+    nama_raw = ((simpus or {}).get("pasien") or {}).get("nama_lengkap") or patient.nama
+    whatsapp, _used_default = _whatsapp_from_simpus(simpus)
     register: dict[str, Any] = {
         "nik": patient.nik,
         "nama": _title_case_name(nama_raw),
@@ -473,14 +501,15 @@ def probe_batch(
     patients = list(db.scalars(
         select(Patient)
         .options(load_only(
-            Patient.id, Patient.nik, Patient.nama, Patient.birth_date,
-            Patient.filter_date, Patient.scraped_epus_data,
+            Patient.id, Patient.puskesmas_id, Patient.nik, Patient.nama,
+            Patient.birth_date, Patient.filter_date,
         ))
         .where(*conds)
         .order_by(Patient.filter_date.desc())
         .limit(limit)
     ).all())
 
+    blobs = simpus_visit_crud.blobs_for_patients(db, [p.id for p in patients])
     tally = {"would_create": 0, "already_served": 0, "dukcapil_invalid": 0, "error": 0}
     would_create_niks: list[str] = []
     first_step2_dom: Any = None
@@ -492,14 +521,9 @@ def probe_batch(
     total = len(patients)
     for i, patient in enumerate(patients, start=1):
         nik = patient.nik
-        try:
-            epus = patient_crud.decrypt_field(patient, ScrapeKind.EPUS)
-        except Exception as exc:
-            log.warning("probe %d/%d NIK=%s: epus decrypt failed: %s", i, total, nik, exc)
-            tally["error"] += 1
-            continue
-        if not epus:
-            log.warning("probe %d/%d NIK=%s: no scraped_epus_data", i, total, nik)
+        simpus = _decrypt_visit(blobs.get(patient.id))
+        if not simpus:
+            log.warning("probe %d/%d NIK=%s: no SIMPUS visit", i, total, nik)
             tally["error"] += 1
             continue
 
@@ -508,7 +532,7 @@ def probe_batch(
                 asik_creds=creds,
                 base_url=base_url,
                 patient=patient,
-                epus=epus,
+                simpus=simpus,
                 exam_date=exam_date,
                 dry_run_probe=dry_run,
                 captcha_solver=captcha_solver,
@@ -580,7 +604,7 @@ def create_one_patient(
     *,
     job: "SyncJob",
     patient: Patient,
-    epus: dict,
+    simpus: dict,
     puskesmas: Puskesmas,
     base_url: str,
     creds: dict,
@@ -590,14 +614,14 @@ def create_one_patient(
     cancel_key_str: str,
     celery_task_id: str = "",
 ) -> tuple[str, str]:
-    """The ONE create+fill flow for a single epus_only patient, tracked on an EXISTING
+    """The ONE create+fill flow for a single SIMPUS-only patient, tracked on an EXISTING
     SyncJob (created by the caller — the manual route or the cron batch). Streams both
     the register subprocess AND the fill subprocess to that job's live log, so it shows
     in the sync-jobs history/log UI exactly like a normal sync.
 
     Steps: mark job running → register into ASIK (register.py COMMIT, exam date =
     patient.filter_date) → on `created`, fill the exam via the existing `_execute_sync`
-    (builds merged live from ePus via `epus_to_asik`, stamps `asik_synced_at`, logs
+    (builds merged live from the SIMPUS visit via `simpus_to_asik`, stamps `asik_synced_at`, logs
     `asik_default_fills`, finalizes the job). Any non-`created` register outcome finalizes
     the job FAILED with a clear reason and publishes the SSE terminal event itself (so a
     watcher's stream closes). Returns (register_outcome, job_terminal_status).
@@ -624,7 +648,7 @@ def create_one_patient(
             pass
         return "needs_wali", "failed"
 
-    step2 = _build_step2(patient, epus, puskesmas)
+    step2 = _build_step2(patient, simpus, puskesmas)
     if step2 is None:
         msg = "puskesmas has no ASIK default alamat configured — cannot register"
         _log_line(redis_client, log_key, chan, f"[create] {msg}")
@@ -640,8 +664,8 @@ def create_one_patient(
             asik_creds=creds,
             base_url=base_url,
             patient=patient,
-            epus=epus,
-            exam_date=patient.filter_date,  # ePus visit date = ASIK Tanggal Pemeriksaan
+            simpus=simpus,
+            exam_date=patient.filter_date,  # SIMPUS visit date = ASIK Tanggal Pemeriksaan
             dry_run_probe=False,
             captcha_solver=captcha_solver,
             headless=headless,
@@ -702,7 +726,7 @@ def create_one_patient(
         f"[create] registered (ticket={out.get('ticket')} hadir={out.get('hadir')}) "
         f"→ filling exam via sync",
     )
-    merged = epus_to_asik(epus)
+    merged = simpus_to_asik(simpus)
     forms_total = sum(
         1 for v in (merged or {}).values()
         if isinstance(v, dict) and any(x is not None and x != "" for x in v.values())
@@ -741,8 +765,8 @@ def create_batch(
     cron/backfill per-date step, mirroring the sync step. None → every still-creatable
     candidate this year (`filter_date >= Jan 1`) — a manual bulk run. Patients already
     stamped `asik_synced_at` are skipped (a prior create+fill handled them). The ASIK EXAM
-    date is set PER PATIENT to `patient.filter_date` (the ePus "Tanggal Pemeriksaan"), so the
-    created record carries the same visit date as ePuskesmas; prior YEARS are greyed on
+    date is set PER PATIENT to `patient.filter_date` (the SIMPUS visit date), so the
+    created record carries the same visit date as SIMPUS; prior YEARS are greyed on
     ASIK's calendar and excluded. Most-recent-first.
 
     Each candidate runs through `create_one_patient` (register COMMIT → Konfirmasi Hadir →
@@ -839,7 +863,7 @@ def create_batch(
         select(Patient)
         .options(load_only(
             Patient.id, Patient.puskesmas_id, Patient.nik, Patient.nama,
-            Patient.birth_date, Patient.filter_date, Patient.scraped_epus_data,
+            Patient.birth_date, Patient.filter_date,
         ))
         .where(*conds)
         .order_by(Patient.filter_date.desc())
@@ -852,19 +876,15 @@ def create_batch(
         "cancelled": 0, "skipped_active_job": 0, "needs_wali": 0, "error": 0,
     }
     created_niks: list[str] = []
+    blobs = simpus_visit_crud.blobs_for_patients(db, [p.id for p in patients])
     total = len(patients)
     log.info("create start: puskesmas=%s (%s) candidates=%d", puskesmas.name, puskesmas_id, total)
 
     for i, patient in enumerate(patients, start=1):
         nik = patient.nik
-        try:
-            epus = patient_crud.decrypt_field(patient, ScrapeKind.EPUS)
-        except Exception as exc:
-            log.warning("create %d/%d NIK=%s: epus decrypt failed: %s", i, total, nik, exc)
-            tally["error"] += 1
-            continue
-        if not epus:
-            log.warning("create %d/%d NIK=%s: no scraped_epus_data", i, total, nik)
+        simpus = _decrypt_visit(blobs.get(patient.id))
+        if not simpus:
+            log.warning("create %d/%d NIK=%s: no SIMPUS visit", i, total, nik)
             tally["error"] += 1
             continue
 
@@ -902,7 +922,7 @@ def create_batch(
                 db,
                 job=job,
                 patient=patient,
-                epus=epus,
+                simpus=simpus,
                 puskesmas=puskesmas,
                 base_url=base_url,
                 creds=creds,
@@ -1026,7 +1046,7 @@ def run_create_one(self, job_id: str, headless: bool = True) -> None:
             .options(load_only(
                 Patient.id, Patient.puskesmas_id, Patient.nik, Patient.nama,
                 Patient.match_status, Patient.epus_tandai_ckg,
-                Patient.scraped_epus_data, Patient.filter_date, Patient.birth_date,
+                Patient.filter_date, Patient.birth_date,
             ))
             .where(Patient.id == job.patient_id)
         )
@@ -1034,14 +1054,17 @@ def run_create_one(self, job_id: str, headless: bool = True) -> None:
             sync_job_crud.mark_failed(db, job, "patient not found", datetime.now(UTC))
             _publish_terminal(redis_client, chan, "__failed__")
             return
+        simpus = _decrypt_visit(
+            simpus_visit_crud.blobs_for_patients(db, [patient.id]).get(patient.id)
+        )
         if not (
             patient.match_status == MatchStatus.EPUS_ONLY
             and patient.epus_tandai_ckg
-            and patient.scraped_epus_data is not None
+            and simpus
         ):
             sync_job_crud.mark_failed(
                 db, job,
-                "patient is not an epus_only + tandai_ckg candidate with ePus data",
+                "patient is not a source-only + tandai_ckg candidate with a SIMPUS visit",
                 datetime.now(UTC),
             )
             _publish_terminal(redis_client, chan, "__failed__")
@@ -1071,25 +1094,12 @@ def run_create_one(self, job_id: str, headless: bool = True) -> None:
             _publish_terminal(redis_client, chan, "__failed__")
             return
 
-        try:
-            epus = patient_crud.decrypt_field(patient, ScrapeKind.EPUS)
-        except Exception as exc:
-            sync_job_crud.mark_failed(
-                db, job, f"scraped_epus_data could not be decrypted: {exc}", datetime.now(UTC)
-            )
-            _publish_terminal(redis_client, chan, "__failed__")
-            return
-        if not epus:
-            sync_job_crud.mark_failed(db, job, "scraped_epus_data is empty", datetime.now(UTC))
-            _publish_terminal(redis_client, chan, "__failed__")
-            return
-
         captcha_solver = _build_captcha_solver(db)
         create_one_patient(
             db,
             job=job,
             patient=patient,
-            epus=epus,
+            simpus=simpus,
             puskesmas=puskesmas,
             base_url=base_url,
             creds=creds,

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
@@ -142,6 +143,70 @@ def test_store_visits_pairs_window(db):
     assert _status(db, p) == (MatchStatus.MATCHED, True)
     store_visits(db, p.puskesmas_id, DAY, DAY, [])  # visit gone from SIMPUS
     assert _status(db, p) == (MatchStatus.ASIK_ONLY, None)
+
+
+def test_store_visits_creates_row_for_simpus_only_visit_then_prunes(db):
+    # Single entry: a CKG visit with no ASIK record still gets a patient row (the
+    # CREATE step registers it), and the row is pruned when the visit disappears.
+    from app.tasks.simpus import store_visits
+    pk = Puskesmas(name=f"uji-{uuid.uuid4()}")
+    db.add(pk)
+    db.flush()
+    item = {"id_kunjungan": 88, "tanggal": DAY.isoformat(),
+            "pasien": {"nik": "3300000000000007", "nama_lengkap": "Uji Tujuh",
+                       "tanggal_lahir": "1980-02-03"}}
+    no_nik = {"id_kunjungan": 89, "tanggal": DAY.isoformat(), "pasien": {"nik": ""}}
+    db.commit = db.flush
+    res = store_visits(db, pk.id, DAY, DAY, [item, item | {"id_kunjungan": 90}, no_nik])
+    assert res["patients_created"] == 1  # two visits same NIK/day → one row; no NIK → none
+    row = db.execute(select(
+        Patient.nama, Patient.match_status, Patient.epus_tandai_ckg, Patient.birth_date,
+    ).where(Patient.puskesmas_id == pk.id)).one()
+    assert row == ("Uji Tujuh", MatchStatus.EPUS_ONLY, True, date(1980, 2, 3))
+    store_visits(db, pk.id, DAY, DAY, [item])  # idempotent
+    assert db.scalar(select(sa.func.count()).select_from(Patient).where(
+        Patient.puskesmas_id == pk.id)) == 1
+    res = store_visits(db, pk.id, DAY, DAY, [])
+    assert res["patients_pruned"] == 1
+    assert db.scalar(select(sa.func.count()).select_from(Patient).where(
+        Patient.puskesmas_id == pk.id)) == 0  # soft-deleted (auto-filtered)
+    store_visits(db, pk.id, DAY, DAY, [item])  # visit back → row revived
+    assert _status(db, SimpleNamespace(id=db.scalar(select(Patient.id).where(
+        Patient.puskesmas_id == pk.id)))) == (MatchStatus.EPUS_ONLY, True)
+
+
+def test_prune_keeps_rows_with_asik_data(db):
+    from app.tasks.simpus import store_visits
+    p = _seed(db, nik="3300000000000008", match=MatchStatus.ASIK_ONLY, asik=True, visits=[])
+    db.commit = db.flush
+    item = {"id_kunjungan": 91, "tanggal": DAY.isoformat(),
+            "pasien": {"nik": "3300000000000008", "nama_lengkap": "Uji"}}
+    store_visits(db, p.puskesmas_id, DAY, DAY, [item])
+    res = store_visits(db, p.puskesmas_id, DAY, DAY, [])
+    assert res["patients_pruned"] == 0
+    assert _status(db, p) == (MatchStatus.ASIK_ONLY, None)
+
+
+def test_asik_on_nearby_date_does_not_twin_with_simpus_only_row(db):
+    from datetime import timedelta
+
+    from app.crud import patient as patient_crud
+    from app.models.scrape_job import ScrapeKind
+    from app.tasks.simpus import store_visits
+    pk = Puskesmas(name=f"uji-{uuid.uuid4()}")
+    db.add(pk)
+    db.flush()
+    db.commit = db.flush
+    item = {"id_kunjungan": 92, "tanggal": DAY.isoformat(),
+            "pasien": {"nik": "3300000000000010", "nama_lengkap": "Uji"}}
+    store_visits(db, pk.id, DAY, DAY, [item])
+    patient_crud.upsert_from_scrape(db, pk.id, ScrapeKind.ASIK, "3300000000000010", "Uji",
+                                    {"x": 1}, (DAY + timedelta(days=2)).isoformat())
+    rows = db.execute(select(
+        Patient.filter_date, Patient.match_status, Patient.match_group_id,
+    ).where(Patient.puskesmas_id == pk.id).order_by(Patient.filter_date)).all()
+    assert [(r.match_status, r.match_group_id) for r in rows] == [
+        (MatchStatus.EPUS_ONLY, None), (MatchStatus.ASIK_ONLY, None)]
 
 
 def test_epus_matched_row_unchanged_without_simpus(db):
