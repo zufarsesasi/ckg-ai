@@ -14,7 +14,7 @@ const INTERNAL_ONLY_SUBROUTES = ["/sync-jobs/"] as const;
 // Routes ONLY puskesmas staff may open (they call `/me/...` endpoints that
 // answer staff tokens only). Not internal admins — they manage the same data on
 // the puskesmas page — and not prod admins.
-const USER_ONLY_ROUTES = ["/kredensial-asik"] as const;
+const USER_ONLY_ROUTES = ["/kredensial-asik", "/jadwal-otomatis"] as const;
 
 function under(pathname: string, route: string): boolean {
   return pathname === route || pathname.startsWith(`${route}/`);

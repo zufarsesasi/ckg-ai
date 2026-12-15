@@ -48,20 +48,14 @@ def _chunks(start: date, end: date) -> list[tuple[date, date]]:
 
 
 def fetch_ckg_visits(
-    api_url: str, username: str, token: str, start: date, end: date,
+    api_url: str, username: str, token: str, id_puskesmas: int, start: date, end: date,
     *, client: httpx.Client | None = None,
 ) -> list[dict[str, Any]]:
-    """All CKG visits (is_ckg=1, terlayani) with start <= tanggal <= end."""
-    return fetch_ckg_pull(api_url, username, token, start, end, client=client)[0]
-
-
-def fetch_ckg_pull(
-    api_url: str, username: str, token: str, start: date, end: date,
-    *, client: httpx.Client | None = None,
-) -> tuple[list[dict[str, Any]], int | None]:
-    """(visits, id_puskesmas). `id_puskesmas` is the SIMPUS puskesmas of the
-    pull credential (top-level response field); None when SIDAK-BE doesn't send
-    it (older version) or the chunks disagree."""
+    """All CKG visits (is_ckg=1, terlayani) of SIMPUS puskesmas `id_puskesmas`
+    with start <= tanggal <= end. Every chunk's response must echo the requested
+    `id_puskesmas` (top-level field); a missing or different echo raises — an
+    older SIDAK-BE that ignores the parameter must never have its data stored
+    under this puskesmas (the caller replaces the whole window)."""
     if end < start:
         raise ValueError("end before start")
     auth = base64.b64encode(f"{username}:{token}".encode()).decode()
@@ -72,11 +66,14 @@ def fetch_ckg_pull(
     )
     try:
         items: list[dict[str, Any]] = []
-        ids: set[int] = set()
         for a, b in _chunks(start, end):
             resp = client.get(
                 f"{api_url.rstrip('/')}/{ENDPOINT}",
-                params={"tanggal_awal": a.isoformat(), "tanggal_akhir": b.isoformat()},
+                params={
+                    "id_puskesmas": id_puskesmas,
+                    "tanggal_awal": a.isoformat(),
+                    "tanggal_akhir": b.isoformat(),
+                },
                 headers={"X-Authorization": f"Basic {auth}", "Accept": "application/json"},
             )
             try:
@@ -93,15 +90,17 @@ def fetch_ckg_pull(
             if not ok:
                 msg = (body.get("message") or body.get("error_message")) if isinstance(body, dict) else None
                 raise SimpusError(f"SIMPUS {a}..{b}: HTTP {resp.status_code} {msg or 'unexpected response'}")
+            echoed = body.get("id_puskesmas")
+            if isinstance(echoed, bool) or echoed != id_puskesmas:
+                logger.error(
+                    "SIMPUS %s..%s: asked id_puskesmas=%s, response says %r", a, b, id_puskesmas, echoed,
+                )
+                raise SimpusError(
+                    f"SIMPUS {a}..{b}: response id_puskesmas={echoed!r} does not match "
+                    f"requested {id_puskesmas}"
+                )
             items.extend(body["data"])
-            pid = body.get("id_puskesmas")
-            if isinstance(pid, int) and not isinstance(pid, bool) and 0 < pid <= 2_147_483_647:
-                ids.add(pid)
-            elif pid is not None:
-                logger.warning("SIMPUS %s..%s: ignoring id_puskesmas=%r (not a positive int)", a, b, pid)
-        if len(ids) > 1:
-            logger.error("SIMPUS pull: chunks disagree on id_puskesmas %s; ignoring", sorted(ids))
-        return items, (next(iter(ids)) if len(ids) == 1 else None)
+        return items
     finally:
         if own:
             client.close()

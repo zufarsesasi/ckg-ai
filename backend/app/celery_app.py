@@ -45,8 +45,9 @@ celery_app.conf.update(
             "schedule": crontab(hour=5, minute=0),
         },
         # SIMPUS pull of the last SIMPUS_PULL_DAYS days (the cron SIMPUS step
-        # pulls its own date too). No-op unless a puskesmas has
-        # simpus_api_url + simpus_cred set.
+        # pulls its own date too). No-op unless SIMPUS_API_URL /
+        # SIMPUS_PULL_USERNAME / SIMPUS_PULL_TOKEN are set; pulls every
+        # puskesmas with simpus_puskesmas_id set.
         "simpus-pull-daily-0130": {
             "task": "simpus.pull_due",
             "schedule": crontab(hour=1, minute=30),

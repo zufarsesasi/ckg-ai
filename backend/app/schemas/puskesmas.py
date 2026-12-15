@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 _BASE_URL_RE = re.compile(
     r"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$"
@@ -51,32 +51,6 @@ def _validate_base_url(v: str) -> str:
 BaseUrl = Annotated[str, AfterValidator(_validate_base_url)]
 
 
-def _validate_api_url(v: str) -> str:
-    """Full http(s) API base URL (SIMPUS needs a path prefix, e.g. /simpus-api).
-
-    Same internal-host block as BaseUrl (the worker calls it server-side), except
-    in APP_ENV=local where the dev SIMPUS lives on a .test valet domain.
-    """
-    from urllib.parse import urlsplit
-
-    from app.config import settings
-
-    parts = urlsplit(v)
-    if parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment:
-        raise ValueError("must be an http(s) URL without query or fragment, e.g. https://host/simpus-api")
-    host = parts.hostname.lower()
-    if settings.APP_ENV != "local" and parts.scheme != "https":
-        raise ValueError("must use https (the payload carries NIK and lab results)")
-    if settings.APP_ENV != "local" and (
-        _is_ip_literal(host) or host in _BLOCKED_HOSTS or host.endswith(_INTERNAL_SUFFIXES)
-    ):
-        raise ValueError("internal/reserved hostnames are not allowed")
-    return v.rstrip("/")
-
-
-ApiUrl = Annotated[str, AfterValidator(_validate_api_url)]
-
-
 class AsikAlamatLevel(BaseModel):
     name: str
     code: str
@@ -95,19 +69,24 @@ class AsikDefaultAlamat(BaseModel):
     kelurahan: AsikAlamatLevel
 
 
+# SIMPUS id_puskesmas (puskesmas.simpus_puskesmas_id is a unique INTEGER).
+SimpusPuskesmasId = Annotated[int, Field(gt=0, le=2_147_483_647)]
+
+
 class PuskesmasCreate(BaseModel):
     name: str
     # Legacy source (reference only since the SIMPUS refocus): optional.
     epus_url: BaseUrl | None = None
     asik_default_alamat: AsikDefaultAlamat | None = None
+    simpus_puskesmas_id: SimpusPuskesmasId | None = None
 
 
 class PuskesmasUpdate(BaseModel):
     name: str | None = None
     epus_url: BaseUrl | None = None
     asik_default_alamat: AsikDefaultAlamat | None = None
-    # Optional source; null clears it (unlike epus_url).
-    simpus_api_url: ApiUrl | None = None
+    # Link to SIMPUS (sent as id_puskesmas by the pull); null clears it.
+    simpus_puskesmas_id: SimpusPuskesmasId | None = None
 
     @model_validator(mode="after")
     def _no_clearing_urls(self) -> "PuskesmasUpdate":
@@ -159,7 +138,7 @@ class PuskesmasOut(BaseModel):
     id: uuid.UUID
     name: str
     epus_url: str | None
-    simpus_api_url: str | None
+    simpus_puskesmas_id: int | None
     asik_default_alamat: AsikDefaultAlamat | None
     created_at: datetime
     updated_at: datetime
@@ -168,7 +147,6 @@ class PuskesmasOut(BaseModel):
 class PuskesmasDetailOut(PuskesmasOut):
     is_epus_cred_set: bool
     is_asik_cred_set: bool
-    is_simpus_cred_set: bool
     asik_cred_updated_at: datetime | None
     asik_cred_updated_by: str | None
     asik_login_failures: int

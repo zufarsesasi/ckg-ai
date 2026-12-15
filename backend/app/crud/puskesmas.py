@@ -8,17 +8,18 @@ from app.models.puskesmas import Puskesmas
 from app.schemas.puskesmas import CredIn, PuskesmasCreate, PuskesmasUpdate
 from app.services import asik_login_breaker as breaker
 
-CredKind = Literal["epus", "asik", "simpus"]
+CredKind = Literal["epus", "asik"]
 
 # Explicit kind → column map. Never `epus if … else asik`: a third kind would
 # silently write into the ASIK credential.
-CRED_ATTR: dict[str, str] = {"epus": "epus_cred", "asik": "asik_cred", "simpus": "simpus_cred"}
+CRED_ATTR: dict[str, str] = {"epus": "epus_cred", "asik": "asik_cred"}
 
 
 def create(db: Session, data: PuskesmasCreate) -> Puskesmas:
     obj = Puskesmas(
         name=data.name,
         epus_url=data.epus_url,
+        simpus_puskesmas_id=data.simpus_puskesmas_id,
         asik_default_alamat=(
             data.asik_default_alamat.model_dump() if data.asik_default_alamat else None
         ),

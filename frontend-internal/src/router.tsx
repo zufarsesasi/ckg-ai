@@ -107,6 +107,7 @@ export const router = createBrowserRouter(
             { path: "calculator", ...page(() => import("@/app/(dashboard)/calculator/page")) },
             { path: "cron-runs", ...page(() => import("@/app/(dashboard)/cron-runs/page")) },
             { path: "cron-runs/:id", ...page(() => import("@/app/(dashboard)/cron-runs/[id]/page")) },
+            { path: "jadwal-otomatis", ...page(() => import("@/app/(dashboard)/jadwal-otomatis/page")) },
             { path: "kredensial-asik", ...page(() => import("@/app/(dashboard)/kredensial-asik/page")) },
             { path: "llm-configs", ...page(() => import("@/app/(dashboard)/llm-configs/page")) },
             { path: "llm-logs", ...page(() => import("@/app/(dashboard)/llm-logs/page")) },

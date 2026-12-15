@@ -25,6 +25,7 @@ MAX_REMAINING_S = 90
 REPLAY_TTL_S = 120
 _JTI_RE = re.compile(r"[0-9a-f]{32}")
 _PG_INT_MAX = 2_147_483_647  # users.simpus_user_id / puskesmas.simpus_puskesmas_id are INTEGER
+PUSKESMAS_NAME_MAX = 200
 
 
 class SsoKeyUnavailable(RuntimeError):
@@ -42,6 +43,9 @@ class LaunchClaims(NamedTuple):
     role: int
     puskesmas_id: int
     jti: str
+    # SIMPUS puskesmas name for auto-provisioning (newer SIDAK-BE only; None
+    # when absent — the old "not linked" 403 then applies).
+    puskesmas_name: str | None = None
 
 
 @lru_cache(maxsize=4)
@@ -77,6 +81,17 @@ def _str_claim(claims: dict[str, Any], name: str) -> str:
     if not isinstance(v, str) or not v.strip():
         raise InvalidLaunchToken(f"claim {name!r} must be a non-empty string")
     return v.strip()
+
+
+def _opt_name_claim(claims: dict[str, Any], name: str) -> str | None:
+    """Optional string claim: absent / null / blank → None; non-string → invalid
+    token; trimmed and cut to PUSKESMAS_NAME_MAX characters."""
+    v = claims.get(name)
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        raise InvalidLaunchToken(f"claim {name!r} must be a string")
+    return v.strip()[:PUSKESMAS_NAME_MAX].strip() or None
 
 
 def verify_launch_token(token: str, key: RSAPublicKey) -> LaunchClaims:
@@ -118,4 +133,5 @@ def verify_launch_token(token: str, key: RSAPublicKey) -> LaunchClaims:
         role=_int_claim(claims, "role"),
         puskesmas_id=puskesmas_id,
         jti=jti,
+        puskesmas_name=_opt_name_claim(claims, "puskesmas_name"),
     )

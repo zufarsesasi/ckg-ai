@@ -20,17 +20,16 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, load_only
+from sqlalchemy.orm import Session
 
 from app.celery_app import celery_app
 from app.config import settings
-from app.core.security import decrypt_cred, encrypt_json
+from app.core.security import encrypt_json
 from app.crud import simpus_visit as simpus_visit_crud
 from app.database import SessionLocal
-from app.integrations.simpus import fetch_ckg_pull
+from app.integrations.simpus import fetch_ckg_visits
 from app.models.puskesmas import Puskesmas
 from app.models.simpus_visit import SimpusVisit
 
@@ -96,63 +95,33 @@ def store_visits(
     }
 
 
-def record_simpus_puskesmas_id(
-    db: Session, puskesmas_id: uuid.UUID, current: int | None, reported: int | None,
-) -> None:
-    """Persist SIMPUS' id_puskesmas (the SSO launch token's puskesmas_id must
-    match it). Set only when unset; never overwrite a different value; a unique
-    conflict with another puskesmas is logged and skipped. Never raises for
-    those cases — the pull itself has already succeeded. Commits."""
-    if reported is None or reported == current:
-        return
-    if current is not None:
-        logger.error(
-            "simpus.pull %s: SIMPUS reports id_puskesmas=%s but %s is stored; not overwriting",
-            puskesmas_id, reported, current,
-        )
-        return
-    try:
-        db.execute(
-            update(Puskesmas)
-            .where(
-                Puskesmas.id == puskesmas_id,
-                Puskesmas.simpus_puskesmas_id.is_(None),
-                Puskesmas.deleted_at.is_(None),
-            )
-            .values(simpus_puskesmas_id=reported)
-        )
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        logger.error(
-            "simpus.pull %s: id_puskesmas=%s already belongs to another puskesmas; skipped",
-            puskesmas_id, reported,
-        )
+NOT_CONFIGURED_MSG = (
+    "SIMPUS pull belum dikonfigurasi (SIMPUS_API_URL / SIMPUS_PULL_USERNAME / SIMPUS_PULL_TOKEN)"
+)
+NOT_LINKED_MSG = "Puskesmas belum terhubung ke SIMPUS (ID SIMPUS kosong)"
 
 
 @celery_app.task(name="simpus.pull")
 def pull(puskesmas_id: str, start_iso: str, end_iso: str) -> dict[str, Any]:
+    """Pull [start, end] for one puskesmas with the service credential. RAISES on
+    any failure (the cron SIMPUS step relies on it). The fetch — including the
+    id_puskesmas echo check — completes before any write."""
     pid = uuid.UUID(puskesmas_id)
     start, end = date.fromisoformat(start_iso), date.fromisoformat(end_iso)
+    if not settings.simpus_pull_configured:
+        raise ValueError(NOT_CONFIGURED_MSG)
     db: Session = SessionLocal()
     try:
-        p = db.scalar(
-            select(Puskesmas)
-            .options(load_only(
-                Puskesmas.id, Puskesmas.simpus_api_url, Puskesmas.simpus_cred,
-                Puskesmas.simpus_puskesmas_id,
-            ))
-            .where(Puskesmas.id == pid)
+        simpus_id = db.scalar(
+            select(Puskesmas.simpus_puskesmas_id).where(Puskesmas.id == pid)
         )
-        if p is None or not p.simpus_api_url or p.simpus_cred is None:
-            raise ValueError(f"puskesmas {pid} has no SIMPUS URL/credential")
-        current_simpus_id = p.simpus_puskesmas_id
-        cred = decrypt_cred(p.simpus_cred)
-        items, simpus_id = fetch_ckg_pull(
-            p.simpus_api_url, cred["email"], cred["password"], start, end
+        if simpus_id is None:
+            raise ValueError(f"{NOT_LINKED_MSG}: {pid}")
+        items = fetch_ckg_visits(
+            settings.SIMPUS_API_URL, settings.SIMPUS_PULL_USERNAME, settings.SIMPUS_PULL_TOKEN,
+            simpus_id, start, end,
         )
         result = store_visits(db, pid, start, end, items)
-        record_simpus_puskesmas_id(db, pid, current_simpus_id, simpus_id)
         logger.info("simpus.pull %s %s..%s: %s", pid, start, end, result)
         return {"puskesmas_id": puskesmas_id, "start": start_iso, "end": end_iso, **result}
     finally:
@@ -162,16 +131,18 @@ def pull(puskesmas_id: str, start_iso: str, end_iso: str) -> dict[str, Any]:
 @celery_app.task(name="simpus.pull_due")
 def pull_due() -> int:
     """Daily: enqueue a pull of the last SIMPUS_PULL_DAYS days for every puskesmas
-    with a SIMPUS URL + credential. One task per puskesmas so one failure (bad
-    token, host down) doesn't block the others. Returns how many were enqueued."""
+    linked to SIMPUS (simpus_puskesmas_id set). One task per puskesmas so one
+    failure doesn't block the others. No-op (logged) while the service
+    credential is unset. Returns how many were enqueued."""
+    if not settings.simpus_pull_configured:
+        logger.warning("simpus.pull_due skipped: %s", NOT_CONFIGURED_MSG)
+        return 0
     today = datetime.now(ZoneInfo("Asia/Jakarta")).date()
     start = today - timedelta(days=max(settings.SIMPUS_PULL_DAYS, 1) - 1)
     db: Session = SessionLocal()
     try:
         ids = db.scalars(
-            select(Puskesmas.id).where(
-                Puskesmas.simpus_api_url.isnot(None), Puskesmas.simpus_cred.isnot(None),
-            )
+            select(Puskesmas.id).where(Puskesmas.simpus_puskesmas_id.isnot(None))
         ).all()
     finally:
         db.close()

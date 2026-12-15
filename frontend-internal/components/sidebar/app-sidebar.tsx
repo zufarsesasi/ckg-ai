@@ -2,6 +2,7 @@ import { Link, useLocation } from "react-router";
 import {
   BookOpen,
   Calculator,
+  CalendarClock,
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
@@ -85,6 +86,7 @@ const NAV: NavEntry[] = [
   { href: "/merge-conflicts", label: "Conflict Analysis", icon: GitCompareArrows },
   { href: "/cron-runs", label: "Cron Runs", icon: Clock },
   { href: "/kredensial-asik", label: "Kredensial ASIK", icon: KeyRound },
+  { href: "/jadwal-otomatis", label: "Jadwal Otomatis", icon: CalendarClock },
 ];
 
 function initials(name: string | null | undefined): string {

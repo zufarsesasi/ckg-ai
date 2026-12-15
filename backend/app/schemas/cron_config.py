@@ -1,7 +1,15 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
 
 from app.models.cron_config import CronMergeMode, CronSyncMode
 
@@ -52,3 +60,41 @@ class CronConfigOut(BaseModel):
     last_fired_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class JadwalIn(BaseModel):
+    """Petugas schedule (PUT /me/puskesmas/jadwal) in plain fields. Admin-only
+    knobs (merge mode, lookback, offset) are deliberately absent."""
+
+    aktif: bool
+    jam: int = Field(ge=0, le=23)  # WIB
+    menit: int = Field(ge=0, le=59)
+    isi_asik: bool
+    daftarkan_pasien_baru: bool
+
+    @field_validator("daftarkan_pasien_baru")
+    @classmethod
+    def _daftarkan_requires_isi_asik(cls, v: bool, info: ValidationInfo) -> bool:
+        if v and info.data.get("isi_asik") is False:
+            raise PydanticCustomError(
+                "daftarkan_requires_isi_asik",
+                "hanya bisa aktif bila isi_asik aktif",
+            )
+        return v
+
+
+class JadwalOut(BaseModel):
+    """GET / PUT /me/puskesmas/jadwal. When `ada` is false (no cron config yet)
+    the schedule fields carry the defaults and next_run_at is null."""
+
+    ada: bool
+    aktif: bool
+    jam: int
+    menit: int
+    isi_asik: bool
+    daftarkan_pasien_baru: bool
+    next_run_at: datetime | None
+    last_fired_at: datetime | None
+    kredensial_asik_terisi: bool
+    login_asik_dijeda: bool
+    alamat_default_terisi: bool

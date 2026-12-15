@@ -70,6 +70,13 @@ class Settings(BaseSettings):
     SIMPUS_PULL_DAYS: int = 7
     SIMPUS_CA_BUNDLE: str | None = None
     SIMPUS_TIMEOUT_S: float = 60.0
+    # ONE service credential for every puskesmas (SIDAK-BE ckg_pull_users.php):
+    # full API base incl. path prefix (e.g. https://sidak.test/api), username,
+    # token. The pull is disabled while any of the three is unset. Which
+    # puskesmas is pulled = puskesmas.simpus_puskesmas_id (sent as id_puskesmas).
+    SIMPUS_API_URL: str | None = None
+    SIMPUS_PULL_USERNAME: str | None = None
+    SIMPUS_PULL_TOKEN: str | None = None
     # SIMPUS -> CKG Bot SSO (POST /auth/simpus-sso). SIDAK-BE mints an RS256
     # launch token; this is the PEM public key that verifies it. None or an
     # unreadable file disables the endpoint (503) without affecting startup.
@@ -114,6 +121,15 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.APP_ENV == "production"
+
+    @property
+    def simpus_pull_configured(self) -> bool:
+        """True iff the SIMPUS pull service credential is fully set."""
+        return bool(
+            (self.SIMPUS_API_URL or "").strip()
+            and (self.SIMPUS_PULL_USERNAME or "").strip()
+            and (self.SIMPUS_PULL_TOKEN or "").strip()
+        )
 
     @model_validator(mode="after")
     def _validate_production_secrets(self) -> "Settings":

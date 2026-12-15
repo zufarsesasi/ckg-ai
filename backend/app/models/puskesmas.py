@@ -21,13 +21,14 @@ class Puskesmas(UUIDPKMixin, TimestampMixin, SoftDeleteMixin, Base):
     asik_url: Mapped[str | None] = mapped_column(nullable=True)
     epus_cred: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     asik_cred: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
-    # SIMPUS (SIDAK-BE) source: full API base URL incl. path prefix (prod uses
-    # /simpus-api), and the Basic credential {email: username, password: token}
-    # for its `ckgpull/kunjungan` read endpoint. See app/tasks/simpus.py.
+    # Unused since 2026-12-15 (kept, not dropped): the SIMPUS pull uses ONE
+    # service credential from settings (SIMPUS_API_URL / SIMPUS_PULL_USERNAME /
+    # SIMPUS_PULL_TOKEN). Never read or written.
     simpus_api_url: Mapped[str | None] = mapped_column(nullable=True)
     simpus_cred: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
-    # SIMPUS id_puskesmas, set by the SIMPUS pull from the ckgpull response's
-    # top-level "id_puskesmas". The SSO launch token's puskesmas_id must match it.
+    # SIMPUS id_puskesmas: the puskesmas is SIMPUS-enabled iff set. The pull
+    # sends it as id_puskesmas; the SSO launch token's puskesmas_id looks it up.
+    # Set by an internal admin or by SSO auto-provisioning.
     simpus_puskesmas_id: Mapped[int | None] = mapped_column(
         Integer, unique=True, nullable=True
     )

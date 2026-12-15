@@ -43,6 +43,7 @@ export function PuskesmasFormDialog({
     defaultValues: {
       name: "",
       asik_default_alamat: null,
+      simpus_puskesmas_id: null,
     },
   });
 
@@ -51,6 +52,7 @@ export function PuskesmasFormDialog({
       form.reset({
         name: puskesmas?.name ?? "",
         asik_default_alamat: puskesmas?.asik_default_alamat ?? null,
+        simpus_puskesmas_id: puskesmas?.simpus_puskesmas_id ?? null,
       });
     }
   }, [open, puskesmas, form]);
@@ -66,7 +68,7 @@ export function PuskesmasFormDialog({
       }
       onOpenChange(false);
     } catch (err) {
-      applyApiErrorToForm(err, form.setError, ["name"] as const);
+      applyApiErrorToForm(err, form.setError, ["name", "simpus_puskesmas_id"] as const);
     }
   });
 
@@ -90,6 +92,30 @@ export function PuskesmasFormDialog({
                 {form.formState.errors.name.message}
               </p>
             )}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="simpus_puskesmas_id">ID Puskesmas SIMPUS</Label>
+            <Input
+              id="simpus_puskesmas_id"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              step={1}
+              className="font-mono text-[13px] tabular-nums"
+              {...form.register("simpus_puskesmas_id", {
+                setValueAs: (v: unknown) =>
+                  v === "" || v === null || v === undefined ? null : Number(v),
+              })}
+            />
+            {form.formState.errors.simpus_puskesmas_id && (
+              <p className="text-xs text-[var(--destructive)]">
+                {form.formState.errors.simpus_puskesmas_id.message}
+              </p>
+            )}
+            <p className="text-xs text-[var(--muted-foreground)]">
+              Diisi otomatis saat petugas pertama kali membuka CKG Bot dari SIMPUS;
+              isi manual hanya untuk menghubungkan puskesmas yang sudah ada.
+            </p>
           </div>
           <div className="space-y-2">
             <Label>Alamat Default (ASIK buat pasien)</Label>

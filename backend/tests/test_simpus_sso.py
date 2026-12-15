@@ -1,5 +1,7 @@
-"""SIMPUS -> CKG Bot SSO (POST /auth/simpus-sso) and the SIMPUS pull persisting
-puskesmas.simpus_puskesmas_id.
+"""SIMPUS -> CKG Bot SSO (POST /auth/simpus-sso): token checks, user upsert,
+puskesmas lookup by simpus_puskesmas_id (incl. revoked = soft-deleted) and
+auto-provisioning a puskesmas + disabled cron config from the puskesmas_name
+claim.
 
 Offline: an RSA key pair is generated here, Redis and the rate limiter are
 stubbed, and the DB is a small fake session. The ``*_db`` tests at the bottom
@@ -12,10 +14,10 @@ import hashlib
 import hmac
 import json
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
-import httpx
 import jwt
 import pytest
 import sqlalchemy as sa
@@ -28,11 +30,10 @@ from app.api.deps import get_db
 from app.api.routes import auth as auth_route
 from app.config import settings
 from app.core import simpus_sso
-from app.integrations.simpus import fetch_ckg_pull
 from app.main import app
+from app.models.cron_config import CronConfig, CronMergeMode, CronSyncMode
 from app.models.puskesmas import Puskesmas
 from app.models.user import User
-from app.tasks import simpus as simpus_task
 
 SIMPUS_PK = 77
 SIMPUS_USER = 4242
@@ -106,22 +107,31 @@ class RaisingRedis:
 
 class FakeDB:
     """Just enough Session for the SSO handler: puskesmas lookup by
-    simpus_puskesmas_id, user lookup by simpus_user_id (must bypass the
-    soft-delete filter), add / flush / commit."""
+    simpus_puskesmas_id and user lookup by simpus_user_id (both must bypass the
+    soft-delete filter — a soft-deleted row is a revocation), add / flush /
+    commit / rollback. `race_winner`: the next Puskesmas insert loses a unique
+    race to this row (IntegrityError, the winner becomes visible)."""
 
-    def __init__(self, puskesmas: dict[int, uuid.UUID], users: list[User] | None = None):
-        self.puskesmas = puskesmas
+    def __init__(self, puskesmas: dict[int, uuid.UUID], users: list[User] | None = None,
+                 race_winner=None):
+        self.puskesmas = {
+            k: SimpleNamespace(id=v, deleted_at=None) for k, v in puskesmas.items()
+        }
         self.users = {u.simpus_user_id: u for u in users or []}
-        self.pending: list[User] = []
+        self.created_puskesmas: list[Puskesmas] = []
+        self.cron_configs: list[CronConfig] = []
+        self.pending: list = []
         self.commits = 0
+        self.rollbacks = 0
+        self.race_winner = race_winner
 
     def scalar(self, stmt):
         entity = stmt.column_descriptions[0]["entity"]
         (value,) = stmt.compile().params.values()
+        assert stmt.get_execution_options().get("include_deleted") is True, entity
         if entity is Puskesmas:
             return self.puskesmas.get(value)
         assert entity is User
-        assert stmt.get_execution_options().get("include_deleted") is True
         return self.users.get(value)
 
     def add(self, obj):
@@ -129,8 +139,19 @@ class FakeDB:
 
     def flush(self):
         for obj in self.pending:
+            if isinstance(obj, Puskesmas) and self.race_winner is not None:
+                self.puskesmas[obj.simpus_puskesmas_id] = self.race_winner
+                self.race_winner = None
+                raise IntegrityError("INSERT", {}, Exception("duplicate simpus_puskesmas_id"))
+        for obj in self.pending:
             obj.id = obj.id or uuid.uuid4()
-            self.users[obj.simpus_user_id] = obj
+            if isinstance(obj, Puskesmas):
+                self.created_puskesmas.append(obj)
+                self.puskesmas[obj.simpus_puskesmas_id] = obj
+            elif isinstance(obj, CronConfig):
+                self.cron_configs.append(obj)
+            else:
+                self.users[obj.simpus_user_id] = obj
         self.pending.clear()
 
     def commit(self):
@@ -139,6 +160,7 @@ class FakeDB:
 
     def rollback(self):
         self.pending.clear()
+        self.rollbacks += 1
 
 
 @pytest.fixture
@@ -220,7 +242,7 @@ def test_name_falls_back_to_username(client, db):
 
 def test_existing_user_is_updated(client, db, pk_id):
     new_pk = uuid.uuid4()
-    db.puskesmas[88] = new_pk
+    db.puskesmas[88] = SimpleNamespace(id=new_pk, deleted_at=None)
     old = User(
         id=uuid.uuid4(), simpus_user_id=SIMPUS_USER, username="old",
         full_name="Old Name", puskesmas_id=pk_id, deleted_at=None,
@@ -286,11 +308,97 @@ def test_role_not_admin_puskesmas_forbidden(client, db):
     assert db.users == {}
 
 
-def test_unmapped_puskesmas_forbidden(client, db):
+def test_unmapped_puskesmas_without_name_claim_forbidden(client, db):
+    # Older SIDAK-BE (no allowlist check, no puskesmas_name claim): never provision.
     r = _post(client, _mint(puskesmas_id=999))
     assert r.status_code == 403
     assert r.json()["detail"] == "Puskesmas belum terhubung ke CKG Bot"
-    assert db.users == {}
+    assert db.users == {} and db.created_puskesmas == [] and db.cron_configs == []
+
+
+@pytest.mark.parametrize("name", ["", "   ", None])
+def test_blank_name_claim_counts_as_absent(client, db, name):
+    r = _post(client, _mint(puskesmas_id=999, puskesmas_name=name))
+    assert r.status_code == 403
+    assert r.json()["detail"] == "Puskesmas belum terhubung ke CKG Bot"
+    assert db.created_puskesmas == []
+
+
+@pytest.mark.parametrize("name", [123, ["Puskesmas"], True])
+def test_non_string_name_claim_is_invalid_token(client, db, name):
+    r = _post(client, _mint(puskesmas_id=999, puskesmas_name=name))
+    assert r.status_code == 401
+    assert db.created_puskesmas == [] and db.users == {}
+
+
+# ─────────────────────────── auto-provisioning ────────────────────────────────
+
+
+def test_auto_provision_creates_puskesmas_and_disabled_cron(client, db):
+    r = _post(client, _mint(puskesmas_id=500, puskesmas_name="  Puskesmas Uji  "))
+    assert r.status_code == 200, r.text
+    (pk,) = db.created_puskesmas
+    assert (pk.name, pk.simpus_puskesmas_id) == ("Puskesmas Uji", 500)
+    (cfg,) = db.cron_configs
+    assert cfg.puskesmas_id == pk.id
+    assert (cfg.hour, cfg.minute, cfg.enabled) == (20, 0, False)
+    assert (cfg.merge_mode, cfg.sync_mode, cfg.create_new) == (
+        CronMergeMode.NORMAL, CronSyncMode.OFF, False,
+    )
+    # next_run_at: the next 20:00 WIB, as the admin create route computes it.
+    local = cfg.next_run_at.astimezone(ZoneInfo("Asia/Jakarta"))
+    assert (local.hour, local.minute) == (20, 0)
+    assert timedelta(0) < cfg.next_run_at - datetime.now(UTC) <= timedelta(days=1)
+    # Puskesmas + cron config committed together, before the user row.
+    assert db.commits == 2
+    assert db.users[SIMPUS_USER].puskesmas_id == pk.id
+
+
+def test_second_launch_reuses_provisioned_puskesmas(client, db):
+    assert _post(client, _mint(puskesmas_id=500, puskesmas_name="Puskesmas Uji")).status_code == 200
+    assert _post(client, _mint(puskesmas_id=500, puskesmas_name="Nama Lain")).status_code == 200
+    assert len(db.created_puskesmas) == 1 and len(db.cron_configs) == 1
+    assert db.created_puskesmas[0].name == "Puskesmas Uji"
+
+
+def test_long_name_claim_is_cut_to_200(client, db):
+    r = _post(client, _mint(puskesmas_id=500, puskesmas_name="P" * 300))
+    assert r.status_code == 200, r.text
+    assert db.created_puskesmas[0].name == "P" * 200
+
+
+def test_existing_puskesmas_is_not_reprovisioned(client, db, pk_id):
+    r = _post(client, _mint(puskesmas_name="Apa Saja"))
+    assert r.status_code == 200, r.text
+    assert db.created_puskesmas == [] and db.cron_configs == []
+    assert db.users[SIMPUS_USER].puskesmas_id == pk_id
+
+
+def test_revoked_puskesmas_forbidden_and_never_recreated(client, db, pk_id):
+    db.puskesmas[SIMPUS_PK].deleted_at = datetime.now(UTC)
+    r = _post(client, _mint(puskesmas_name="Puskesmas Uji"))
+    assert r.status_code == 403
+    assert r.json()["detail"] == "Akses CKG Bot untuk puskesmas ini telah dicabut."
+    assert db.created_puskesmas == [] and db.cron_configs == [] and db.users == {}
+
+
+def test_provision_race_uses_winner_row(client, pk_id):
+    winner = SimpleNamespace(id=uuid.uuid4(), deleted_at=None)
+    racing = FakeDB({}, race_winner=winner)
+    app.dependency_overrides[get_db] = lambda: racing
+    r = _post(client, _mint(puskesmas_id=500, puskesmas_name="Puskesmas Uji"))
+    assert r.status_code == 200, r.text
+    assert racing.rollbacks == 1
+    assert racing.created_puskesmas == [] and racing.cron_configs == []
+    assert racing.users[SIMPUS_USER].puskesmas_id == winner.id
+
+
+def test_provision_race_winner_revoked_is_forbidden(client):
+    racing = FakeDB({}, race_winner=SimpleNamespace(id=uuid.uuid4(), deleted_at=datetime.now(UTC)))
+    app.dependency_overrides[get_db] = lambda: racing
+    r = _post(client, _mint(puskesmas_id=500, puskesmas_name="Puskesmas Uji"))
+    assert r.status_code == 403
+    assert racing.users == {}
 
 
 def test_soft_deleted_user_forbidden(client, db, pk_id):
@@ -339,97 +447,6 @@ def test_sso_rate_limit_keys_on_client_ip(monkeypatch):
         rate_limit.enforce_sso_rate_limit(SimpleNamespace())
     assert ei.value.status_code == 429
     assert seen == [("rl:sso:ip:203.0.113.5",)]
-
-
-# ─────────────────── SIMPUS pull: simpus_puskesmas_id ─────────────────────────
-
-
-def _pull_response(**extra):
-    def handler(_req):
-        return httpx.Response(200, json={"error": False, "data": [], **extra})
-    return httpx.Client(transport=httpx.MockTransport(handler))
-
-
-@pytest.mark.parametrize("extra,expected", [
-    ({"id_puskesmas": 77}, 77),
-    ({}, None),  # older SIDAK-BE without the field
-    ({"id_puskesmas": "77"}, None),
-    ({"id_puskesmas": True}, None),
-])
-def test_fetch_reads_id_puskesmas(extra, expected):
-    with _pull_response(**extra) as c:
-        _items, pid = fetch_ckg_pull("https://h/api", "u", "t", date(2026, 1, 1), date(2026, 1, 1), client=c)
-    assert pid == expected
-
-
-class _PullDB:
-    def __init__(self, current, fail=False):
-        self.p = SimpleNamespace(
-            id=uuid.uuid4(), simpus_api_url="https://h/api", simpus_cred=b"x",
-            simpus_puskesmas_id=current,
-        )
-        self.fail = fail
-        self.executed: list = []
-        self.commits = 0
-        self.rollbacks = 0
-
-    def scalar(self, _stmt):
-        return self.p
-
-    def execute(self, stmt):
-        if self.fail:
-            raise IntegrityError("UPDATE", {}, Exception("duplicate key"))
-        self.executed.append(stmt)
-
-    def commit(self):
-        self.commits += 1
-
-    def rollback(self):
-        self.rollbacks += 1
-
-    def close(self):
-        pass
-
-
-def _run_pull(monkeypatch, current, reported, fail=False):
-    fake = _PullDB(current, fail=fail)
-    monkeypatch.setattr(simpus_task, "SessionLocal", lambda: fake)
-    monkeypatch.setattr(simpus_task, "decrypt_cred", lambda _c: {"email": "u", "password": "t"})
-    monkeypatch.setattr(simpus_task, "fetch_ckg_pull", lambda *a, **k: ([], reported))
-    monkeypatch.setattr(simpus_task, "store_visits", lambda *a, **k: {"stored": 0})
-    out = simpus_task.pull(str(fake.p.id), "2026-01-01", "2026-01-01")
-    return fake, out
-
-
-def test_pull_sets_simpus_puskesmas_id_when_null(monkeypatch):
-    fake, out = _run_pull(monkeypatch, current=None, reported=77)
-    assert out["stored"] == 0
-    (stmt,) = fake.executed
-    sql = str(stmt.compile())
-    assert sql.startswith("UPDATE puskesmas")
-    assert "simpus_puskesmas_id IS NULL" in sql and "deleted_at IS NULL" in sql
-    assert 77 in stmt.compile().params.values()
-    assert fake.commits == 1
-
-
-def test_pull_does_not_overwrite_different_value(monkeypatch, caplog):
-    fake, out = _run_pull(monkeypatch, current=55, reported=77)
-    assert out["stored"] == 0
-    assert fake.executed == []
-    assert "not overwriting" in caplog.text
-
-
-@pytest.mark.parametrize("current,reported", [(77, 77), (None, None), (55, None)])
-def test_pull_noop_when_same_or_absent(monkeypatch, current, reported):
-    fake, _ = _run_pull(monkeypatch, current=current, reported=reported)
-    assert fake.executed == []
-
-
-def test_pull_unique_conflict_logged_and_pull_succeeds(monkeypatch, caplog):
-    fake, out = _run_pull(monkeypatch, current=None, reported=77, fail=True)
-    assert out["stored"] == 0
-    assert fake.rollbacks == 1
-    assert "already belongs to another puskesmas" in caplog.text
 
 
 # ───────────────────── real Postgres (self-skip) ──────────────────────────────
@@ -519,29 +536,83 @@ def test_sso_create_update_revoke_db(real_client, real_db):
 
 
 def test_sso_unmapped_or_deleted_puskesmas_db(real_client, real_db):
-    assert _post(real_client, _mint(puskesmas_id=_DB_PK)).status_code == 403
+    r = _post(real_client, _mint(puskesmas_id=_DB_PK))
+    assert r.status_code == 403
+    assert r.json()["detail"] == "Puskesmas belum terhubung ke CKG Bot"
     pk = _seed_pk(real_db, _DB_PK)
     real_db.execute(
         sa.update(Puskesmas).where(Puskesmas.id == pk.id).values(deleted_at=sa.func.now())
     )
     real_db.flush()
-    assert _post(real_client, _mint(puskesmas_id=_DB_PK)).status_code == 403
+    # Revoked: refused even with a name claim, and no second row is created.
+    r = _post(real_client, _mint(puskesmas_id=_DB_PK, puskesmas_name="Puskesmas Baru"))
+    assert r.status_code == 403
+    assert r.json()["detail"] == "Akses CKG Bot untuk puskesmas ini telah dicabut."
+    n = real_db.scalar(
+        sa.select(sa.func.count()).select_from(Puskesmas)
+        .where(Puskesmas.simpus_puskesmas_id == _DB_PK)
+        .execution_options(include_deleted=True)
+    )
+    assert n == 1
 
 
-def test_record_simpus_puskesmas_id_db(real_db):
-    a = _seed_pk(real_db, None)
-    b = _seed_pk(real_db, _DB_PK)
+def test_sso_auto_provision_db(real_client, real_db):
+    r = _post(real_client, _mint(
+        sub=str(_DB_USER), puskesmas_id=_DB_PK, puskesmas_name="Puskesmas Uji Provisi",
+    ))
+    assert r.status_code == 200, r.text
+    pk_id, name = real_db.execute(
+        sa.select(Puskesmas.id, Puskesmas.name).where(Puskesmas.simpus_puskesmas_id == _DB_PK)
+    ).one()
+    assert name == "Puskesmas Uji Provisi"
+    cfg = real_db.execute(
+        sa.select(
+            CronConfig.hour, CronConfig.minute, CronConfig.enabled, CronConfig.merge_mode,
+            CronConfig.sync_mode, CronConfig.create_new, CronConfig.lookback_days,
+            CronConfig.target_offset_days,
+        ).where(CronConfig.puskesmas_id == pk_id)
+    ).one()
+    assert tuple(cfg) == (
+        20, 0, False, CronMergeMode.NORMAL, CronSyncMode.OFF, False, 3, 0,
+    )
+    user_pk = real_db.scalar(sa.select(User.puskesmas_id).where(User.simpus_user_id == _DB_USER))
+    assert user_pk == pk_id
 
-    def stored(pk):
-        return real_db.scalar(
-            sa.select(Puskesmas.simpus_puskesmas_id).where(Puskesmas.id == pk.id)
+
+def test_cron_simpus_step_fails_fast_when_unlinked_or_unconfigured_db(real_db, monkeypatch):
+    from app.models.cron_config import CronSourceScope
+    from app.models.cron_run import CronRun, CronRunStatus, CronStep
+    from app.tasks import cron as cron_mod
+    from app.tasks import simpus as simpus_task
+
+    def _no_enqueue(*a, **k):
+        raise AssertionError("SIMPUS step enqueued without a usable configuration")
+
+    monkeypatch.setattr(cron_mod, "SessionLocal", lambda: real_db)
+    monkeypatch.setattr(cron_mod, "_redis", lambda: SimpleNamespace(get=lambda k: None))
+    monkeypatch.setattr(cron_mod, "_dispatch_child", _no_enqueue)
+    monkeypatch.setattr(settings, "SIMPUS_API_URL", "https://sidak.example.id/api")
+    monkeypatch.setattr(settings, "SIMPUS_PULL_USERNAME", "ckg-ai")
+    monkeypatch.setattr(settings, "SIMPUS_PULL_TOKEN", "f" * 64)
+
+    def run_for(pk):
+        run = CronRun(
+            puskesmas_id=pk.id, target_date=date(2026, 12, 1),
+            source_scope=CronSourceScope.BOTH, status=CronRunStatus.PENDING,
         )
+        real_db.add(run)
+        real_db.flush()
+        run_id = run.id
+        cron_mod.advance.run(str(run_id), CronStep.SIMPUS.value)
+        return real_db.execute(
+            sa.select(CronRun.status, CronRun.failed_step, CronRun.error_message)
+            .where(CronRun.id == run_id)
+        ).one()
 
-    simpus_task.record_simpus_puskesmas_id(real_db, a.id, None, _DB_PK - 5)
-    assert stored(a) == _DB_PK - 5
-    simpus_task.record_simpus_puskesmas_id(real_db, a.id, _DB_PK - 5, _DB_PK - 6)
-    assert stored(a) == _DB_PK - 5  # different value never overwritten
-    c = _seed_pk(real_db, None)
-    simpus_task.record_simpus_puskesmas_id(real_db, c.id, None, _DB_PK)  # b owns it
-    assert stored(c) is None
-    assert stored(b) == _DB_PK
+    assert tuple(run_for(_seed_pk(real_db, None))) == (
+        CronRunStatus.FAILED, CronStep.SIMPUS, simpus_task.NOT_LINKED_MSG,
+    )
+    monkeypatch.setattr(settings, "SIMPUS_PULL_TOKEN", None)
+    assert tuple(run_for(_seed_pk(real_db, _DB_PK))) == (
+        CronRunStatus.FAILED, CronStep.SIMPUS, simpus_task.NOT_CONFIGURED_MSG,
+    )

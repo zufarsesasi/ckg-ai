@@ -38,6 +38,8 @@ export async function updatePuskesmas(
   if (input.name !== undefined) payload.name = input.name;
   if (input.asik_default_alamat !== undefined)
     payload.asik_default_alamat = input.asik_default_alamat;
+  if (input.simpus_puskesmas_id !== undefined)
+    payload.simpus_puskesmas_id = input.simpus_puskesmas_id;
   const { data } = await http.patch(`/puskesmas/${id}`, payload);
   return PuskesmasDetailOut.parse(data);
 }

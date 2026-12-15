@@ -63,6 +63,9 @@ export const PuskesmasOut = z.object({
   name: z.string(),
   epus_url: z.string().nullable(),
   asik_default_alamat: AsikDefaultAlamat.nullable(),
+  // SIMPUS id_puskesmas link. Optional so the list still parses against a
+  // backend that predates it.
+  simpus_puskesmas_id: z.number().int().nullable().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });
@@ -81,15 +84,26 @@ export const PuskesmasDetailOut = PuskesmasOut.extend({
 });
 export type PuskesmasDetail = z.infer<typeof PuskesmasDetailOut>;
 
+// Admin-set link to SIMPUS `id_puskesmas`; null clears it.
+const SimpusPuskesmasId = z
+  .number({ error: "ID SIMPUS harus berupa angka" })
+  .int("ID SIMPUS harus bilangan bulat")
+  .positive("ID SIMPUS harus lebih dari 0")
+  .max(2_147_483_647, "ID SIMPUS terlalu besar")
+  .nullable()
+  .optional();
+
 export const PuskesmasCreate = z.object({
   name: z.string().min(1, "Name is required"),
   asik_default_alamat: AsikDefaultAlamat.nullable().optional(),
+  simpus_puskesmas_id: SimpusPuskesmasId,
 });
 export type PuskesmasCreateInput = z.infer<typeof PuskesmasCreate>;
 
 export const PuskesmasUpdate = z.object({
   name: z.string().min(1, "Name is required").optional(),
   asik_default_alamat: AsikDefaultAlamat.nullable().optional(),
+  simpus_puskesmas_id: SimpusPuskesmasId,
 });
 export type PuskesmasUpdateInput = z.infer<typeof PuskesmasUpdate>;
 

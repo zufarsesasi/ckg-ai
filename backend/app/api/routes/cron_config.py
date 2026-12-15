@@ -199,6 +199,16 @@ def update_cron_config(
     obj = crud.get_by_puskesmas(db, puskesmas_id)
     if obj is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Cron config not found")
+    return _to_out(apply_cron_config_update(db, obj, body))
+
+
+def apply_cron_config_update(
+    db: Session, obj: CronConfig, body: CronConfigUpdate
+) -> CronConfig:
+    """The admin PATCH semantics, shared with the petugas PUT
+    /me/puskesmas/jadwal: 409 on a schedule-field change while a run is active,
+    update (recomputes next_run_at), cancel config-spawned runs on disable."""
+    puskesmas_id = obj.puskesmas_id
     will_disable = body.enabled is False and obj.enabled is True
     if _has_schedule_change(obj, body) and _active_run_exists(db, puskesmas_id):
         raise HTTPException(
@@ -219,7 +229,7 @@ def update_cron_config(
     )
     if will_disable:
         _cancel_active_runs_for_config(db, obj.id)
-    return _to_out(obj)
+    return obj
 
 
 @router.delete(

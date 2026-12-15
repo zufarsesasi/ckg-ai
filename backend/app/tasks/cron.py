@@ -30,6 +30,8 @@ from app.models.patient import Patient
 from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import ScrapeKind, TriggererType
 from app.services import asik_login_breaker as breaker
+from app.tasks.simpus import NOT_CONFIGURED_MSG as SIMPUS_NOT_CONFIGURED_MSG
+from app.tasks.simpus import NOT_LINKED_MSG as SIMPUS_NOT_LINKED_MSG
 
 log = logging.getLogger(__name__)
 
@@ -672,6 +674,23 @@ def advance(cron_run_id: str, step: str) -> None:
             ).one_or_none()
             if paused is not None and paused[0] is not None:
                 err = breaker.paused_message(paused[1])
+                now = datetime.now(UTC)
+                cron_run_crud.mark_failed(db, run, current, err, now)
+                _propagate_run_failed_to_backfill(db, run, err, now)
+                return
+
+        # SIMPUS pull not possible (service credential unset, or the puskesmas
+        # has no simpus_puskesmas_id): a config problem retries cannot fix —
+        # fail the run with a plain reason instead of burning the retries.
+        if current == CronStep.SIMPUS:
+            err = None
+            if not settings.simpus_pull_configured:
+                err = SIMPUS_NOT_CONFIGURED_MSG
+            elif db.scalar(
+                select(Puskesmas.simpus_puskesmas_id).where(Puskesmas.id == run.puskesmas_id)
+            ) is None:
+                err = SIMPUS_NOT_LINKED_MSG
+            if err is not None:
                 now = datetime.now(UTC)
                 cron_run_crud.mark_failed(db, run, current, err, now)
                 _propagate_run_failed_to_backfill(db, run, err, now)

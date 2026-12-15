@@ -283,7 +283,7 @@ login page (see "Petugas sign in only via SIMPUS" below).
 |---|---|---|
 | `internal` admin | `/admin/auth/*` | full management; lands on `/dashboard` |
 | `prod` admin ("Pemantau") | `/prod/auth/*` | read-only, all puskesmas |
-| `user` ("Petugas Puskesmas") | `POST /auth/simpus-sso` only | read-only, own puskesmas only (backend scopes every read) — one write exception, below |
+| `user` ("Petugas Puskesmas") | `POST /auth/simpus-sso` only | read-only, own puskesmas only (backend scopes every read) — two write exceptions, below |
 
 - JWT `typ` cannot tell internal from prod (both `"admin"`), so
   `lib/auth/storage.ts` stores `kind` alongside the token. A stored session
@@ -302,15 +302,22 @@ login page (see "Petugas sign in only via SIMPUS" below).
   `tests/test_security_hardening.py` pins `_EXPECTED_PROD_SURFACE`,
   `_EXPECTED_USER_SURFACE` and `test_action_endpoints_require_internal_admin` —
   a new endpoint reachable by prod/user must be added there deliberately.
-- **The ONE petugas write** (decided 2026-12-15): a `user` may set / replace /
-  clear — **write-only, never view** — the ASIK credential of their **own**
-  puskesmas: `GET|PUT|DELETE /me/puskesmas/asik-credential`
-  (`routes/me.py`, `get_current_user_id`; puskesmas from the user row, never the
-  URL; admin tokens → 403). Responses are `AsikCredStatus` (has_credential,
-  audit, breaker) and never carry the credential. No SIMPUS/ePus credential, no
-  cron, no scrape for petugas. Pinned by `_USER_WRITE_EXCEPTIONS` in
-  `test_security_hardening.py` — do not add a second user write without an
-  explicit decision.
+- **The TWO petugas writes** (both decided 2026-12-15), always for their **own**
+  puskesmas (`routes/me.py`, `get_current_user_id`; puskesmas from the user row,
+  never the URL; admin tokens → 403):
+  1. ASIK credential — set / replace / clear, **write-only, never view**:
+     `GET|PUT|DELETE /me/puskesmas/asik-credential`. Responses are
+     `AsikCredStatus` (has_credential, audit, breaker), never the credential.
+  2. Daily schedule ("Jadwal Otomatis") in plain language:
+     `GET|PUT /me/puskesmas/jadwal` — on/off, time, "isi ASIK otomatis"
+     (sync), "daftarkan pasien baru" (create_new, only with sync). It edits the
+     puskesmas' one `CronConfig` and never downgrades admin-only knobs
+     (merge mode, lookback, offset, FORCE_RESYNC); backfills / run-now / delete
+     stay internal-admin. GET also reports prerequisites (ASIK credential,
+     breaker pause, default alamat).
+  No SIMPUS/ePus credential, no scrape, no run-now for petugas. Pinned by
+  `_USER_WRITE_EXCEPTIONS` in `test_security_hardening.py` — do not add a
+  third user write without an explicit decision.
 - **ASIK login breaker** (`app/services/asik_login_breaker.py`): the scraper's
   login loop prints `ASIK_LOGIN_EXHAUSTED` when it gives up (and
   `ASIK_LOGIN_MODAL: <text>` per failed submit, to learn ASIK's wording). Each
@@ -356,11 +363,23 @@ login page (see "Petugas sign in only via SIMPUS" below).
   read-only at `/app/sso`, `SIMPUS_SSO_PUBLIC_KEY_FILE`). One pair per
   environment. Missing key → the endpoint answers 503, nothing else breaks. The
   key is cached per process: rotating it needs a backend restart.
-- Puskesmas mapping is automatic: SIDAK-BE `ckgpull/kunjungan` returns
-  `id_puskesmas`; the SIMPUS pull stores `puskesmas.simpus_puskesmas_id`
-  (`record_simpus_puskesmas_id` in `tasks/simpus.py` — set only when NULL, never
-  silently overwritten). Unmapped → SSO 403 "Puskesmas belum terhubung ke CKG
-  Bot", i.e. **run a SIMPUS pull for a puskesmas before its staff can sign in.**
+- **Which puskesmas take part is decided in SIMPUS**, not here: SIDAK-BE
+  `application/config/ckg_pull_users.php` holds ONE service credential for
+  ckg-ai (`username`, `auth_token`) and the allowlist `puskesmas` (SIMPUS
+  `id_puskesmas` ints). `ckgbot/launch` refuses staff of an unlisted puskesmas
+  and adds a `puskesmas_name` claim; `ckgpull/kunjungan?id_puskesmas=N` serves
+  only listed ids. ckg-ai holds the same credential in `backend/.env`
+  (`SIMPUS_API_URL`, `SIMPUS_PULL_USERNAME`, `SIMPUS_PULL_TOKEN`); the
+  per-puskesmas `simpus_api_url` / `simpus_cred` columns are no longer used.
+- **Auto-provision** (decided 2026-12-15): the first SSO from a listed
+  puskesmas creates its `puskesmas` row (name from the claim,
+  `simpus_puskesmas_id` = the key) plus a **disabled** `CronConfig` — nothing
+  logs into ASIK until someone switches the schedule on. A soft-deleted
+  puskesmas with that id is **revoked**: SSO answers 403 and never recreates it.
+  A puskesmas that existed in ckg-ai before must be **linked first** (internal
+  admin sets "ID Puskesmas SIMPUS" in the puskesmas form), or its staff's first
+  SSO would create a second, empty row. No `puskesmas_name` claim (an old
+  SIDAK-BE) → 403 "Puskesmas belum terhubung ke CKG Bot".
 - Frontend: kind `"user"` goes to `SIMPUS_URL` (`VITE_SIMPUS_URL`,
   build-time, default `"/"` = SIMPUS root on simpus.app) on 401 and on logout —
   never to `/login`.
@@ -487,8 +506,9 @@ reads them.
 
 Read-only roles (Petugas Puskesmas / Pemantau, §7.15) see only: patient
 monitoring, Conflict Analysis, and sync progress. The internal admin sees
-everything. Sole exception: petugas may set / clear (write-only) their own
-puskesmas' ASIK credential, guarded by the ASIK login breaker (§7.15).
+everything. Exceptions: petugas may set / clear (write-only) their own
+puskesmas' ASIK credential, guarded by the ASIK login breaker, and manage their
+own puskesmas' daily schedule in plain language (§7.15).
 
 ---
 

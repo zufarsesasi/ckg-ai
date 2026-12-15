@@ -371,10 +371,17 @@ recreating anything:
    read-only by SIDAK-BE's `docker-compose.{production,staging}.yml`; `deploy.sh`
    refuses to deploy if one is missing and test-reads the key as `www-data`. Order does not matter for safety, but staff cannot sign in until both
    sides are live.
-5. **Recreate `celery_worker`** (normal Step 5) so SIMPUS pulls record
-   `puskesmas.simpus_puskesmas_id`. A puskesmas whose staff gets 403 "Puskesmas
-   belum terhubung ke CKG Bot" just needs one SIMPUS pull. Check read-only:
-   `docker exec ckg-ai-postgres-1 psql -U ckg_ai -d ckg_ai -c "SELECT name, simpus_puskesmas_id FROM puskesmas WHERE deleted_at IS NULL AND simpus_api_url IS NOT NULL"`.
+5. **SIMPUS pull v2 (one service credential).** `ckg_pull_users.php` on the
+   SIMPUS server is `['username' => 'ckg-ai', 'auth_token' => …, 'puskesmas' =>
+   [id_puskesmas, …]]` (token: `openssl rand -hex 32`). The
+   same username/token plus the SIMPUS API base go into ckg-ai `backend/.env` as
+   **new** keys `SIMPUS_API_URL`, `SIMPUS_PULL_USERNAME`, `SIMPUS_PULL_TOKEN`
+   (add-only, HARD RULE 3 — ask the user for the values; never echo the token).
+   Recreate `backend`, `celery_worker` and `celery_beat` so all three read them.
+   Before staff first open CKG Bot, **link** any puskesmas that already exists
+   in ckg-ai (puskesmas form → "ID Puskesmas SIMPUS"); otherwise the first SSO
+   creates a duplicate empty row. Check read-only:
+   `docker exec ckg-ai-postgres-1 psql -U ckg_ai -d ckg_ai -c "SELECT name, simpus_puskesmas_id FROM puskesmas WHERE deleted_at IS NULL ORDER BY name"`.
 6. `NEXT_PUBLIC_SIMPUS_URL` is a new optional build arg (default `/`). Add it to
    the root `.env` only if the user wants a non-default value — additive only
    (HARD RULE 3); never edit existing values.

@@ -19,6 +19,8 @@ from app.core.simpus_sso import (
     public_key,
     verify_launch_token,
 )
+from app.crud.cron_config import compute_next_run_at
+from app.models.cron_config import CronConfig, CronMergeMode, CronSyncMode
 from app.models.puskesmas import Puskesmas
 from app.models.user import User
 from app.schemas.auth import SimpusSsoRequest, TokenResponse
@@ -52,6 +54,70 @@ def _find_sso_user(db: Session, simpus_user_id: int) -> User | None:
         .where(User.simpus_user_id == simpus_user_id)
         .execution_options(include_deleted=True)
     )
+
+
+# Schedule of an auto-provisioned puskesmas: present but OFF, no ASIK steps —
+# nothing logs in to ASIK until an admin or the petugas switches it on.
+_PROVISIONED_CRON_HOUR = 20
+_PROVISIONED_CRON_MINUTE = 0
+
+
+def _find_sso_puskesmas(db: Session, simpus_puskesmas_id: int) -> Puskesmas | None:
+    # include_deleted: a soft-deleted puskesmas means CKG Bot access was revoked;
+    # it must block the login, never be silently recreated.
+    return db.scalar(
+        select(Puskesmas)
+        .options(load_only(Puskesmas.id, Puskesmas.deleted_at))
+        .where(Puskesmas.simpus_puskesmas_id == simpus_puskesmas_id)
+        .execution_options(include_deleted=True)
+    )
+
+
+def _provision_puskesmas(db: Session, claims: LaunchClaims) -> Puskesmas:
+    """First CKG Bot launch from a SIMPUS puskesmas (SIDAK-BE only mints the
+    puskesmas_name claim for allowlisted ones): create the puskesmas + a
+    disabled cron config in ONE transaction. A concurrent first launch that won
+    the unique simpus_puskesmas_id insert → roll back and use its row."""
+    pk = Puskesmas(name=claims.puskesmas_name, simpus_puskesmas_id=claims.puskesmas_id)
+    db.add(pk)
+    try:
+        db.flush()
+        db.add(CronConfig(
+            puskesmas_id=pk.id,
+            hour=_PROVISIONED_CRON_HOUR,
+            minute=_PROVISIONED_CRON_MINUTE,
+            enabled=False,
+            merge_mode=CronMergeMode.NORMAL,
+            sync_mode=CronSyncMode.OFF,
+            create_new=False,
+            next_run_at=compute_next_run_at(_PROVISIONED_CRON_HOUR, _PROVISIONED_CRON_MINUTE),
+        ))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = _find_sso_puskesmas(db, claims.puskesmas_id)
+        if existing is None:
+            raise
+        return existing
+    logger.info(
+        "simpus-sso: provisioned puskesmas %s for SIMPUS id_puskesmas=%s",
+        pk.id, claims.puskesmas_id,
+    )
+    return pk
+
+
+def _sso_puskesmas_id(db: Session, claims: LaunchClaims) -> uuid.UUID:
+    pk = _find_sso_puskesmas(db, claims.puskesmas_id)
+    if pk is None and claims.puskesmas_name is not None:
+        pk = _provision_puskesmas(db, claims)
+    if pk is None:
+        # Older SIDAK-BE (no allowlist, no puskesmas_name claim): never provision.
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Puskesmas belum terhubung ke CKG Bot")
+    if pk.deleted_at is not None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Akses CKG Bot untuk puskesmas ini telah dicabut."
+        )
+    return pk.id
 
 
 def _upsert_sso_user(db: Session, claims: LaunchClaims, puskesmas_id: uuid.UUID) -> uuid.UUID:
@@ -126,12 +192,7 @@ def simpus_sso(
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Hanya admin puskesmas yang dapat membuka CKG Bot."
         )
-    puskesmas_id = db.scalar(
-        select(Puskesmas.id).where(Puskesmas.simpus_puskesmas_id == claims.puskesmas_id)
-    )
-    if puskesmas_id is None:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Puskesmas belum terhubung ke CKG Bot")
-
+    puskesmas_id = _sso_puskesmas_id(db, claims)
     user_id = _upsert_sso_user(db, claims, puskesmas_id)
     return TokenResponse(
         access_token=create_access_token(

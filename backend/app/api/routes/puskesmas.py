@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, load_only
 
 from app.api.deps import (
@@ -33,8 +34,10 @@ router = APIRouter(prefix="/puskesmas", tags=["puskesmas"])
 
 _PUSKESMAS_OUT_COLS = (
     Puskesmas.id, Puskesmas.name, Puskesmas.epus_url,
-    Puskesmas.simpus_api_url, Puskesmas.asik_default_alamat, Puskesmas.created_at, Puskesmas.updated_at,
+    Puskesmas.simpus_puskesmas_id, Puskesmas.asik_default_alamat, Puskesmas.created_at, Puskesmas.updated_at,
 )
+# puskesmas.simpus_puskesmas_id is UNIQUE (the only unique a create/update can hit).
+_SIMPUS_ID_TAKEN = "ID SIMPUS ini sudah dipakai puskesmas lain"
 # ASIK credential audit + login breaker (detail only, never the blob).
 _ASIK_STATUS_COLS = (
     Puskesmas.asik_cred_updated_at, Puskesmas.asik_cred_updated_by,
@@ -43,12 +46,10 @@ _ASIK_STATUS_COLS = (
 )
 
 
-def _detail_out(
-    obj: Puskesmas, has_epus: bool, has_asik: bool, has_simpus: bool
-) -> PuskesmasDetailOut:
+def _detail_out(obj: Puskesmas, has_epus: bool, has_asik: bool) -> PuskesmasDetailOut:
     return PuskesmasDetailOut.model_validate(
         {**PuskesmasOut.model_validate(obj).model_dump(), "is_epus_cred_set": has_epus,
-         "is_asik_cred_set": has_asik, "is_simpus_cred_set": has_simpus,
+         "is_asik_cred_set": has_asik,
          **{c.key: getattr(obj, c.key) for c in _ASIK_STATUS_COLS}}
     )
 
@@ -91,7 +92,12 @@ def create_puskesmas(
     db: Session = Depends(get_db),
     _: uuid.UUID = Depends(get_current_admin_id),
 ) -> PuskesmasOut:
-    return PuskesmasOut.model_validate(crud.create(db, data))
+    try:
+        obj = crud.create(db, data)
+    except IntegrityError as e:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, _SIMPUS_ID_TAKEN) from e
+    return PuskesmasOut.model_validate(obj)
 
 
 @router.get("/{id}", response_model=PuskesmasDetailOut)
@@ -109,15 +115,14 @@ def get_puskesmas(
             Puskesmas,
             Puskesmas.epus_cred.isnot(None),
             Puskesmas.asik_cred.isnot(None),
-            Puskesmas.simpus_cred.isnot(None),
         )
         .options(load_only(*_PUSKESMAS_OUT_COLS, *_ASIK_STATUS_COLS))
         .where(Puskesmas.id == id)
     ).one_or_none()
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Puskesmas not found")
-    obj, has_epus, has_asik, has_simpus = row
-    return _detail_out(obj, has_epus, has_asik, has_simpus)
+    obj, has_epus, has_asik = row
+    return _detail_out(obj, has_epus, has_asik)
 
 
 @router.patch("/{id}", response_model=PuskesmasDetailOut)
@@ -134,15 +139,18 @@ def update_puskesmas(
     )
     if obj is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Puskesmas not found")
-    updated = crud.update(db, obj, data)
-    has_epus, has_asik, has_simpus = db.execute(
+    try:
+        updated = crud.update(db, obj, data)
+    except IntegrityError as e:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, _SIMPUS_ID_TAKEN) from e
+    has_epus, has_asik = db.execute(
         select(
             Puskesmas.epus_cred.isnot(None),
             Puskesmas.asik_cred.isnot(None),
-            Puskesmas.simpus_cred.isnot(None),
         ).where(Puskesmas.id == id)
     ).one()
-    return _detail_out(updated, has_epus, has_asik, has_simpus)
+    return _detail_out(updated, has_epus, has_asik)
 
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)

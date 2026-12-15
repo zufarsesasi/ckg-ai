@@ -79,6 +79,21 @@ export default function PuskesmasDetailPage() {
         }
       />
 
+      {detail.data && (
+        <p className="-mt-4 text-[13px] text-[var(--muted-foreground)]">
+          {detail.data.simpus_puskesmas_id != null ? (
+            <>
+              ID SIMPUS:{" "}
+              <span className="font-mono tabular-nums text-[var(--foreground)]">
+                {detail.data.simpus_puskesmas_id}
+              </span>
+            </>
+          ) : (
+            "Belum terhubung ke SIMPUS"
+          )}
+        </p>
+      )}
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {(["asik"] as const).map((kind) => {
           const isCredSet = detail.data?.is_asik_cred_set;
