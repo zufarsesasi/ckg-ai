@@ -36,7 +36,6 @@ export async function updatePuskesmas(
 ): Promise<PuskesmasDetail> {
   const payload: Record<string, unknown> = {};
   if (input.name !== undefined) payload.name = input.name;
-  if (input.asik_url !== undefined) payload.asik_url = input.asik_url;
   if (input.asik_default_alamat !== undefined)
     payload.asik_default_alamat = input.asik_default_alamat;
   const { data } = await http.patch(`/puskesmas/${id}`, payload);

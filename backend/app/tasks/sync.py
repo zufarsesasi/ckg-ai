@@ -700,7 +700,7 @@ def run_sync(self, job_id: str, headless: bool = True) -> None:
         puskesmas = db.scalar(
             select(Puskesmas)
             .options(load_only(
-                Puskesmas.id, Puskesmas.asik_url, Puskesmas.asik_cred,
+                Puskesmas.id, Puskesmas.asik_cred,
                 Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
             ))
             .where(Puskesmas.id == job.puskesmas_id)
@@ -721,10 +721,7 @@ def run_sync(self, job_id: str, headless: bool = True) -> None:
             sync_job_crud.mark_failed(db, job, "asik credentials not set", datetime.now(UTC))
             return
 
-        base_url_full = f"https://{puskesmas.asik_url}" if puskesmas.asik_url else None
-        if not base_url_full:
-            sync_job_crud.mark_failed(db, job, "asik_url not set", datetime.now(UTC))
-            return
+        base_url_full = f"https://{settings.ASIK_HOST}"
 
         if epus_only_fallback:
             try:
@@ -853,7 +850,7 @@ def run_cron_batch(cron_run_id: str) -> None:
         puskesmas = db.scalar(
             select(Puskesmas)
             .options(load_only(
-                Puskesmas.id, Puskesmas.asik_url, Puskesmas.asik_cred,
+                Puskesmas.id, Puskesmas.asik_cred,
                 Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
             ))
             .where(Puskesmas.id == run.puskesmas_id)
@@ -867,9 +864,7 @@ def run_cron_batch(cron_run_id: str) -> None:
         creds = puskesmas_crud.get_cred_decrypted(puskesmas, "asik")
         if creds is None:
             raise RuntimeError("asik credentials not set for sync batch")
-        base_url_full = f"https://{puskesmas.asik_url}" if puskesmas.asik_url else None
-        if not base_url_full:
-            raise RuntimeError("asik_url not set for sync batch")
+        base_url_full = f"https://{settings.ASIK_HOST}"
         captcha_solver = _build_captcha_solver(db)  # LlmConfigUnreadable → fatal
 
         # Cache the run's scalar fields into locals BEFORE the loop. sync_job_crud.create

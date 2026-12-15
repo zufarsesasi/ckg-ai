@@ -368,7 +368,7 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
         puskesmas = db.scalar(
             select(Puskesmas)
             .options(load_only(
-                Puskesmas.id, Puskesmas.epus_url, Puskesmas.asik_url, cred_col,
+                Puskesmas.id, Puskesmas.epus_url, cred_col,
                 Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
             ))
             .where(Puskesmas.id == job.puskesmas_id)
@@ -421,8 +421,8 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
             if kind == ScrapeKind.ASIK:
                 session_dir = _asik_session_dir(job.puskesmas_id)
 
-            # Only EPUS uses epus_url.
-            base_url = puskesmas.epus_url if kind == ScrapeKind.EPUS else puskesmas.asik_url
+            # EPUS is per-region (epus_url); ASIK has one national host.
+            base_url = puskesmas.epus_url if kind == ScrapeKind.EPUS else settings.ASIK_HOST
             base_url_full = f"https://{base_url}" if base_url else None
             try:
                 cfg = _build_config(

@@ -19,7 +19,6 @@ def create(db: Session, data: PuskesmasCreate) -> Puskesmas:
     obj = Puskesmas(
         name=data.name,
         epus_url=data.epus_url,
-        asik_url=data.asik_url,
         asik_default_alamat=(
             data.asik_default_alamat.model_dump() if data.asik_default_alamat else None
         ),

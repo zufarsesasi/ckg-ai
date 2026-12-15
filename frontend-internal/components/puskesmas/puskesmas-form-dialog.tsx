@@ -42,7 +42,6 @@ export function PuskesmasFormDialog({
     resolver: zodResolver(PuskesmasCreate),
     defaultValues: {
       name: "",
-      asik_url: "",
       asik_default_alamat: null,
     },
   });
@@ -51,7 +50,6 @@ export function PuskesmasFormDialog({
     if (open) {
       form.reset({
         name: puskesmas?.name ?? "",
-        asik_url: puskesmas?.asik_url ?? "",
         asik_default_alamat: puskesmas?.asik_default_alamat ?? null,
       });
     }
@@ -68,7 +66,7 @@ export function PuskesmasFormDialog({
       }
       onOpenChange(false);
     } catch (err) {
-      applyApiErrorToForm(err, form.setError, ["name", "asik_url"] as const);
+      applyApiErrorToForm(err, form.setError, ["name"] as const);
     }
   });
 
@@ -80,7 +78,7 @@ export function PuskesmasFormDialog({
         <DialogHeader>
           <DialogTitle>{isEdit ? "Edit Puskesmas" : "Puskesmas Baru"}</DialogTitle>
           <DialogDescription>
-            {isEdit ? "Perbarui nama dan URL dasar puskesmas ini." : "Daftarkan puskesmas baru dengan domain dasar ASIK."}
+            {isEdit ? "Perbarui data puskesmas ini." : "Daftarkan puskesmas baru. Domain ASIK terisi otomatis (sehatindonesiaku.kemkes.go.id)."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4">
@@ -90,19 +88,6 @@ export function PuskesmasFormDialog({
             {form.formState.errors.name && (
               <p className="text-xs text-[var(--destructive)]">
                 {form.formState.errors.name.message}
-              </p>
-            )}
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="asik_url">ASIK URL (domain) *</Label>
-            <Input
-              id="asik_url"
-              placeholder="asik.example.id"
-              {...form.register("asik_url")}
-            />
-            {form.formState.errors.asik_url && (
-              <p className="text-xs text-[var(--destructive)]">
-                {form.formState.errors.asik_url.message}
               </p>
             )}
           </div>

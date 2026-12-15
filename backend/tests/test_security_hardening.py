@@ -90,7 +90,7 @@ def test_puskesmas_url_ssrf_and_malformed_rejected(bad):
 
 def test_puskesmas_create_rejects_internal_url():
     with pytest.raises(ValidationError):
-        PuskesmasCreate(name="x", epus_url="metadata.google.internal", asik_url="a.b.id")
+        PuskesmasCreate(name="x", epus_url="metadata.google.internal")
 
 
 # ───────────────────────── SSRF: LLM base_url (full URL) ──────────────────────

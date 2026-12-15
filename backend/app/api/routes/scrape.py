@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import literal, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager, joinedload, load_only
 
@@ -126,7 +126,7 @@ def start_scrape(
     if kind == ScrapeKind.ASIK_SEKOLAH:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "CKG Sekolah scraping was removed")
     cred_col = Puskesmas.epus_cred if kind == ScrapeKind.EPUS else Puskesmas.asik_cred
-    url_col = Puskesmas.epus_url if kind == ScrapeKind.EPUS else Puskesmas.asik_url
+    url_col = Puskesmas.epus_url if kind == ScrapeKind.EPUS else literal(settings.ASIK_HOST)
     row = db.execute(
         select(cred_col.isnot(None), url_col, Puskesmas.name).where(Puskesmas.id == puskesmas_id)
     ).one_or_none()
@@ -205,7 +205,7 @@ def start_patient_scrape(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
 
     cred_col = Puskesmas.epus_cred if kind == ScrapeKind.EPUS else Puskesmas.asik_cred
-    url_col = Puskesmas.epus_url if kind == ScrapeKind.EPUS else Puskesmas.asik_url
+    url_col = Puskesmas.epus_url if kind == ScrapeKind.EPUS else literal(settings.ASIK_HOST)
     row = db.execute(
         select(cred_col.isnot(None), url_col, Puskesmas.name).where(
             Puskesmas.id == patient.puskesmas_id

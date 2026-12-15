@@ -148,19 +148,13 @@ def start_sync(
         select(
             Puskesmas.name,
             Puskesmas.asik_cred.isnot(None),
-            Puskesmas.asik_url,
         ).where(Puskesmas.id == patient.puskesmas_id)
     ).one_or_none()
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Puskesmas not found")
-    puskesmas_name, has_cred, base_url = row
+    puskesmas_name, has_cred = row
     if not has_cred:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "ASIK credentials not set")
-    if not base_url:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "asik_url not set for this puskesmas",
-        )
 
     triggered_by_id, triggered_by_type = _trigger_kind(principal)
     try:
@@ -238,19 +232,14 @@ def start_create(
         select(
             Puskesmas.name,
             Puskesmas.asik_cred.isnot(None),
-            Puskesmas.asik_url,
             Puskesmas.asik_default_alamat,
         ).where(Puskesmas.id == patient.puskesmas_id)
     ).one_or_none()
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Puskesmas not found")
-    puskesmas_name, has_cred, base_url, default_alamat = row
+    puskesmas_name, has_cred, default_alamat = row
     if not has_cred:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "ASIK credentials not set")
-    if not base_url:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "asik_url not set for this puskesmas"
-        )
     if not default_alamat:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,

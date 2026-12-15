@@ -99,25 +99,20 @@ class PuskesmasCreate(BaseModel):
     name: str
     # Legacy source (reference only since the SIMPUS refocus): optional.
     epus_url: BaseUrl | None = None
-    asik_url: BaseUrl
     asik_default_alamat: AsikDefaultAlamat | None = None
 
 
 class PuskesmasUpdate(BaseModel):
     name: str | None = None
     epus_url: BaseUrl | None = None
-    asik_url: BaseUrl | None = None
     asik_default_alamat: AsikDefaultAlamat | None = None
-    # Optional source; null clears it (unlike epus/asik URLs).
+    # Optional source; null clears it (unlike epus_url).
     simpus_api_url: ApiUrl | None = None
 
     @model_validator(mode="after")
     def _no_clearing_urls(self) -> "PuskesmasUpdate":
-        for f in ("epus_url", "asik_url"):
-            if f in self.model_fields_set and getattr(self, f) is None:
-                raise ValueError(
-                    f"{f} cannot be cleared; must be a valid base domain"
-                )
+        if "epus_url" in self.model_fields_set and self.epus_url is None:
+            raise ValueError("epus_url cannot be cleared; must be a valid base domain")
         return self
 
 
@@ -164,7 +159,6 @@ class PuskesmasOut(BaseModel):
     id: uuid.UUID
     name: str
     epus_url: str | None
-    asik_url: str | None
     simpus_api_url: str | None
     asik_default_alamat: AsikDefaultAlamat | None
     created_at: datetime

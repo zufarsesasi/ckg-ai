@@ -17,6 +17,7 @@ class Puskesmas(UUIDPKMixin, TimestampMixin, SoftDeleteMixin, Base):
 
     name: Mapped[str] = mapped_column(nullable=False)
     epus_url: Mapped[str | None] = mapped_column(nullable=True)
+    # Unused since 2026-12-15: ASIK has one national host (settings.ASIK_HOST).
     asik_url: Mapped[str | None] = mapped_column(nullable=True)
     epus_cred: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     asik_cred: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)

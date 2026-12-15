@@ -91,6 +91,12 @@ class Settings(BaseSettings):
     # is rate-limiting). 1 restores the old strictly-sequential behaviour.
     ASIK_SYNC_CONCURRENCY: int = 2
 
+    # ASIK is ONE national app (Kemenkes) — the same host for every puskesmas;
+    # a puskesmas is told apart by its ASIK account, not its domain. The
+    # per-row `puskesmas.asik_url` column is no longer read (kept, unused).
+    # Change this only if Kemenkes moves ASIK.
+    ASIK_HOST: str = "sehatindonesiaku.kemkes.go.id"
+
     # Wall-clock ceiling on ONE scraper/sync subprocess.
     #
     # Both task loops wait on `while proc.poll() is None` and only break on the

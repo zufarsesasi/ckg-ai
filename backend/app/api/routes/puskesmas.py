@@ -32,7 +32,7 @@ from app.services import asik_login_breaker as breaker
 router = APIRouter(prefix="/puskesmas", tags=["puskesmas"])
 
 _PUSKESMAS_OUT_COLS = (
-    Puskesmas.id, Puskesmas.name, Puskesmas.epus_url, Puskesmas.asik_url,
+    Puskesmas.id, Puskesmas.name, Puskesmas.epus_url,
     Puskesmas.simpus_api_url, Puskesmas.asik_default_alamat, Puskesmas.created_at, Puskesmas.updated_at,
 )
 # ASIK credential audit + login breaker (detail only, never the blob).

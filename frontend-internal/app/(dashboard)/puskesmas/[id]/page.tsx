@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -94,9 +93,6 @@ export default function PuskesmasDetailPage() {
                     </Badge>
                   )}
                 </div>
-                <CardDescription className="break-all text-[13px]">
-                  {detail.data?.asik_url}
-                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 {detail.data?.asik_cred_updated_at && (

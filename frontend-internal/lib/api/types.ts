@@ -62,7 +62,6 @@ export const PuskesmasOut = z.object({
   id: z.string().uuid(),
   name: z.string(),
   epus_url: z.string().nullable(),
-  asik_url: z.string().nullable(),
   asik_default_alamat: AsikDefaultAlamat.nullable(),
   created_at: z.string(),
   updated_at: z.string(),
@@ -82,27 +81,14 @@ export const PuskesmasDetailOut = PuskesmasOut.extend({
 });
 export type PuskesmasDetail = z.infer<typeof PuskesmasDetailOut>;
 
-const _BASE_DOMAIN_RE =
-  /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
-
-const baseDomain = z
-  .string()
-  .min(1, "Required")
-  .regex(
-    _BASE_DOMAIN_RE,
-    "Base domain only (e.g. 'domain.com'), no scheme/path",
-  );
-
 export const PuskesmasCreate = z.object({
   name: z.string().min(1, "Name is required"),
-  asik_url: baseDomain,
   asik_default_alamat: AsikDefaultAlamat.nullable().optional(),
 });
 export type PuskesmasCreateInput = z.infer<typeof PuskesmasCreate>;
 
 export const PuskesmasUpdate = z.object({
   name: z.string().min(1, "Name is required").optional(),
-  asik_url: baseDomain.optional(),
   asik_default_alamat: AsikDefaultAlamat.nullable().optional(),
 });
 export type PuskesmasUpdateInput = z.infer<typeof PuskesmasUpdate>;

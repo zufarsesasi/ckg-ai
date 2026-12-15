@@ -476,7 +476,7 @@ def probe_batch(
     puskesmas = db.scalar(
         select(Puskesmas)
         .options(load_only(
-            Puskesmas.id, Puskesmas.name, Puskesmas.asik_url, Puskesmas.asik_cred,
+            Puskesmas.id, Puskesmas.name, Puskesmas.asik_cred,
             Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
         ))
         .where(Puskesmas.id == puskesmas_id)
@@ -489,9 +489,7 @@ def probe_batch(
     creds = puskesmas_crud.get_cred_decrypted(puskesmas, "asik")
     if creds is None:
         raise RuntimeError("asik credentials not set for this puskesmas")
-    base_url = f"https://{puskesmas.asik_url}" if puskesmas.asik_url else None
-    if not base_url:
-        raise RuntimeError("asik_url not set for this puskesmas")
+    base_url = f"https://{settings.ASIK_HOST}"
 
     captcha_solver = _build_captcha_solver(db)
     session_dir = _asik_session_dir(puskesmas_id)
@@ -807,7 +805,7 @@ def create_batch(
     puskesmas = db.scalar(
         select(Puskesmas)
         .options(load_only(
-            Puskesmas.id, Puskesmas.name, Puskesmas.asik_url, Puskesmas.asik_cred,
+            Puskesmas.id, Puskesmas.name, Puskesmas.asik_cred,
             Puskesmas.asik_default_alamat,
             Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
         ))
@@ -822,9 +820,7 @@ def create_batch(
     creds = puskesmas_crud.get_cred_decrypted(puskesmas, "asik")
     if creds is None:
         raise RuntimeError("asik credentials not set for this puskesmas")
-    base_url = f"https://{puskesmas.asik_url}" if puskesmas.asik_url else None
-    if not base_url:
-        raise RuntimeError("asik_url not set for this puskesmas")
+    base_url = f"https://{settings.ASIK_HOST}"
 
     # No default alamat → the required 4-level domicile cascade can't be filled. Skip the
     # WHOLE batch cleanly (one early return) rather than failing one job per patient.
@@ -1117,7 +1113,7 @@ def run_create_one(self, job_id: str, headless: bool = True) -> None:
         puskesmas = db.scalar(
             select(Puskesmas)
             .options(load_only(
-                Puskesmas.id, Puskesmas.asik_url, Puskesmas.asik_cred,
+                Puskesmas.id, Puskesmas.asik_cred,
                 Puskesmas.asik_default_alamat,
                 Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
             ))
@@ -1141,11 +1137,7 @@ def run_create_one(self, job_id: str, headless: bool = True) -> None:
             sync_job_crud.mark_failed(db, job, "asik credentials not set", datetime.now(UTC))
             _publish_terminal(redis_client, chan, "__failed__")
             return
-        base_url = f"https://{puskesmas.asik_url}" if puskesmas.asik_url else None
-        if not base_url:
-            sync_job_crud.mark_failed(db, job, "asik_url not set", datetime.now(UTC))
-            _publish_terminal(redis_client, chan, "__failed__")
-            return
+        base_url = f"https://{settings.ASIK_HOST}"
 
         captcha_solver = _build_captcha_solver(db)
         _outcome, status = create_one_patient(
