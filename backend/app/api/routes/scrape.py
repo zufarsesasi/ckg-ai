@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, contains_eager, joinedload, load_only
 from app.api.deps import (
     Principal,
     get_db,
+    get_internal_admin_principal,
     get_principal,
     get_principal_from_query,
 )
@@ -119,7 +120,7 @@ def start_scrape(
     kind: ScrapeKind,
     body: ScrapeStart,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> ScrapeJobOut:
     _authorize(principal, puskesmas_id)
     if kind == ScrapeKind.ASIK_SEKOLAH:
@@ -182,7 +183,7 @@ def start_patient_scrape(
     kind: ScrapeKind,
     body: PatientScrapeStart = PatientScrapeStart(),
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> ScrapeJobOut:
     if kind == ScrapeKind.ASIK_SEKOLAH:
         raise HTTPException(
@@ -440,7 +441,7 @@ async def stream_job(
 def cancel_job(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> ScrapeJobOut:
     obj = db.scalar(
         select(ScrapeJob)

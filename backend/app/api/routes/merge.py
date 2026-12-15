@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, contains_eager, joinedload, load_only
 from app.api.deps import (
     Principal,
     get_db,
+    get_internal_admin_principal,
     get_principal,
     get_principal_from_query,
 )
@@ -153,7 +154,7 @@ def start_merge(
     puskesmas_id: uuid.UUID,
     body: MergeStart,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> list[MergeJobOut]:
     """Start one MergeJob per date.
 
@@ -338,7 +339,7 @@ def start_merge(
 def start_patient_merge(
     patient_id: uuid.UUID,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> MergeJobOut:
     prow = db.execute(
         select(
@@ -571,7 +572,7 @@ async def stream_job(
 def cancel_job(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> MergeJobOut:
     obj = db.scalar(
         select(MergeJob)

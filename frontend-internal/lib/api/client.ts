@@ -1,5 +1,5 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
-import { API_URL } from "@/lib/env";
+import { API_URL, BASE_PATH } from "@/lib/env";
 import { readAuth, clearAuth } from "@/lib/auth/storage";
 
 export const http = axios.create({
@@ -20,8 +20,8 @@ http.interceptors.response.use(
   (err: AxiosError) => {
     if (err.response?.status === 401) {
       clearAuth();
-      if (typeof window !== "undefined" && !window.location.pathname.startsWith("/admin/login")) {
-        window.location.assign("/admin/login");
+      if (typeof window !== "undefined" && !window.location.pathname.startsWith(`${BASE_PATH}/login`)) {
+        window.location.assign(`${BASE_PATH}/login`);
       }
     }
     return Promise.reject(err);

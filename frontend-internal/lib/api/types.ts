@@ -32,6 +32,16 @@ export const AdminOut = z.object({
 });
 export type Admin = z.infer<typeof AdminOut>;
 
+export const UserMeOut = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  full_name: z.string(),
+  puskesmas_id: z.string().uuid(),
+  puskesmas_name: z.string(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
 // Puskesmas
 // Default domicile for the ASIK "create new patient" flow — the 4 admin levels
 // picked from ASIK's teritorial-service so they match the registration cascade.

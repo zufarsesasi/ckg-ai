@@ -4,11 +4,12 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { jwtDecode } from "jwt-decode";
-import { adminLogin, adminLogout, adminMe } from "@/lib/api/auth";
+import { getMe, login, logout } from "@/lib/api/auth";
 import {
   clearAuth,
   readAuth,
   writeAuth,
+  type AccountKind,
   type StoredAuth,
 } from "@/lib/auth/storage";
 
@@ -42,10 +43,11 @@ export function useAuth() {
 export function useLogin() {
   const setAuth = useAuthStore((s) => s.setAuth);
   return useMutation({
-    mutationFn: adminLogin,
-    onSuccess: (data) => {
+    mutationFn: ({ kind, ...input }: { kind: AccountKind; email: string; password: string }) =>
+      login(kind, input).then((data) => ({ kind, data })),
+    onSuccess: ({ kind, data }) => {
       const decoded = jwtDecode<{ exp: number }>(data.access_token);
-      const stored: StoredAuth = { token: data.access_token, exp: decoded.exp };
+      const stored: StoredAuth = { token: data.access_token, exp: decoded.exp, kind };
       writeAuth(stored);
       setAuth(stored);
     },
@@ -59,8 +61,9 @@ export function useLogout() {
     // Revoke server-side BEFORE clearing local state (the axios interceptor
     // needs the token still present to authenticate the logout call). Best-effort:
     // a network/Redis failure must not block the user from logging out locally.
+    const kind = useAuthStore.getState().auth?.kind;
     try {
-      await adminLogout();
+      if (kind) await logout(kind);
     } catch {
       // ignore — proceed with local logout
     }
@@ -71,14 +74,25 @@ export function useLogout() {
 }
 
 export const meKeys = {
-  me: ["admin", "me"] as const,
+  me: (kind: AccountKind | null) => ["auth", "me", kind] as const,
 };
 
-export function useAdminMe(enabled: boolean) {
+/** The login pool of the current session, or null when logged out. */
+export function useAccountKind(): AccountKind | null {
+  return useAuthStore((s) => s.auth?.kind ?? null);
+}
+
+/** Where each role lands after login / on `/`. Only internal admins have the dashboard. */
+export function homeFor(kind: AccountKind): string {
+  return kind === "internal" ? "/dashboard" : "/patients";
+}
+
+export function useMe() {
+  const kind = useAccountKind();
   return useQuery({
-    queryKey: meKeys.me,
-    queryFn: adminMe,
-    enabled,
+    queryKey: meKeys.me(kind),
+    queryFn: () => getMe(kind as AccountKind),
+    enabled: kind !== null,
     staleTime: Infinity,
   });
 }

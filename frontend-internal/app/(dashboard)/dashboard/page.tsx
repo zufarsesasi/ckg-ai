@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { StatCard } from "@/components/common/stat-card";
-import { useAdminMe } from "@/lib/hooks/use-auth";
+import { useMe } from "@/lib/hooks/use-auth";
 import { usePuskesmasList } from "@/lib/hooks/use-puskesmas";
 import { useUsersList } from "@/lib/hooks/use-users";
 import { useLlmConfigsList } from "@/lib/hooks/use-llm";
@@ -17,7 +17,7 @@ function fmt(n: number | null | undefined, decimals = 0): string {
 }
 
 export default function DashboardPage() {
-  const me = useAdminMe(true);
+  const me = useMe();
   const puskesmas = usePuskesmasList(ONE);
   const users = useUsersList(ONE);
   const configs = useLlmConfigsList(ONE);

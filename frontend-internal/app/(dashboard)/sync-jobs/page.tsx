@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import { SyncJobList } from "@shared/sync/components/sync-job-list";
 import type { SyncJob } from "@shared/sync/types";
+import { useCanManage } from "@/lib/hooks/use-is-admin";
 
 function OpenJob(job: SyncJob) {
   return (
@@ -17,13 +18,15 @@ function OpenJob(job: SyncJob) {
 }
 
 export default function SyncJobsPage() {
+  // The job detail endpoint is internal-only, so read-only roles get no link.
+  const canManage = useCanManage();
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Sync Jobs"
-        description="History of ASIK form-fill sync jobs."
+        title="Progress Sync ASIK"
+        description="Riwayat pengisian otomatis form ASIK dari data SIMPUS."
       />
-      <SyncJobList rowAction={OpenJob} />
+      <SyncJobList rowAction={canManage ? OpenJob : undefined} />
     </div>
   );
 }

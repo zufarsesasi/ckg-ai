@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -11,6 +11,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth, useLogin } from "@/lib/hooks/use-auth";
 import { applyApiErrorToForm } from "@/lib/api/form-errors";
+import type { AccountKind } from "@/lib/api/auth";
+
+const KINDS: { kind: AccountKind; label: string }[] = [
+  { kind: "user", label: "Petugas Puskesmas" },
+  { kind: "admin", label: "Admin" },
+];
 
 const LoginSchema = z.object({
   email: z.string().email(),
@@ -22,6 +28,7 @@ export default function LoginPage() {
   const router = useRouter();
   const { auth, hydrated } = useAuth();
   const login = useLogin();
+  const [kind, setKind] = useState<AccountKind>("user");
 
   useEffect(() => {
     if (hydrated && auth) router.replace("/patients");
@@ -34,7 +41,7 @@ export default function LoginPage() {
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      await login.mutateAsync(values);
+      await login.mutateAsync({ ...values, kind });
       router.replace("/patients");
     } catch (err) {
       applyApiErrorToForm(err, form.setError, ["email", "password"] as const);
@@ -50,6 +57,28 @@ export default function LoginPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={onSubmit} className="space-y-4">
+            <div
+              role="radiogroup"
+              aria-label="Jenis akun"
+              className="grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--muted)]/40 p-0.5"
+            >
+              {KINDS.map((k) => (
+                <button
+                  key={k.kind}
+                  type="button"
+                  role="radio"
+                  aria-checked={kind === k.kind}
+                  onClick={() => setKind(k.kind)}
+                  className={
+                    kind === k.kind
+                      ? "rounded-md bg-[var(--card)] px-3 py-1.5 text-xs font-semibold shadow-sm"
+                      : "rounded-md px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  }
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <Input

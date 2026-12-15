@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/select";
 import { AsyncCombobox } from "@/components/ui/async-combobox";
 import { usePuskesmas, usePuskesmasOptions } from "@/lib/hooks/use-puskesmas";
+import { useIsAdmin } from "@/lib/hooks/use-is-admin";
 import {
   useClearMergeConflictCache,
   useMergeConflictSummary,
@@ -40,6 +41,7 @@ export default function MergeConflictsPage() {
   const [top, setTop] = useState<number>(50);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
+  const isAdmin = useIsAdmin();
   const pkDetail = usePuskesmas(puskesmasId);
 
   const query = useMemo(
@@ -75,17 +77,20 @@ export default function MergeConflictsPage() {
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="space-y-2">
-          <Label>Puskesmas</Label>
-          <AsyncCombobox
-            value={puskesmasId}
-            onChange={(v) => setPuskesmasId(v)}
-            useOptions={usePuskesmasOptions}
-            selectedLabel={pkDetail.data?.name}
-            placeholder="Select a puskesmas…"
-            allOptionLabel="All puskesmas"
-          />
-        </div>
+        {/* Puskesmas staff are scoped to their own puskesmas server-side. */}
+        {isAdmin && (
+          <div className="space-y-2">
+            <Label>Puskesmas</Label>
+            <AsyncCombobox
+              value={puskesmasId}
+              onChange={(v) => setPuskesmasId(v)}
+              useOptions={usePuskesmasOptions}
+              selectedLabel={pkDetail.data?.name}
+              placeholder="Select a puskesmas…"
+              allOptionLabel="All puskesmas"
+            />
+          </div>
+        )}
         <div className="space-y-2">
           <Label>Top</Label>
           <Select

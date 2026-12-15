@@ -14,7 +14,7 @@ import {
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { useAdminMe, useLogout } from "@/lib/hooks/use-auth";
+import { useLogout, useMe } from "@/lib/hooks/use-auth";
 import { useSidebar } from "./sidebar-context";
 import type { LucideIcon } from "lucide-react";
 
@@ -53,7 +53,7 @@ const NAV: NavEntry[] = [
 export function AppSidebar() {
   const { collapsed, toggle } = useSidebar();
   const pathname = usePathname();
-  const me = useAdminMe(true);
+  const me = useMe();
   const logout = useLogout();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
@@ -212,6 +212,11 @@ export function AppSidebar() {
               <p className="truncate text-xs text-[var(--muted-foreground)]">
                 {me.data?.email ?? ""}
               </p>
+              {me.data?.puskesmas_name && (
+                <p className="truncate text-xs text-[var(--muted-foreground)]">
+                  {me.data.puskesmas_name}
+                </p>
+              )}
             </div>
             <Button
               variant="ghost"

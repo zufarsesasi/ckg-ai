@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { jwtDecode } from "jwt-decode";
-import { adminLogin, adminLogout, adminMe } from "@/lib/api/auth";
+import { getMe, login, logout, type AccountKind } from "@/lib/api/auth";
 import {
   clearAuth,
   readAuth,
@@ -39,10 +39,29 @@ export function useAuth() {
   return { auth, hydrated };
 }
 
+// Which account pool a token belongs to, from its (unverified) `typ` claim —
+// only for choosing endpoints/UI; the backend enforces access on every call.
+export function accountKindOf(token: string | undefined): AccountKind | null {
+  if (!token) return null;
+  try {
+    const typ = jwtDecode<{ typ?: string }>(token).typ;
+    return typ === "admin" || typ === "user" ? typ : null;
+  } catch {
+    return null;
+  }
+}
+
 export function useLogin() {
   const setAuth = useAuthStore((s) => s.setAuth);
   return useMutation({
-    mutationFn: adminLogin,
+    mutationFn: ({
+      kind,
+      ...input
+    }: {
+      kind: AccountKind;
+      email: string;
+      password: string;
+    }) => login(kind, input),
     onSuccess: (data) => {
       const decoded = jwtDecode<{ exp: number }>(data.access_token);
       const stored: StoredAuth = { token: data.access_token, exp: decoded.exp };
@@ -59,8 +78,9 @@ export function useLogout() {
     // Revoke server-side BEFORE clearing local state (the axios interceptor
     // needs the token still present to authenticate the logout call). Best-effort:
     // a network/Redis failure must not block the user from logging out locally.
+    const kind = accountKindOf(useAuthStore.getState().auth?.token);
     try {
-      await adminLogout();
+      if (kind) await logout(kind);
     } catch {
       // ignore — proceed with local logout
     }
@@ -71,14 +91,16 @@ export function useLogout() {
 }
 
 export const meKeys = {
-  me: ["admin", "me"] as const,
+  me: (kind: AccountKind | null) => ["me", kind] as const,
 };
 
-export function useAdminMe(enabled: boolean) {
+export function useMe() {
+  const token = useAuthStore((s) => s.auth?.token);
+  const kind = accountKindOf(token);
   return useQuery({
-    queryKey: meKeys.me,
-    queryFn: adminMe,
-    enabled,
+    queryKey: meKeys.me(kind),
+    queryFn: () => getMe(kind!),
+    enabled: kind !== null,
     staleTime: Infinity,
   });
 }

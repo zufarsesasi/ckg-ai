@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -9,8 +9,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useAuth, useLogin } from "@/lib/hooks/use-auth";
+import { homeFor, useAuth, useLogin } from "@/lib/hooks/use-auth";
 import { applyApiErrorToForm } from "@/lib/api/form-errors";
+import type { AccountKind } from "@/lib/auth/storage";
+
+const KINDS: { kind: AccountKind; label: string; helper: string }[] = [
+  { kind: "user", label: "Petugas Puskesmas", helper: "Melihat data puskesmas Anda sendiri." },
+  { kind: "prod", label: "Pemantau", helper: "Melihat data semua puskesmas (hanya baca)." },
+  { kind: "internal", label: "Admin", helper: "Mengelola platform." },
+];
 
 const LoginSchema = z.object({
   email: z.string().email(),
@@ -18,13 +25,14 @@ const LoginSchema = z.object({
 });
 type LoginValues = z.infer<typeof LoginSchema>;
 
-export default function AdminLoginPage() {
+export default function LoginPage() {
   const router = useRouter();
   const { auth, hydrated } = useAuth();
   const login = useLogin();
+  const [kind, setKind] = useState<AccountKind>("user");
 
   useEffect(() => {
-    if (hydrated && auth) router.replace("/dashboard");
+    if (hydrated && auth) router.replace(homeFor(auth.kind));
   }, [hydrated, auth, router]);
 
   const form = useForm<LoginValues>({
@@ -34,22 +42,49 @@ export default function AdminLoginPage() {
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      await login.mutateAsync(values);
-      router.replace("/dashboard");
+      await login.mutateAsync({ ...values, kind });
+      router.replace(homeFor(kind));
     } catch (err) {
       applyApiErrorToForm(err, form.setError, ["email", "password"] as const);
     }
   });
 
+  const selected = KINDS.find((k) => k.kind === kind);
+
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>CKG Admin</CardTitle>
-          <CardDescription>Sign in to manage the platform.</CardDescription>
+          <CardTitle>CKG</CardTitle>
+          <CardDescription>Masuk untuk melanjutkan.</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={onSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <div
+                role="radiogroup"
+                aria-label="Jenis akun"
+                className="grid grid-cols-3 rounded-lg border border-[var(--border)] bg-[var(--muted)]/40 p-0.5"
+              >
+                {KINDS.map((k) => (
+                  <button
+                    key={k.kind}
+                    type="button"
+                    role="radio"
+                    aria-checked={kind === k.kind}
+                    onClick={() => setKind(k.kind)}
+                    className={
+                      kind === k.kind
+                        ? "rounded-md bg-[var(--card)] px-2 py-1.5 text-xs font-semibold shadow-sm"
+                        : "rounded-md px-2 py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                    }
+                  >
+                    {k.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-[var(--muted-foreground)]">{selected?.helper}</p>
+            </div>
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <Input

@@ -20,10 +20,12 @@ import {
   Sparkles,
   Stethoscope,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { useAdminMe, useLogout } from "@/lib/hooks/use-auth";
+import { useAccountKind, useLogout, useMe } from "@/lib/hooks/use-auth";
+import { canOpen } from "@/lib/auth/roles";
+import type { AccountKind } from "@/lib/auth/storage";
 import { useSidebar } from "./sidebar-context";
 import type { LucideIcon } from "lucide-react";
 
@@ -85,14 +87,30 @@ const NAV: NavEntry[] = [
   { href: "/cron-runs", label: "Cron Runs", icon: Clock },
 ];
 
+/** NAV narrowed to what `kind` may open (per `canOpen`); empty groups drop out. */
+function navFor(kind: AccountKind): NavEntry[] {
+  const out: NavEntry[] = [];
+  for (const entry of NAV) {
+    if (isGroup(entry)) {
+      const children = entry.children.filter((c) => canOpen(kind, c.href));
+      if (children.length > 0) out.push({ ...entry, children });
+    } else if (canOpen(kind, entry.href)) {
+      out.push(entry);
+    }
+  }
+  return out;
+}
+
 export function AppSidebar() {
   const { collapsed, toggle } = useSidebar();
   const pathname = usePathname();
-  const me = useAdminMe(true);
+  const me = useMe();
+  const kind = useAccountKind();
   const logout = useLogout();
+  const nav = useMemo(() => (kind ? navFor(kind) : NAV), [kind]);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
-    for (const entry of NAV) {
+    for (const entry of nav) {
       if (isGroup(entry)) {
         init[entry.group] = activeChildHref(entry.children, pathname) !== null;
       }
@@ -114,7 +132,9 @@ export function AppSidebar() {
         )}
       >
         {!collapsed && (
-          <span className="text-sm font-semibold tracking-tight">CKG Admin</span>
+          <span className="text-sm font-semibold tracking-tight">
+            {kind === "internal" ? "CKG Admin" : "CKG"}
+          </span>
         )}
         <Button
           variant="ghost"
@@ -132,7 +152,7 @@ export function AppSidebar() {
       </div>
 
       <nav className="flex-1 space-y-1 p-2">
-        {NAV.map((entry) => {
+        {nav.map((entry) => {
           if (isGroup(entry)) {
             const Icon = entry.icon;
             const activeHref = activeChildHref(entry.children, pathname);
@@ -247,6 +267,11 @@ export function AppSidebar() {
               <p className="truncate text-xs text-[var(--muted-foreground)]">
                 {me.data?.email ?? ""}
               </p>
+              {me.data?.puskesmas_name && (
+                <p className="truncate text-xs text-[var(--muted-foreground)]">
+                  {me.data.puskesmas_name}
+                </p>
+              )}
             </div>
             <Button
               variant="ghost"

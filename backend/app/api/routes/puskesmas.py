@@ -8,8 +8,9 @@ from app.api.deps import (
     Principal,
     get_current_admin_id,
     get_dashboard_admin_id,
+    get_dashboard_principal,
     get_db,
-    get_principal,
+    get_internal_admin_principal,
 )
 from app.api.pagination import Page, PageParams, page_params, paginate
 from app.core.rate_limit import enforce_decrypt_rate_limit
@@ -71,8 +72,12 @@ def create_puskesmas(
 def get_puskesmas(
     id: uuid.UUID,
     db: Session = Depends(get_db),
-    _: uuid.UUID = Depends(get_dashboard_admin_id),
+    principal: Principal = Depends(get_dashboard_principal),
 ) -> PuskesmasDetailOut:
+    # A puskesmas user may read only their own puskesmas; a foreign one is
+    # indistinguishable from a nonexistent one.
+    if principal.typ == "user" and principal.puskesmas_id != id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Puskesmas not found")
     row = db.execute(
         select(
             Puskesmas,
@@ -138,7 +143,7 @@ def set_puskesmas_cred(
     kind: CredKind,
     data: CredIn,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> None:
     _authorize_cred_access(principal, id)
     cred_col = getattr(Puskesmas, CRED_ATTR[kind])
@@ -155,7 +160,7 @@ def clear_puskesmas_cred(
     id: uuid.UUID,
     kind: CredKind,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> None:
     _authorize_cred_access(principal, id)
     cred_col = getattr(Puskesmas, CRED_ATTR[kind])
@@ -172,7 +177,7 @@ def get_puskesmas_cred_decrypted(
     id: uuid.UUID,
     kind: CredKind,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> CredOut:
     _authorize_cred_access(principal, id)
     enforce_decrypt_rate_limit(principal.id, id)

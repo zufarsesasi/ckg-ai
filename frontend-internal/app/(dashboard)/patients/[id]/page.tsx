@@ -10,6 +10,7 @@ import { PatientDetail } from "@shared/patients/components/patient-detail";
 import { usePatient } from "@shared/patients/use-patients";
 import { useStartCreateAsik, useStartSyncAsik } from "@/lib/hooks/use-sync";
 import { asApiError } from "@/lib/api/client";
+import { useCanManage } from "@/lib/hooks/use-is-admin";
 
 export default function PatientDetailPage({
   params,
@@ -21,6 +22,7 @@ export default function PatientDetailPage({
   const router = useRouter();
   const startSync = useStartSyncAsik();
   const startCreate = useStartCreateAsik();
+  const canManage = useCanManage();
 
   const handleSyncAsik = async () => {
     try {
@@ -65,7 +67,8 @@ export default function PatientDetailPage({
     <PatientDetail
       id={id}
       actions={
-        p ? (
+        // Read-only roles (prod admin, puskesmas staff) get no action bar.
+        p && canManage ? (
           <>
             <PatientActionBar patient={p} />
             {canSync && (

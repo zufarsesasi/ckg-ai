@@ -32,6 +32,17 @@ export const AdminOut = z.object({
 });
 export type Admin = z.infer<typeof AdminOut>;
 
+// Puskesmas staff account (role "user"): bound to exactly one puskesmas.
+export const UserMeOut = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  full_name: z.string(),
+  puskesmas_id: z.string().uuid(),
+  puskesmas_name: z.string(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
 // Puskesmas
 export const PuskesmasOut = z.object({
   id: z.string().uuid(),

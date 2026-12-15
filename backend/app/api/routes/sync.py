@@ -13,6 +13,7 @@ from app.api.deps import (
     Principal,
     get_dashboard_principal,
     get_db,
+    get_internal_admin_principal,
     get_principal,
     get_principal_from_query,
 )
@@ -105,7 +106,7 @@ def start_sync(
     patient_id: uuid.UUID,
     body: SyncStart = SyncStart(),
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> SyncJobOut:
     patient = db.scalar(
         select(Patient)
@@ -195,7 +196,7 @@ def start_create(
     patient_id: uuid.UUID,
     body: SyncStart = SyncStart(),
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> SyncJobOut:
     """Register ONE `epus_only + tandai_ckg` patient into ASIK from scratch, then fill —
     the manual per-patient trigger for the ASIK create feature. Tracked on a SyncJob so it
@@ -450,7 +451,7 @@ async def stream_job(
 def cancel_job(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> SyncJobOut:
     obj = db.scalar(
         select(SyncJob)

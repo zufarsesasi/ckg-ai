@@ -14,6 +14,9 @@ COPY frontend-internal/ ./
 COPY frontend-shared/ /frontend-shared/
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+# Default /admin: an empty value would build the app at the root instead.
+ARG NEXT_PUBLIC_BASE_PATH=/admin
+ENV NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH}
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build
 

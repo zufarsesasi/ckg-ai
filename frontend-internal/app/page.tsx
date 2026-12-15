@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/lib/hooks/use-auth";
+import { homeFor, useAuth } from "@/lib/hooks/use-auth";
 
 export default function RootPage() {
   const { auth, hydrated } = useAuth();
@@ -10,7 +10,7 @@ export default function RootPage() {
 
   useEffect(() => {
     if (!hydrated) return;
-    router.replace(auth ? "/dashboard" : "/login");
+    router.replace(auth ? homeFor(auth.kind) : "/login");
   }, [hydrated, auth, router]);
 
   return (

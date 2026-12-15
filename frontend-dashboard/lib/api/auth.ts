@@ -1,22 +1,46 @@
 import { http } from "./client";
-import { AdminOut, TokenResponse, type Admin } from "./types";
+import { AdminOut, TokenResponse, UserMeOut } from "./types";
 
-// frontend-dashboard authenticates against the separate "prod" admin pool
-// (/prod/auth/*). Prod accounts cannot log into the internal /admin app and
-// vice versa; the token still carries full admin privileges.
-export async function adminLogin(input: { email: string; password: string }) {
-  const { data } = await http.post("/prod/auth/login", input);
+// frontend-dashboard serves two account pools:
+//  - "admin": the separate prod admin pool (/prod/auth/*) — sees every
+//    puskesmas. Prod accounts cannot log into the internal /admin app.
+//  - "user": puskesmas staff (/auth/*) — the backend scopes every read to the
+//    user's own puskesmas.
+// The login form asks which pool, instead of trying one then the other: both
+// share the login rate-limit keys (email + IP), so a fallback would charge a
+// failed attempt on every staff login — and a puskesmas shares one IP.
+export type AccountKind = "admin" | "user";
+
+const BASE: Record<AccountKind, string> = { admin: "/prod/auth", user: "/auth" };
+
+export type Me = {
+  full_name: string;
+  email: string;
+  // Only for "user": the one puskesmas the account is bound to.
+  puskesmas_name: string | null;
+};
+
+export async function login(
+  kind: AccountKind,
+  input: { email: string; password: string },
+) {
+  const { data } = await http.post(`${BASE[kind]}/login`, input);
   return TokenResponse.parse(data);
 }
 
-export async function adminMe(): Promise<Admin> {
-  const { data } = await http.get("/prod/auth/me");
-  return AdminOut.parse(data);
+export async function getMe(kind: AccountKind): Promise<Me> {
+  const { data } = await http.get(`${BASE[kind]}/me`);
+  if (kind === "user") {
+    const u = UserMeOut.parse(data);
+    return { full_name: u.full_name, email: u.email, puskesmas_name: u.puskesmas_name };
+  }
+  const a = AdminOut.parse(data);
+  return { full_name: a.full_name, email: a.email, puskesmas_name: null };
 }
 
 // Server-side revocation: denylists the presented token so it can't be reused
 // after logout (the JWT is otherwise valid until its 24h exp). Best-effort —
 // the caller clears local state regardless of the outcome.
-export async function adminLogout(): Promise<void> {
-  await http.post("/prod/auth/logout");
+export async function logout(kind: AccountKind): Promise<void> {
+  await http.post(`${BASE[kind]}/logout`);
 }

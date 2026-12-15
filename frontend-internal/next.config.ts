@@ -43,9 +43,14 @@ const securityHeaders = [
   },
 ];
 
+// Build-time URL prefix. Re-exposed via `env` so the client reads the same
+// resolved value (lib/env.ts BASE_PATH) — one default, here.
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "/admin";
+
 const nextConfig: NextConfig = {
   output: "standalone",
-  basePath: "/admin",
+  basePath,
+  env: { NEXT_PUBLIC_BASE_PATH: basePath },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

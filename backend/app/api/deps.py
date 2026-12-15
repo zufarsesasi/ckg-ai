@@ -154,6 +154,23 @@ def get_principal(
     return _principal_from_payload(_decode(creds), db, allow_prod=False)
 
 
+def get_internal_admin_principal(
+    creds: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> Principal:
+    """Internal admin ONLY, as a Principal. For every action endpoint (start /
+    cancel a scrape, merge or sync, register a patient in ASIK, set / clear /
+    decrypt puskesmas credentials). Puskesmas users and prod admins are
+    read-only: a user token is refused here (403) and a prod token resolves to
+    not-found (401) via the default-deny in _principal_from_payload. Returns a
+    Principal (always typ="admin") so handlers shared with the user-scoped read
+    paths keep one signature."""
+    payload = _decode(creds)
+    if payload.get("typ") != "admin":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin token required")
+    return _principal_from_payload(payload, db, allow_prod=False)
+
+
 def get_principal_from_query(
     token: str = Query(..., description="JWT access token (for SSE/EventSource clients)"),
     db: Session = Depends(get_db),

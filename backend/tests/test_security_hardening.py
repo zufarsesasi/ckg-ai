@@ -505,6 +505,106 @@ def test_prod_surface_is_read_only_or_cache_clear():
             assert path.endswith("/cache"), f"prod DELETE on real resource: {entry}"
 
 
+# Deps that accept a puskesmas-user token. Users are READ-ONLY: every action
+# (start / cancel scrape, merge, sync, ASIK registration; set / clear / decrypt
+# puskesmas credentials) is internal-admin only via get_internal_admin_principal.
+_USER_DATA_DEPS = {
+    deps.get_principal,
+    deps.get_principal_from_query,
+    deps.get_dashboard_principal,
+    deps.get_current_user_id,
+}
+
+# The COMPLETE set a user token may reach (each handler also scopes the user to
+# their own puskesmas). A new entry here means a user can reach something new —
+# this test fails until it's deliberate.
+_EXPECTED_USER_SURFACE = {
+    "GET /auth/me",
+    "GET /patients",
+    "GET /patients/{id}",
+    "POST /patients/{id}/decrypt",
+    "POST /patients/{id}/asik-preview",
+    "GET /puskesmas/{id}",
+    "GET /puskesmas/{puskesmas_id}/merge/preview",
+    "GET /merge-conflicts/summary",
+    "DELETE /merge-conflicts/cache",
+    "GET /merge/jobs",
+    "GET /merge/jobs/{job_id}",
+    "GET /merge/jobs/{job_id}/log",
+    "GET /merge/jobs/{job_id}/stream",
+    "GET /scrape/jobs",
+    "GET /scrape/jobs/{job_id}",
+    "GET /scrape/jobs/{job_id}/log",
+    "GET /scrape/jobs/{job_id}/stream",
+    "GET /sync/jobs",
+    "GET /sync/jobs/{job_id}",
+    "GET /sync/jobs/{job_id}/log",
+    "GET /sync/jobs/{job_id}/stream",
+}
+
+
+def _user_reachable_surface() -> set[str]:
+    surface: set[str] = set()
+    for path, route, router_deps in _api_routes(app.routes):
+        if (_dep_calls(route.dependant) | router_deps) & _USER_DATA_DEPS:
+            for m in route.methods:
+                if m in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+                    surface.add(f"{m} {path}")
+    return surface
+
+
+def test_user_token_surface_is_exactly_the_allowlist():
+    assert _user_reachable_surface() == _EXPECTED_USER_SURFACE
+
+
+def test_user_surface_is_read_only_or_cache_clear():
+    # Same rule as prod: only GETs, DELETE on derived /cache keys, and the
+    # read-only POSTs (PII in the body, nothing mutated).
+    for entry in _user_reachable_surface():
+        if entry in _PROD_WRITE_EXCEPTIONS:
+            continue
+        method, path = entry.split(" ", 1)
+        assert method in {"GET", "DELETE"}, f"user can mutate via {entry}"
+        if method == "DELETE":
+            assert path.endswith("/cache"), f"user DELETE on real resource: {entry}"
+
+
+def test_action_endpoints_require_internal_admin():
+    # Pin the action routes to the internal-admin dep, so dropping it can't pass
+    # silently just because some other dep happens to keep the surface tests green.
+    actions = {
+        "POST /puskesmas/{puskesmas_id}/scrape/{kind}",
+        "POST /patients/{patient_id}/scrape/{kind}",
+        "POST /scrape/jobs/{job_id}/cancel",
+        "POST /puskesmas/{puskesmas_id}/merge",
+        "POST /patients/{patient_id}/merge",
+        "POST /merge/jobs/{job_id}/cancel",
+        "POST /patients/{patient_id}/sync-asik",
+        "POST /patients/{patient_id}/create-asik",
+        "POST /sync/jobs/{job_id}/cancel",
+        "PUT /puskesmas/{id}/credentials/{kind}",
+        "DELETE /puskesmas/{id}/credentials/{kind}",
+        "POST /puskesmas/{id}/credentials/{kind}/decrypt",
+    }
+    found = {}
+    for path, route, router_deps in _api_routes(app.routes):
+        for m in route.methods:
+            found[f"{m} {path}"] = _dep_calls(route.dependant) | router_deps
+    for a in actions:
+        assert a in found, f"action route moved/renamed: {a}"
+        assert deps.get_internal_admin_principal in found[a], a
+
+
+def test_internal_admin_principal_rejects_user_token(monkeypatch):
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    monkeypatch.setattr(deps, "_decode", lambda creds: {"typ": "user", "sub": str(_uuid.uuid4())})
+    creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials="x")
+    with pytest.raises(HTTPException) as ei:
+        deps.get_internal_admin_principal(creds, db=None)
+    assert ei.value.status_code == 403
+
+
 def test_prod_login_is_rate_limited():
     # prod_login routes through login_admin, which must call the rate limiter
     # BEFORE doing the (DB) auth — same guard as internal + user login.
