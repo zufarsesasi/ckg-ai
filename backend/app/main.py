@@ -12,6 +12,7 @@ from app.api.routes import (
     cron_config,
     cron_run,
     llm,
+    me,
     merge,
     merge_conflicts,
     patients,
@@ -80,6 +81,7 @@ async def _security_headers(request: Request, call_next) -> Response:
 app.include_router(admin_auth.router)
 app.include_router(prod_auth.router)
 app.include_router(auth.router)
+app.include_router(me.router)
 app.include_router(puskesmas.router)
 app.include_router(asik_locations.router)
 app.include_router(users.router)

@@ -27,12 +27,17 @@ from app.models.cron_config import (
 )
 from app.models.cron_run import CronRun, CronRunStatus, CronStep
 from app.models.patient import Patient
+from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import ScrapeKind, TriggererType
+from app.services import asik_login_breaker as breaker
 
 log = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
 RETRY_BASE_SECONDS = 60
+
+# Steps that log in to ASIK — gated on the ASIK login breaker in `advance`.
+_ASIK_LOGIN_STEPS = (CronStep.ASIK, CronStep.SYNC, CronStep.CREATE)
 
 
 def cancel_key(cron_run_id: str) -> str:
@@ -656,6 +661,21 @@ def advance(cron_run_id: str, step: str) -> None:
         except ValueError:
             log.warning("cron.advance: unknown step %r for run=%s", step, cron_run_id)
             return
+
+        # ASIK login breaker: never enqueue an ASIK-login step while paused. Fail
+        # the run directly (not via handle_failure — retrying cannot help until a
+        # human fixes the credential or resumes), which also halts its backfill.
+        if current in _ASIK_LOGIN_STEPS:
+            paused = db.execute(
+                select(Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason)
+                .where(Puskesmas.id == run.puskesmas_id)
+            ).one_or_none()
+            if paused is not None and paused[0] is not None:
+                err = breaker.paused_message(paused[1])
+                now = datetime.now(UTC)
+                cron_run_crud.mark_failed(db, run, current, err, now)
+                _propagate_run_failed_to_backfill(db, run, err, now)
+                return
 
         if run.status == CronRunStatus.PENDING:
             won = cron_run_crud.mark_running(db, run, datetime.now(UTC))

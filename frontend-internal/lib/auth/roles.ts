@@ -11,8 +11,18 @@ const READ_ONLY_ROUTES = ["/patients", "/merge-conflicts", "/sync-jobs"] as cons
 // (`/sync/jobs/{id}` rejects prod tokens server-side).
 const INTERNAL_ONLY_SUBROUTES = ["/sync-jobs/"] as const;
 
+// Routes ONLY puskesmas staff may open (they call `/me/...` endpoints that
+// answer staff tokens only). Not internal admins — they manage the same data on
+// the puskesmas page — and not prod admins.
+const USER_ONLY_ROUTES = ["/kredensial-asik"] as const;
+
+function under(pathname: string, route: string): boolean {
+  return pathname === route || pathname.startsWith(`${route}/`);
+}
+
 export function canOpen(kind: AccountKind, pathname: string): boolean {
+  if (USER_ONLY_ROUTES.some((r) => under(pathname, r))) return kind === "user";
   if (kind === "internal") return true;
   if (INTERNAL_ONLY_SUBROUTES.some((p) => pathname.startsWith(p))) return false;
-  return READ_ONLY_ROUTES.some((r) => pathname === r || pathname.startsWith(`${r}/`));
+  return READ_ONLY_ROUTES.some((r) => under(pathname, r));
 }

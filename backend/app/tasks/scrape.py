@@ -31,6 +31,7 @@ from app.models.llm_config import LlmConfig
 from app.models.patient import Patient
 from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import ScrapeJob, ScrapeKind, ScrapeStatus
+from app.services import asik_login_breaker as breaker
 
 log = logging.getLogger(__name__)
 
@@ -80,8 +81,13 @@ def _resolve_sessions_root() -> Path:
     return SCRAPERS_ROOT.parent / ".scraper-sessions"
 
 
+def _asik_session_path(puskesmas_id: "uuid.UUID") -> Path:
+    """The saved ASIK browser-session dir of one puskesmas (not created)."""
+    return _resolve_sessions_root() / "asik" / str(puskesmas_id)
+
+
 def _asik_session_dir(puskesmas_id: "uuid.UUID") -> Path:
-    d = _resolve_sessions_root() / "asik" / str(puskesmas_id)
+    d = _asik_session_path(puskesmas_id)
     d.mkdir(parents=True, exist_ok=True)
     os.chmod(d, 0o700)
     return d
@@ -286,10 +292,14 @@ def _drain_to_redis(
     log_key: str,
     chan: str,
     usage_buffer: list,
+    markers: set[str] | None = None,
 ) -> None:
     try:
         for raw in stdout:
             line = raw.rstrip("\n").replace("\r", "").replace("\n", " ")
+            # ASIK login breaker: note an exhausted login loop for the caller.
+            if markers is not None and breaker.is_exhausted_line(line):
+                markers.add(breaker.LOGIN_EXHAUSTED_MARKER)
             if line.startswith(_LLM_USAGE_PREFIX):
                 try:
                     usage_buffer.append(json.loads(line[len(_LLM_USAGE_PREFIX):].strip()))
@@ -357,11 +367,21 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
         cred_col = Puskesmas.epus_cred if kind == ScrapeKind.EPUS else Puskesmas.asik_cred
         puskesmas = db.scalar(
             select(Puskesmas)
-            .options(load_only(Puskesmas.id, Puskesmas.epus_url, Puskesmas.asik_url, cred_col))
+            .options(load_only(
+                Puskesmas.id, Puskesmas.epus_url, Puskesmas.asik_url, cred_col,
+                Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
+            ))
             .where(Puskesmas.id == job.puskesmas_id)
         )
         if puskesmas is None:
             scrape_job_crud.mark_failed(db, job, "puskesmas not found", datetime.now(UTC))
+            return
+        # ASIK login breaker gate (once per task): paused → never log in.
+        if kind == ScrapeKind.ASIK and puskesmas.asik_login_paused_at is not None:
+            scrape_job_crud.mark_failed(
+                db, job, breaker.paused_message(puskesmas.asik_login_pause_reason),
+                datetime.now(UTC),
+            )
             return
 
         creds = puskesmas_crud.get_cred_decrypted(puskesmas, kind.value)
@@ -537,9 +557,10 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
             )
 
             usage_buffer: list[dict] = []
+            markers: set[str] = set()
             drain_thread = threading.Thread(
                 target=_drain_to_redis,
-                args=(proc.stdout, redis_client, log_key, chan, usage_buffer),
+                args=(proc.stdout, redis_client, log_key, chan, usage_buffer, markers),
                 daemon=True,
             )
             drain_thread.start()
@@ -630,6 +651,13 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
                 resource_metrics = sampler.stop()
             usage_snapshot = list(usage_buffer)
             duration = time.monotonic() - t0
+
+            if kind == ScrapeKind.ASIK and breaker.LOGIN_EXHAUSTED_MARKER in markers:
+                try:
+                    breaker.record_login_exhausted(db, job.puskesmas_id)
+                except Exception as exc:
+                    db.rollback()
+                    log.warning("failed to record ASIK login failure: %s", exc)
 
             if llm_config_id_str and usage_snapshot:
                 try:
@@ -804,6 +832,14 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
                 db, job, scraped_count, inserted, updated, duration, datetime.now(UTC),
                 notes=notes, metrics=resource_metrics,
             )
+            # A mid-scrape re-login that gave up is caught by the scraper (exit 0,
+            # partial data): that run counts as a login failure, not a reset.
+            if kind == ScrapeKind.ASIK and breaker.LOGIN_EXHAUSTED_MARKER not in markers:
+                try:
+                    breaker.record_login_ok(db, job.puskesmas_id)
+                except Exception as exc:
+                    db.rollback()
+                    log.warning("failed to reset ASIK login failures: %s", exc)
             try:
                 redis_client.publish(chan, "__done__")
             except Exception:

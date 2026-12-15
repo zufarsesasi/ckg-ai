@@ -35,6 +35,7 @@ from app.models.patient import MatchStatus, Patient
 from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import ScrapeKind, TriggererType
 from app.models.sync_job import SyncJob, SyncStatus
+from app.services import asik_login_breaker as breaker
 from app.services.asik_defaults import build_default_values_map
 from app.services.epus_to_asik import epus_to_asik
 from app.tasks.merge import _values_equal
@@ -214,7 +215,10 @@ def _execute_sync(
 ) -> str:
     """Run the sync scraper subprocess for ONE patient's SyncJob and finalize it.
 
-    Returns the terminal status ('success' | 'failed' | 'cancelled'). On success
+    Returns the terminal status ('success' | 'failed' | 'cancelled' |
+    'session_dead' | 'login_exhausted'). 'login_exhausted' is a failed job whose
+    ASIK login loop gave up (already counted on the login breaker) — a batch must
+    stop on it rather than log in again for the next patient. On success
     persists asik_default_fills AND stamps patient.asik_synced_at (mark_synced).
     Polls `cancel_key_str` (the per-job key for the manual path, the cron-run key
     for a batch) to abort mid-run. NEVER raises for a normal failure — it records
@@ -279,9 +283,10 @@ def _execute_sync(
             )
 
             usage_buffer: list[dict] = []
+            markers: set[str] = set()
             drain_thread = threading.Thread(
                 target=_drain_to_redis,
-                args=(proc.stdout, redis_client, log_key, chan, usage_buffer),
+                args=(proc.stdout, redis_client, log_key, chan, usage_buffer, markers),
                 daemon=True,
             )
             drain_thread.start()
@@ -335,6 +340,14 @@ def _execute_sync(
                 resource_metrics = sampler.stop()
             usage_snapshot = list(usage_buffer)
             duration = time.monotonic() - t0
+
+            login_exhausted = breaker.LOGIN_EXHAUSTED_MARKER in markers
+            if login_exhausted:
+                try:
+                    breaker.record_login_exhausted(db, job.puskesmas_id)
+                except Exception as exc:
+                    db.rollback()
+                    log.warning("failed to record ASIK login failure: %s", exc)
 
             if llm_config_id_str and usage_snapshot:
                 try:
@@ -474,7 +487,7 @@ def _execute_sync(
                     redis_client.publish(chan, "__failed__")
                 except Exception:
                     pass
-                return "failed"
+                return "login_exhausted" if login_exhausted else "failed"
 
             try:
                 output = json.loads(out_path.read_text())
@@ -686,11 +699,21 @@ def run_sync(self, job_id: str, headless: bool = True) -> None:
 
         puskesmas = db.scalar(
             select(Puskesmas)
-            .options(load_only(Puskesmas.id, Puskesmas.asik_url, Puskesmas.asik_cred))
+            .options(load_only(
+                Puskesmas.id, Puskesmas.asik_url, Puskesmas.asik_cred,
+                Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
+            ))
             .where(Puskesmas.id == job.puskesmas_id)
         )
         if puskesmas is None:
             sync_job_crud.mark_failed(db, job, "puskesmas not found", datetime.now(UTC))
+            return
+        # ASIK login breaker gate (once per task): paused → never log in.
+        if puskesmas.asik_login_paused_at is not None:
+            sync_job_crud.mark_failed(
+                db, job, breaker.paused_message(puskesmas.asik_login_pause_reason),
+                datetime.now(UTC),
+            )
             return
 
         creds = puskesmas_crud.get_cred_decrypted(puskesmas, "asik")
@@ -741,7 +764,7 @@ def run_sync(self, job_id: str, headless: bool = True) -> None:
             )
             return
 
-        _execute_sync(
+        status = _execute_sync(
             db=db,
             redis_client=redis_client,
             job=job,
@@ -755,6 +778,12 @@ def run_sync(self, job_id: str, headless: bool = True) -> None:
             celery_task_id=self.request.id or "",
             cancel_key_str=_cancel_key(job_id),
         )
+        if status == "success":
+            try:
+                breaker.record_login_ok(db, job.puskesmas_id)
+            except Exception as exc:  # never turn a finished job into a failure
+                db.rollback()
+                log.warning("failed to reset ASIK login failures: %s", exc)
     except Exception as e:
         # Only the entity-loading phase reaches here; _execute_sync never raises.
         db.rollback()
@@ -823,11 +852,18 @@ def run_cron_batch(cron_run_id: str) -> None:
 
         puskesmas = db.scalar(
             select(Puskesmas)
-            .options(load_only(Puskesmas.id, Puskesmas.asik_url, Puskesmas.asik_cred))
+            .options(load_only(
+                Puskesmas.id, Puskesmas.asik_url, Puskesmas.asik_cred,
+                Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
+            ))
             .where(Puskesmas.id == run.puskesmas_id)
         )
         if puskesmas is None:
             raise RuntimeError("puskesmas not found for sync batch")
+        # ASIK login breaker gate (once per batch). cron.advance gates first; this
+        # is the backstop for a batch already queued when the pause tripped.
+        if puskesmas.asik_login_paused_at is not None:
+            raise RuntimeError(breaker.paused_message(puskesmas.asik_login_pause_reason))
         creds = puskesmas_crud.get_cred_decrypted(puskesmas, "asik")
         if creds is None:
             raise RuntimeError("asik credentials not set for sync batch")
@@ -948,16 +984,31 @@ def run_cron_batch(cron_run_id: str) -> None:
         concurrency = max(1, int(settings.ASIK_SYNC_CONCURRENCY))
         pending = deque(patient_ids)
         requeued: set[Any] = set()
+        # Breaker: reset the ASIK login-failure counter at most ONCE per batch.
+        login_ok_recorded = False
         while pending:
             if _is_cancelled(redis_client, cron_run_id):
                 break
             # 1. Bootstrap: sequential, owns the profile, refreshes the session.
             bootstrap_id = pending.popleft()
-            if _run_one(bootstrap_id, "persistent", db) == "session_dead":
+            boot_status = _run_one(bootstrap_id, "persistent", db)
+            if boot_status == "session_dead":
                 # Only reachable if someone hand-set persistent→shared; treat as
                 # unrecoverable rather than spinning on the same patient.
                 log.error("bootstrap patient reported a dead session; aborting batch")
                 break
+            if boot_status == "login_exhausted":
+                # The next bootstrap would log in again with the same credential.
+                # Stop; the breaker already counted it (and may have paused).
+                log.error("ASIK login exhausted for puskesmas %s; aborting sync batch", pk_id)
+                break
+            if boot_status == "success" and not login_ok_recorded:
+                try:
+                    breaker.record_login_ok(db, pk_id)
+                    login_ok_recorded = True
+                except Exception as exc:
+                    db.rollback()
+                    log.warning("failed to reset ASIK login failures: %s", exc)
             if concurrency == 1 or not pending:
                 continue
             # 2. The rest of this round, in parallel off that fresh session.

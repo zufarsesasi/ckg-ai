@@ -72,6 +72,13 @@ export type Puskesmas = z.infer<typeof PuskesmasOut>;
 export const PuskesmasDetailOut = PuskesmasOut.extend({
   is_epus_cred_set: z.boolean(),
   is_asik_cred_set: z.boolean(),
+  // ASIK credential audit + login breaker. Optional so the detail still parses
+  // against a backend that predates them.
+  asik_cred_updated_at: z.string().nullable().optional(),
+  asik_cred_updated_by: z.string().nullable().optional(),
+  asik_login_failures: z.number().int().nullable().optional(),
+  asik_login_paused_at: z.string().nullable().optional(),
+  asik_login_pause_reason: z.string().nullable().optional(),
 });
 export type PuskesmasDetail = z.infer<typeof PuskesmasDetailOut>;
 
@@ -106,6 +113,26 @@ export const CredIn = z.object({
 });
 export type CredInput = z.infer<typeof CredIn>;
 export const CredOut = CredIn;
+
+// ASIK credential status (staff `/me/puskesmas/asik-credential` and the admin
+// resume endpoint). Write-only: the stored value is never returned.
+export const AsikCredStatus = z.object({
+  puskesmas_id: z.string().uuid(),
+  puskesmas_name: z.string(),
+  has_credential: z.boolean(),
+  updated_at: z.string().nullable(),
+  updated_by: z.string().nullable(),
+  login_failures: z.number().int(),
+  paused_at: z.string().nullable(),
+  pause_reason: z.string().nullable(),
+});
+export type AsikCredStatus = z.infer<typeof AsikCredStatus>;
+
+export const AsikCredIn = z.object({
+  email: z.string().trim().min(1, "Wajib diisi"),
+  password: z.string().min(1, "Wajib diisi"),
+});
+export type AsikCredInput = z.infer<typeof AsikCredIn>;
 
 // User
 export const UserOut = z.object({

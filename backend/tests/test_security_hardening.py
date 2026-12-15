@@ -508,6 +508,8 @@ def test_prod_surface_is_read_only_or_cache_clear():
 # Deps that accept a puskesmas-user token. Users are READ-ONLY: every action
 # (start / cancel scrape, merge, sync, ASIK registration; set / clear / decrypt
 # puskesmas credentials) is internal-admin only via get_internal_admin_principal.
+# ONE deliberate exception (_USER_WRITE_EXCEPTIONS): a user may set / clear —
+# write-only — their OWN puskesmas' ASIK credential via /me.
 _USER_DATA_DEPS = {
     deps.get_principal,
     deps.get_principal_from_query,
@@ -540,6 +542,18 @@ _EXPECTED_USER_SURFACE = {
     "GET /sync/jobs/{job_id}",
     "GET /sync/jobs/{job_id}/log",
     "GET /sync/jobs/{job_id}/stream",
+    # Petugas self-service ASIK credential (puskesmas from the user row, never
+    # the URL; write-only — the status response never carries the credential).
+    "GET /me/puskesmas/asik-credential",
+    "PUT /me/puskesmas/asik-credential",
+    "DELETE /me/puskesmas/asik-credential",
+}
+
+# The ONLY real writes a user token may make (CLAUDE.md §7.15 / §10). User-only
+# on purpose: never folded into _PROD_WRITE_EXCEPTIONS (prod stays read-only).
+_USER_WRITE_EXCEPTIONS = {
+    "PUT /me/puskesmas/asik-credential",
+    "DELETE /me/puskesmas/asik-credential",
 }
 
 
@@ -561,7 +575,7 @@ def test_user_surface_is_read_only_or_cache_clear():
     # Same rule as prod: only GETs, DELETE on derived /cache keys, and the
     # read-only POSTs (PII in the body, nothing mutated).
     for entry in _user_reachable_surface():
-        if entry in _PROD_WRITE_EXCEPTIONS:
+        if entry in _PROD_WRITE_EXCEPTIONS or entry in _USER_WRITE_EXCEPTIONS:
             continue
         method, path = entry.split(" ", 1)
         assert method in {"GET", "DELETE"}, f"user can mutate via {entry}"
@@ -585,6 +599,7 @@ def test_action_endpoints_require_internal_admin():
         "PUT /puskesmas/{id}/credentials/{kind}",
         "DELETE /puskesmas/{id}/credentials/{kind}",
         "POST /puskesmas/{id}/credentials/{kind}/decrypt",
+        "POST /puskesmas/{id}/asik-login/resume",
     }
     found = {}
     for path, route, router_deps in _api_routes(app.routes):
@@ -593,6 +608,21 @@ def test_action_endpoints_require_internal_admin():
     for a in actions:
         assert a in found, f"action route moved/renamed: {a}"
         assert deps.get_internal_admin_principal in found[a], a
+
+
+def test_user_write_exceptions_are_user_only_and_reachable():
+    # The exception set must stay exact: every entry reachable by a user token,
+    # none reachable by prod, and only the user-only token dep on them.
+    user_surface = _user_reachable_surface()
+    assert _USER_WRITE_EXCEPTIONS <= user_surface
+    assert not (_USER_WRITE_EXCEPTIONS & _prod_reachable_surface())
+    found = {}
+    for path, route, router_deps in _api_routes(app.routes):
+        for m in route.methods:
+            found[f"{m} {path}"] = _dep_calls(route.dependant) | router_deps
+    for entry in _USER_WRITE_EXCEPTIONS:
+        assert deps.get_current_user_id in found[entry], entry
+        assert not (found[entry] & (_USER_DATA_DEPS - {deps.get_current_user_id})), entry
 
 
 def test_internal_admin_principal_rejects_user_token(monkeypatch):

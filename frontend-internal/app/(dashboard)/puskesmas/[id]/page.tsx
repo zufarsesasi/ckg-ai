@@ -2,8 +2,9 @@
 
 import { use, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, KeyRound, PlayCircle } from "lucide-react";
+import { AlertTriangle, ArrowLeft, KeyRound, PlayCircle } from "lucide-react";
 import { format, parseISO } from "date-fns";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,7 +29,9 @@ import { CredentialsDialog } from "@/components/puskesmas/credentials-dialog";
 import { StartScrapeDialog } from "@/components/scrape/start-scrape-dialog";
 import { ScrapeStatusBadge } from "@/components/scrape/scrape-status-badge";
 import { CronConfigCard } from "@/components/cron/cron-config-card";
-import { usePuskesmas } from "@/lib/hooks/use-puskesmas";
+import { usePuskesmas, useResumeAsikLogin } from "@/lib/hooks/use-puskesmas";
+import { useCanManage } from "@/lib/hooks/use-is-admin";
+import { asApiError } from "@/lib/api/client";
 import { useScrapeJobList } from "@/lib/hooks/use-scrape";
 import type { CredKind } from "@/lib/api/puskesmas";
 
@@ -43,6 +46,8 @@ export default function PuskesmasDetailPage({
   const [page, setPage] = useState(1);
 
   const detail = usePuskesmas(id);
+  const canManage = useCanManage();
+  const resume = useResumeAsikLogin();
   const jobsQuery = useMemo(
     () => ({ page, size: 10, puskesmas_id: id }),
     [page, id],
@@ -50,6 +55,15 @@ export default function PuskesmasDetailPage({
   const jobs = useScrapeJobList(jobsQuery);
 
   if (detail.error) return <ErrorState error={detail.error} />;
+
+  const handleResume = async () => {
+    try {
+      await resume.mutateAsync(id);
+      toast.success("Login ASIK dilanjutkan");
+    } catch (err) {
+      toast.error(asApiError(err).message);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -95,7 +109,41 @@ export default function PuskesmasDetailPage({
                   {detail.data?.asik_url}
                 </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-3">
+                {detail.data?.asik_cred_updated_at && (
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    Terakhir diubah{" "}
+                    {format(parseISO(detail.data.asik_cred_updated_at), "yyyy-MM-dd HH:mm")}
+                    {detail.data.asik_cred_updated_by
+                      ? ` oleh ${detail.data.asik_cred_updated_by}`
+                      : ""}
+                  </p>
+                )}
+                {detail.data?.asik_login_paused_at && (
+                  <div
+                    role="alert"
+                    className="space-y-2 rounded-md border border-[var(--destructive)] bg-[var(--destructive)]/10 p-3 text-sm"
+                  >
+                    <p className="flex items-center gap-2 font-semibold text-[var(--destructive)]">
+                      <AlertTriangle className="h-4 w-4 shrink-0" />
+                      Login ASIK dijeda sejak{" "}
+                      {format(parseISO(detail.data.asik_login_paused_at), "yyyy-MM-dd HH:mm")}
+                    </p>
+                    {detail.data.asik_login_pause_reason && (
+                      <p>{detail.data.asik_login_pause_reason}</p>
+                    )}
+                    {canManage && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={handleResume}
+                        disabled={resume.isPending}
+                      >
+                        {resume.isPending ? "Memproses…" : "Lanjutkan login ASIK"}
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <Button
                   variant="outline"
                   size="sm"

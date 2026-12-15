@@ -131,6 +131,33 @@ class CredOut(BaseModel):
     password: str
 
 
+def _not_blank(v: str) -> str:
+    if not v.strip():
+        raise ValueError("must not be empty")
+    return v
+
+
+class AsikCredIn(BaseModel):
+    """Staff ASIK credential (write-only). `email` is the ASIK login id — not
+    necessarily an email address, so no format check; stored as given."""
+
+    email: Annotated[str, AfterValidator(_not_blank)]
+    password: Annotated[str, AfterValidator(_not_blank)]
+
+
+class AsikCredStatus(BaseModel):
+    """ASIK credential + login-breaker status. Never carries the credential."""
+
+    puskesmas_id: uuid.UUID
+    puskesmas_name: str
+    has_credential: bool
+    updated_at: datetime | None
+    updated_by: str | None
+    login_failures: int
+    paused_at: datetime | None
+    pause_reason: str | None
+
+
 class PuskesmasOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -148,3 +175,8 @@ class PuskesmasDetailOut(PuskesmasOut):
     is_epus_cred_set: bool
     is_asik_cred_set: bool
     is_simpus_cred_set: bool
+    asik_cred_updated_at: datetime | None
+    asik_cred_updated_by: str | None
+    asik_login_failures: int
+    asik_login_paused_at: datetime | None
+    asik_login_pause_reason: str | None

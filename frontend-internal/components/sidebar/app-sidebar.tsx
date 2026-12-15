@@ -12,6 +12,7 @@ import {
   Cpu,
   GitCompareArrows,
   HeartPulse,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   PlayCircle,
@@ -85,6 +86,7 @@ const NAV: NavEntry[] = [
   },
   { href: "/merge-conflicts", label: "Conflict Analysis", icon: GitCompareArrows },
   { href: "/cron-runs", label: "Cron Runs", icon: Clock },
+  { href: "/kredensial-asik", label: "Kredensial ASIK", icon: KeyRound },
 ];
 
 /** NAV narrowed to what `kind` may open (per `canOpen`); empty groups drop out. */

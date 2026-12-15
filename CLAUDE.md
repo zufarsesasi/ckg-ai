@@ -283,7 +283,7 @@ login page (see "Petugas sign in only via SIMPUS" below).
 |---|---|---|
 | `internal` admin | `/admin/auth/*` | full management; lands on `/dashboard` |
 | `prod` admin ("Pemantau") | `/prod/auth/*` | read-only, all puskesmas |
-| `user` ("Petugas Puskesmas") | `POST /auth/simpus-sso` only | read-only, own puskesmas only (backend scopes every read) |
+| `user` ("Petugas Puskesmas") | `POST /auth/simpus-sso` only | read-only, own puskesmas only (backend scopes every read) — one write exception, below |
 
 - JWT `typ` cannot tell internal from prod (both `"admin"`), so
   `lib/auth/storage.ts` stores `kind` alongside the token. A stored session
@@ -302,6 +302,27 @@ login page (see "Petugas sign in only via SIMPUS" below).
   `tests/test_security_hardening.py` pins `_EXPECTED_PROD_SURFACE`,
   `_EXPECTED_USER_SURFACE` and `test_action_endpoints_require_internal_admin` —
   a new endpoint reachable by prod/user must be added there deliberately.
+- **The ONE petugas write** (decided 2026-12-15): a `user` may set / replace /
+  clear — **write-only, never view** — the ASIK credential of their **own**
+  puskesmas: `GET|PUT|DELETE /me/puskesmas/asik-credential`
+  (`routes/me.py`, `get_current_user_id`; puskesmas from the user row, never the
+  URL; admin tokens → 403). Responses are `AsikCredStatus` (has_credential,
+  audit, breaker) and never carry the credential. No SIMPUS/ePus credential, no
+  cron, no scrape for petugas. Pinned by `_USER_WRITE_EXCEPTIONS` in
+  `test_security_hardening.py` — do not add a second user write without an
+  explicit decision.
+- **ASIK login breaker** (`app/services/asik_login_breaker.py`): the scraper's
+  login loop prints `ASIK_LOGIN_EXHAUSTED` when it gives up (and
+  `ASIK_LOGIN_MODAL: <text>` per failed submit, to learn ASIK's wording). Each
+  ASIK scrape / sync / create run that printed it bumps
+  `puskesmas.asik_login_failures`; at 2 ASIK logins are **paused**
+  (`asik_login_paused_at`) — tasks fail with `Login ASIK dijeda: …` without
+  launching a browser, `cron.advance` fails ASIK/SYNC/CREATE steps, batches stop
+  at the first exhausted login. A successful job resets the counter (not the
+  pause). Every ASIK credential set/clear (admin or petugas) writes
+  `asik_cred_updated_at/_by`, clears the breaker and deletes that puskesmas'
+  saved ASIK session dir. Internal admin can lift a pause without new creds:
+  `POST /puskesmas/{id}/asik-login/resume`.
 - Base path is build-time: `NEXT_PUBLIC_BASE_PATH` (default `/admin`, set once in
   `next.config.ts`; `BASE_PATH` in `lib/env.ts`). Target deploy
   `https://simpus.app/ckg-bot` builds with `/ckg-bot`. Never hardcode `/admin` in
@@ -441,7 +462,8 @@ reads them.
 
 Read-only roles (Petugas Puskesmas / Pemantau, §7.15) see only: patient
 monitoring, Conflict Analysis, and sync progress. The internal admin sees
-everything.
+everything. Sole exception: petugas may set / clear (write-only) their own
+puskesmas' ASIK credential, guarded by the ASIK login breaker (§7.15).
 
 ---
 

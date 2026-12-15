@@ -44,6 +44,7 @@ from app.models.patient import MatchStatus, Patient
 from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import TriggererType
 from app.models.sync_job import SyncJob, SyncStatus
+from app.services import asik_login_breaker as breaker
 from app.services.simpus_to_asik import (
     _STATUS_KAWIN,
     _clean_text,
@@ -339,7 +340,8 @@ def _run_register(
     - STREAMED (redis_client + log_key given): drain stdout LIVE to the SyncJob log
       (RPUSH log_key + PUBLISH stream_chan via `_drain_to_redis`) and poll
       `cancel_key_str` so the register phase shows in the same live log as the fill.
-    Both kill a hung Chromium subprocess at the wall-clock timeout.
+    Both kill a hung Chromium subprocess at the wall-clock timeout. A failed run
+    whose ASIK login loop gave up carries `"login_exhausted": True` (breaker).
     """
     streaming = redis_client is not None and log_key is not None
     with tempfile.TemporaryDirectory(prefix="create-asik-") as tmp:
@@ -392,15 +394,20 @@ def _run_register(
                 log.debug("register stdout:\n%s", stdout)
             if proc.returncode != 0:
                 tail = "\n".join((stdout or "").splitlines()[-30:])
-                return {"outcome": "error", "error": f"exit={proc.returncode}\n{tail}"[:2000]}
+                return {
+                    "outcome": "error",
+                    "error": f"exit={proc.returncode}\n{tail}"[:2000],
+                    "login_exhausted": breaker.output_has_exhausted(stdout),
+                }
             return _read_register_output(out_path)
 
         # Streamed: a daemon thread pumps stdout → Redis; this loop watches for the
         # subprocess exit, the wall-clock timeout, and the cancel flag (throttled to
         # ~2s so a ~90s register doesn't hammer Redis).
+        markers: set[str] = set()
         drain = threading.Thread(
             target=_drain_to_redis,
-            args=(proc.stdout, redis_client, log_key, stream_chan, []),
+            args=(proc.stdout, redis_client, log_key, stream_chan, [], markers),
             daemon=True,
         )
         drain.start()
@@ -441,7 +448,11 @@ def _run_register(
                 "error": f"register subprocess exceeded {timeout}s wall clock — killed",
             }
         if proc.returncode not in (0, None):
-            return {"outcome": "error", "error": f"register exited {proc.returncode}"}
+            return {
+                "outcome": "error",
+                "error": f"register exited {proc.returncode}",
+                "login_exhausted": breaker.LOGIN_EXHAUSTED_MARKER in markers,
+            }
         return _read_register_output(out_path)
 
 
@@ -466,11 +477,14 @@ def probe_batch(
         select(Puskesmas)
         .options(load_only(
             Puskesmas.id, Puskesmas.name, Puskesmas.asik_url, Puskesmas.asik_cred,
+            Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
         ))
         .where(Puskesmas.id == puskesmas_id)
     )
     if puskesmas is None:
         raise RuntimeError(f"puskesmas {puskesmas_id} not found")
+    if puskesmas.asik_login_paused_at is not None:
+        raise RuntimeError(breaker.paused_message(puskesmas.asik_login_pause_reason))
 
     creds = puskesmas_crud.get_cred_decrypted(puskesmas, "asik")
     if creds is None:
@@ -546,6 +560,11 @@ def probe_batch(
         log.info("probe %d/%d NIK=%s → register (dry_run=%s)", i, total, nik, dry_run)
         out = _run_register(cfg=cfg, session_dir=session_dir, timeout=timeout)
         outcome = out.get("outcome") or "error"
+        if out.get("login_exhausted"):
+            breaker.record_login_exhausted(db, puskesmas_id)
+            tally["error"] += 1
+            log.error("probe %d/%d NIK=%s: ASIK login exhausted → stop probe", i, total, nik)
+            break
 
         if outcome == "would_create":
             tally["would_create"] += 1
@@ -596,6 +615,7 @@ _REGISTER_FAIL_REASON = {
     "already_served": "patient already registered in ASIK (sudah menerima layanan)",
     "dukcapil_invalid": "Dukcapil validation failed (NIK / name / DOB mismatch)",
     "step2_filled": "stopped after step 2 (commit disabled)",
+    "login_exhausted": "ASIK login failed after every CAPTCHA attempt",
 }
 
 
@@ -699,6 +719,14 @@ def create_one_patient(
         cancel_key_str=cancel_key_str,
     )
     outcome = out.get("outcome") or "error"
+    if out.get("login_exhausted"):
+        # Breaker: count it; the caller (a batch) stops on this outcome.
+        outcome = "login_exhausted"
+        try:
+            breaker.record_login_exhausted(db, puskesmas.id)
+        except Exception as exc:
+            db.rollback()
+            log.warning("failed to record ASIK login failure: %s", exc)
 
     if outcome == "cancelled":
         _log_line(redis_client, log_key, chan, "[create] cancelled during registration")
@@ -781,11 +809,15 @@ def create_batch(
         .options(load_only(
             Puskesmas.id, Puskesmas.name, Puskesmas.asik_url, Puskesmas.asik_cred,
             Puskesmas.asik_default_alamat,
+            Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
         ))
         .where(Puskesmas.id == puskesmas_id)
     )
     if puskesmas is None:
         raise RuntimeError(f"puskesmas {puskesmas_id} not found")
+    # ASIK login breaker gate (once per batch; cron.advance gates first).
+    if puskesmas.asik_login_paused_at is not None:
+        raise RuntimeError(breaker.paused_message(puskesmas.asik_login_pause_reason))
 
     creds = puskesmas_crud.get_cred_decrypted(puskesmas, "asik")
     if creds is None:
@@ -878,6 +910,7 @@ def create_batch(
     created_niks: list[str] = []
     blobs = simpus_visit_crud.blobs_for_patients(db, [p.id for p in patients])
     total = len(patients)
+    login_ok_recorded = False  # breaker: reset the failure counter at most once
     log.info("create start: puskesmas=%s (%s) candidates=%d", puskesmas.name, puskesmas_id, total)
 
     for i, patient in enumerate(patients, start=1):
@@ -948,6 +981,17 @@ def create_batch(
         else:
             tally["error"] += 1
         log.info("create %d/%d NIK=%s → %s (job=%s status=%s)", i, total, nik, outcome, job.id, status)
+        if "login_exhausted" in (outcome, status):
+            # The next patient would log in again with the same credential.
+            log.error("create: ASIK login exhausted at NIK=%s → stop batch", nik)
+            break
+        if status == "success" and not login_ok_recorded:
+            try:
+                breaker.record_login_ok(db, puskesmas_id)
+                login_ok_recorded = True
+            except Exception as exc:
+                db.rollback()
+                log.warning("failed to reset ASIK login failures: %s", exc)
 
     log.info("create done: puskesmas=%s tally=%s", puskesmas.name, tally)
     return {
@@ -1075,11 +1119,20 @@ def run_create_one(self, job_id: str, headless: bool = True) -> None:
             .options(load_only(
                 Puskesmas.id, Puskesmas.asik_url, Puskesmas.asik_cred,
                 Puskesmas.asik_default_alamat,
+                Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
             ))
             .where(Puskesmas.id == job.puskesmas_id)
         )
         if puskesmas is None:
             sync_job_crud.mark_failed(db, job, "puskesmas not found", datetime.now(UTC))
+            _publish_terminal(redis_client, chan, "__failed__")
+            return
+        # ASIK login breaker gate (once per task): paused → never log in.
+        if puskesmas.asik_login_paused_at is not None:
+            sync_job_crud.mark_failed(
+                db, job, breaker.paused_message(puskesmas.asik_login_pause_reason),
+                datetime.now(UTC),
+            )
             _publish_terminal(redis_client, chan, "__failed__")
             return
 
@@ -1095,7 +1148,7 @@ def run_create_one(self, job_id: str, headless: bool = True) -> None:
             return
 
         captcha_solver = _build_captcha_solver(db)
-        create_one_patient(
+        _outcome, status = create_one_patient(
             db,
             job=job,
             patient=patient,
@@ -1109,6 +1162,12 @@ def run_create_one(self, job_id: str, headless: bool = True) -> None:
             cancel_key_str=_sync_cancel_key(job_id),
             celery_task_id=self.request.id or "",
         )
+        if status == "success":
+            try:
+                breaker.record_login_ok(db, puskesmas.id)
+            except Exception as exc:  # never turn a finished job into a failure
+                db.rollback()
+                log.warning("failed to reset ASIK login failures: %s", exc)
     except Exception as e:
         db.rollback()
         try:
