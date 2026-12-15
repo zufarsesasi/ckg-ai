@@ -14,6 +14,9 @@ ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 # Default /admin: an empty value would build the app at the root instead.
 ARG NEXT_PUBLIC_BASE_PATH=/admin
 ENV NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH}
+# Where puskesmas staff sign in (SIMPUS); "/" = SIMPUS root on simpus.app.
+ARG NEXT_PUBLIC_SIMPUS_URL=/
+ENV NEXT_PUBLIC_SIMPUS_URL=${NEXT_PUBLIC_SIMPUS_URL}
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build
 

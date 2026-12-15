@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, LargeBinary
+from sqlalchemy import DateTime, Integer, LargeBinary
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,6 +25,11 @@ class Puskesmas(UUIDPKMixin, TimestampMixin, SoftDeleteMixin, Base):
     # for its `ckgpull/kunjungan` read endpoint. See app/tasks/simpus.py.
     simpus_api_url: Mapped[str | None] = mapped_column(nullable=True)
     simpus_cred: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    # SIMPUS id_puskesmas, set by the SIMPUS pull from the ckgpull response's
+    # top-level "id_puskesmas". The SSO launch token's puskesmas_id must match it.
+    simpus_puskesmas_id: Mapped[int | None] = mapped_column(
+        Integer, unique=True, nullable=True
+    )
 
     # Default domicile for the ASIK "create new patient" flow: ePus has only a
     # free-text address and the ASIK registration step-2 "Alamat Domisili" is a

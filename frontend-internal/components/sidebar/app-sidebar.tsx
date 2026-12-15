@@ -265,7 +265,7 @@ export function AppSidebar() {
                 {me.data?.full_name ?? "—"}
               </p>
               <p className="truncate text-xs text-[var(--muted-foreground)]">
-                {me.data?.email ?? ""}
+                {me.data?.email ?? me.data?.username ?? ""}
               </p>
               {me.data?.puskesmas_name && (
                 <p className="truncate text-xs text-[var(--muted-foreground)]">

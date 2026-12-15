@@ -13,8 +13,10 @@ import { homeFor, useAuth, useLogin } from "@/lib/hooks/use-auth";
 import { applyApiErrorToForm } from "@/lib/api/form-errors";
 import type { AccountKind } from "@/lib/auth/storage";
 
-const KINDS: { kind: AccountKind; label: string; helper: string }[] = [
-  { kind: "user", label: "Petugas", helper: "Petugas puskesmas: melihat data puskesmas Anda sendiri." },
+// Puskesmas staff ("user") sign in only from SIMPUS (menu CKG Bot → /sso).
+type LoginKind = Exclude<AccountKind, "user">;
+
+const KINDS: { kind: LoginKind; label: string; helper: string }[] = [
   { kind: "prod", label: "Pemantau", helper: "Melihat data semua puskesmas (hanya baca)." },
   { kind: "internal", label: "Admin", helper: "Mengelola platform." },
 ];
@@ -29,7 +31,7 @@ export default function LoginPage() {
   const router = useRouter();
   const { auth, hydrated } = useAuth();
   const login = useLogin();
-  const [kind, setKind] = useState<AccountKind>("user");
+  const [kind, setKind] = useState<LoginKind>("internal");
 
   useEffect(() => {
     if (hydrated && auth) router.replace(homeFor(auth.kind));
@@ -64,7 +66,7 @@ export default function LoginPage() {
               <div
                 role="radiogroup"
                 aria-label="Jenis akun"
-                className="grid grid-cols-3 rounded-lg border border-[var(--border)] bg-[var(--muted)]/40 p-0.5"
+                className="grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--muted)]/40 p-0.5"
               >
                 {KINDS.map((k) => (
                   <button
@@ -117,6 +119,9 @@ export default function LoginPage() {
               {login.isPending ? "Signing in..." : "Sign in"}
             </Button>
           </form>
+          <p className="mt-4 text-xs text-[var(--muted-foreground)]">
+            Petugas puskesmas masuk dari SIMPUS lewat menu CKG Bot.
+          </p>
         </CardContent>
       </Card>
     </div>

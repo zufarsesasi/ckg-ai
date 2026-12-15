@@ -1,5 +1,5 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
-import { API_URL, BASE_PATH } from "@/lib/env";
+import { API_URL, BASE_PATH, SIMPUS_URL } from "@/lib/env";
 import { readAuth, clearAuth } from "@/lib/auth/storage";
 
 export const http = axios.create({
@@ -19,9 +19,18 @@ http.interceptors.response.use(
   (res) => res,
   (err: AxiosError) => {
     if (err.response?.status === 401) {
+      // Read the kind before clearing: puskesmas staff can only sign in from
+      // SIMPUS, so send them back there instead of to /login.
+      const kind = readAuth()?.kind;
       clearAuth();
-      if (typeof window !== "undefined" && !window.location.pathname.startsWith(`${BASE_PATH}/login`)) {
-        window.location.assign(`${BASE_PATH}/login`);
+      const path = typeof window !== "undefined" ? window.location.pathname : "";
+      // Not on /login (would loop) nor /sso (a failed SSO exchange shows its own error).
+      if (
+        typeof window !== "undefined" &&
+        !path.startsWith(`${BASE_PATH}/login`) &&
+        !path.startsWith(`${BASE_PATH}/sso`)
+      ) {
+        window.location.assign(kind === "user" ? SIMPUS_URL : `${BASE_PATH}/login`);
       }
     }
     return Promise.reject(err);

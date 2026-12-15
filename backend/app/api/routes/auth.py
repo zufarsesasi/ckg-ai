@@ -1,33 +1,143 @@
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager, load_only
 
 from app.api.deps import get_current_user_id, get_db, get_token_payload
 from app.api.routes.admin_auth_ops import logout
-from app.core.rate_limit import enforce_login_rate_limit, record_failed_login_attempt
-from app.core.security import create_access_token, verify_password
+from app.config import settings
+from app.core.rate_limit import enforce_sso_rate_limit, redis_client
+from app.core.security import create_access_token
+from app.core.simpus_sso import (
+    REPLAY_TTL_S,
+    InvalidLaunchToken,
+    LaunchClaims,
+    SsoKeyUnavailable,
+    public_key,
+    verify_launch_token,
+)
 from app.models.puskesmas import Puskesmas
 from app.models.user import User
-from app.schemas.auth import LoginRequest, TokenResponse
+from app.schemas.auth import SimpusSsoRequest, TokenResponse
 from app.schemas.user import UserMeOut
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+# SIMPUS id_role allowed into CKG Bot (admin puskesmas).
+SIMPUS_ADMIN_PUSKESMAS_ROLE = 3
+
 
 @router.post("/login", response_model=TokenResponse)
-def user_login(
-    data: LoginRequest, request: Request, db: Session = Depends(get_db)
+def user_login() -> TokenResponse:
+    # Puskesmas staff sign in only via SIMPUS (POST /auth/simpus-sso). The route
+    # stays so old clients get a clear message instead of a 404/405.
+    raise HTTPException(status.HTTP_403_FORBIDDEN, "Login petugas hanya lewat SIMPUS.")
+
+
+def _find_sso_user(db: Session, simpus_user_id: int) -> User | None:
+    # include_deleted: a soft-deleted row is the admin's revocation switch and
+    # must block the login, not be silently replaced by a fresh row.
+    return db.scalar(
+        select(User)
+        .options(
+            load_only(
+                User.id, User.username, User.full_name, User.puskesmas_id, User.deleted_at
+            )
+        )
+        .where(User.simpus_user_id == simpus_user_id)
+        .execution_options(include_deleted=True)
+    )
+
+
+def _upsert_sso_user(db: Session, claims: LaunchClaims, puskesmas_id: uuid.UUID) -> uuid.UUID:
+    user = _find_sso_user(db, claims.simpus_user_id)
+    if user is None:
+        user = User(
+            simpus_user_id=claims.simpus_user_id,
+            username=claims.username,
+            full_name=claims.name,
+            puskesmas_id=puskesmas_id,
+        )
+        db.add(user)
+        try:
+            db.flush()
+        except IntegrityError:
+            # A concurrent first launch of the same SIMPUS user won the insert.
+            db.rollback()
+            user = _find_sso_user(db, claims.simpus_user_id)
+            if user is None:
+                raise
+    if user.deleted_at is not None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Akses CKG Bot untuk akun ini telah dicabut."
+        )
+    # SIMPUS is the system of record: follow name / puskesmas changes. Unchanged
+    # values emit no UPDATE.
+    user.username = claims.username
+    user.full_name = claims.name
+    user.puskesmas_id = puskesmas_id
+    user_id = user.id
+    db.commit()
+    return user_id
+
+
+@router.post("/simpus-sso", response_model=TokenResponse)
+def simpus_sso(
+    data: SimpusSsoRequest, request: Request, db: Session = Depends(get_db)
 ) -> TokenResponse:
-    enforce_login_rate_limit(request, data.email)
-    row = db.execute(
-        select(User.id, User.password_hash).where(User.email == data.email)
-    ).one_or_none()
-    if row is None or not verify_password(data.password, row.password_hash):
-        record_failed_login_attempt(request, data.email)
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
-    return TokenResponse(access_token=create_access_token(row.id, "user"))
+    """Exchange a SIMPUS launch token for a puskesmas-user session (8 h)."""
+    enforce_sso_rate_limit(request)
+    try:
+        key = public_key()
+    except SsoKeyUnavailable as e:
+        logger.error("simpus-sso disabled: %s", e)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Login SIMPUS belum dikonfigurasi."
+        ) from e
+    try:
+        claims = verify_launch_token(data.token, key)
+    except InvalidLaunchToken as e:
+        logger.info("simpus-sso rejected token: %s", e)
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Token SIMPUS tidak valid atau kedaluwarsa."
+        ) from e
+
+    # Single use: the first presentation of a jti claims it. Fail closed — if
+    # Redis can't record the jti, a replay could not be detected either.
+    try:
+        fresh = redis_client().set(
+            f"sso:simpus:jti:{claims.jti}", "1", nx=True, ex=REPLAY_TTL_S
+        )
+    except Exception as e:  # any Redis failure must reject
+        logger.error("simpus-sso replay guard unavailable: %s", e)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Layanan login sementara tidak tersedia. Coba lagi.",
+        ) from e
+    if not fresh:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token SIMPUS sudah dipakai.")
+
+    if claims.role != SIMPUS_ADMIN_PUSKESMAS_ROLE:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Hanya admin puskesmas yang dapat membuka CKG Bot."
+        )
+    puskesmas_id = db.scalar(
+        select(Puskesmas.id).where(Puskesmas.simpus_puskesmas_id == claims.puskesmas_id)
+    )
+    if puskesmas_id is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Puskesmas belum terhubung ke CKG Bot")
+
+    user_id = _upsert_sso_user(db, claims, puskesmas_id)
+    return TokenResponse(
+        access_token=create_access_token(
+            user_id, "user", ttl_minutes=settings.USER_SESSION_TTL_MINUTES
+        )
+    )
 
 
 @router.post("/logout")
@@ -44,7 +154,10 @@ def user_me(
         select(User)
         .join(User.puskesmas)
         .options(
-            load_only(User.id, User.email, User.full_name, User.puskesmas_id, User.created_at, User.updated_at),
+            load_only(
+                User.id, User.email, User.username, User.full_name, User.puskesmas_id,
+                User.created_at, User.updated_at,
+            ),
             contains_eager(User.puskesmas).load_only(Puskesmas.name),
         )
         .where(User.id == user_id)
@@ -54,6 +167,7 @@ def user_me(
     return UserMeOut(
         id=user.id,
         email=user.email,
+        username=user.username,
         full_name=user.full_name,
         puskesmas_id=user.puskesmas_id,
         puskesmas_name=user.puskesmas.name,

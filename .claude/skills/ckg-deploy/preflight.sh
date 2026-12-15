@@ -61,6 +61,13 @@ docker ps -a --filter 'name=^ckg-ai-frontend-dashboard-1$' --format '{{.Names}}\
 sudo -n nginx -T 2>/dev/null | grep -nE '127\.0\.0\.1:3001|localhost:3001' | sed 's,^,nginx still proxies to :3001 -> ,'
 echo "(legacy end — empty = migration already done)"
 
+echo "===SIMPUS SSO KEY (public key, gitignored; missing = /auth/simpus-sso answers 503)==="
+if [ -s backend/sso/simpus_sso_public.pem ]; then
+  echo "present: backend/sso/simpus_sso_public.pem"
+else
+  echo "MISSING: backend/sso/simpus_sso_public.pem — staff cannot sign in via SIMPUS (see SKILL.md one-time SIMPUS SSO)"
+fi
+
 echo "===IN-FLIGHT WORK (pending/running) — save before any kill==="
 echo "type|id|puskesmas|mode/step/kind|range-or-date|progress/status   (resume backfill from cursor..date_to, carrying merge_mode + source_scope + sync_mode + mandiri_only)"
 docker exec ckg-ai-postgres-1 psql -U ckg_ai -d ckg_ai -At -F'|' -c "

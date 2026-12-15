@@ -70,6 +70,14 @@ class Settings(BaseSettings):
     SIMPUS_PULL_DAYS: int = 7
     SIMPUS_CA_BUNDLE: str | None = None
     SIMPUS_TIMEOUT_S: float = 60.0
+    # SIMPUS -> CKG Bot SSO (POST /auth/simpus-sso). SIDAK-BE mints an RS256
+    # launch token; this is the PEM public key that verifies it. None or an
+    # unreadable file disables the endpoint (503) without affecting startup.
+    SIMPUS_SSO_PUBLIC_KEY_FILE: str | None = None
+    SIMPUS_SSO_ISSUER: str = "simpus"
+    SIMPUS_SSO_AUDIENCE: str = "ckg-bot"
+    # Session length of a puskesmas user token minted by the SSO endpoint.
+    USER_SESSION_TTL_MINUTES: int = 480
     # How many ASIK sync browsers a cron sync batch runs at once, all sharing
     # ONE ASIK login (ASIK invalidates on a second login, not on concurrent
     # requests — verified live). Almost all of a sync is idle waiting, so this

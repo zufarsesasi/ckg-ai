@@ -34,7 +34,9 @@ export type Admin = z.infer<typeof AdminOut>;
 
 export const UserMeOut = z.object({
   id: z.string().uuid(),
-  email: z.string().email(),
+  // SIMPUS SSO users have no email; they're identified by their SIMPUS username.
+  email: z.string().email().nullable(),
+  username: z.string().nullish(),
   full_name: z.string(),
   puskesmas_id: z.string().uuid(),
   puskesmas_name: z.string(),
@@ -108,7 +110,9 @@ export const CredOut = CredIn;
 // User
 export const UserOut = z.object({
   id: z.string().uuid(),
-  email: z.string().email(),
+  // SIMPUS SSO users have no email (they're identified by SIMPUS username).
+  email: z.string().email().nullable(),
+  username: z.string().nullable().optional(),
   full_name: z.string(),
   puskesmas_id: z.string().uuid(),
   puskesmas_name: z.string(),

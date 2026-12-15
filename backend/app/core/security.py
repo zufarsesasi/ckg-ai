@@ -36,8 +36,13 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
 
 
-def create_access_token(subject: uuid.UUID, principal_type: PrincipalType) -> str:
+def create_access_token(
+    subject: uuid.UUID, principal_type: PrincipalType, ttl_minutes: int | None = None
+) -> str:
+    """``ttl_minutes`` overrides ACCESS_TOKEN_TTL_MINUTES for this token only
+    (used for SIMPUS SSO user sessions)."""
     now = datetime.now(UTC)
+    ttl = settings.ACCESS_TOKEN_TTL_MINUTES if ttl_minutes is None else ttl_minutes
     payload = {
         "sub": str(subject),
         "typ": principal_type,
@@ -45,7 +50,7 @@ def create_access_token(subject: uuid.UUID, principal_type: PrincipalType) -> st
         # Redis denylist in app.core.token_revocation.
         "jti": uuid.uuid4().hex,
         "iat": int(now.timestamp()),
-        "exp": int((now + timedelta(minutes=settings.ACCESS_TOKEN_TTL_MINUTES)).timestamp()),
+        "exp": int((now + timedelta(minutes=ttl)).timestamp()),
     }
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
 

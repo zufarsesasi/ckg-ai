@@ -40,3 +40,6 @@ backend/scripts/ht_dm_reports/cache/
 .prod_pg_pw
 
 .claude
+
+# SIMPUS SSO public key (per environment, see backend/sso/README.md)
+/backend/sso/*.pem

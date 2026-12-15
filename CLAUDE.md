@@ -163,7 +163,7 @@ react-hook-form + zod resolver. Schemas live in `lib/api/types.ts` next to the A
 
 ### 7.6 Auth & API client
 - JWT stored in `localStorage["ckg.auth"]` as `{ token, exp, kind }` (see §7.15). Read via `useAuth()` from the zustand store hydrated by `useAuthHydration()` in the providers.
-- Single axios instance in `lib/api/client.ts` attaches `Authorization: Bearer <token>`. On 401 it clears auth and redirects to `/login`.
+- Single axios instance in `lib/api/client.ts` attaches `Authorization: Bearer <token>`. On 401 it clears auth and redirects to `/login` (kind `"user"`: to `SIMPUS_URL`, §7.15).
 - Per-resource API modules in `lib/api/*.ts` parse responses through zod. Never call `axios` directly from a component.
 
 ### 7.7 Error responses (one shape, many messages)
@@ -274,14 +274,16 @@ When a selected id may not be in the loaded pages (edit forms, persisted filters
 
 ### 7.15 Roles in the one app
 
-One app, three login pools. The login page has a role selector — no fallback
-chain across pools, because all pools share one login rate-limit key (email+IP).
+One app, three login pools. The login page has a role selector with only
+**Pemantau** and **Admin** — no fallback chain across pools, because the password
+pools share one login rate-limit key (email+IP). Puskesmas staff never use the
+login page (see "Petugas sign in only via SIMPUS" below).
 
 | Role | Pool | Can do |
 |---|---|---|
 | `internal` admin | `/admin/auth/*` | full management; lands on `/dashboard` |
 | `prod` admin ("Pemantau") | `/prod/auth/*` | read-only, all puskesmas |
-| `user` ("Petugas Puskesmas") | `/auth/*` | read-only, own puskesmas only (backend scopes every read) |
+| `user` ("Petugas Puskesmas") | `POST /auth/simpus-sso` only | read-only, own puskesmas only (backend scopes every read) |
 
 - JWT `typ` cannot tell internal from prod (both `"admin"`), so
   `lib/auth/storage.ts` stores `kind` alongside the token. A stored session
@@ -305,6 +307,35 @@ chain across pools, because all pools share one login rate-limit key (email+IP).
   `https://simpus.app/ckg-bot` builds with `/ckg-bot`. Never hardcode `/admin` in
   client code (`window.location` etc.); `next/link` and the router apply
   basePath automatically.
+
+**Petugas sign in only via SIMPUS** (`backend/app/core/simpus_sso.py`,
+`routes/auth.py`, `frontend-internal/app/sso/page.tsx`):
+
+- Flow: SIDAK-FE menu **"CKG Bot"** (SIMPUS `id_role` 3 only) → SIDAK-BE
+  `POST ckgbot/launch` mints a 60 s one-time RS256 token → `<base>/sso#token=…` →
+  `/sso` strips the hash, `POST /auth/simpus-sso` → normal `typ="user"` token,
+  8 h (`USER_SESSION_TTL_MINUTES`). The backend checks sig/alg/iss/aud/exp,
+  role == 3, and `jti` replay (Redis, fails closed), then upserts the `users`
+  row by `simpus_user_id`.
+- `POST /auth/login` (staff password) returns **403**. A user created with a
+  password is a dead account. **Revoke** a staff user = soft-delete its `users`
+  row (SSO refuses soft-deleted users; there is no un-delete route).
+- **Never** reuse SIMPUS's own JWT / `secret_key` or relay SIMPUS passwords (its
+  login response carries PCare/SatuSehat secrets; its JWT is HS256 on
+  `secret_key`). Key pair: private in SIDAK-BE
+  `application/config/ckg_sso_private.pem` (+ `ckg_sso.php`, both gitignored);
+  public in ckg-ai `backend/sso/simpus_sso_public.pem` (gitignored, mounted
+  read-only at `/app/sso`, `SIMPUS_SSO_PUBLIC_KEY_FILE`). One pair per
+  environment. Missing key → the endpoint answers 503, nothing else breaks. The
+  key is cached per process: rotating it needs a backend restart.
+- Puskesmas mapping is automatic: SIDAK-BE `ckgpull/kunjungan` returns
+  `id_puskesmas`; the SIMPUS pull stores `puskesmas.simpus_puskesmas_id`
+  (`record_simpus_puskesmas_id` in `tasks/simpus.py` — set only when NULL, never
+  silently overwritten). Unmapped → SSO 403 "Puskesmas belum terhubung ke CKG
+  Bot", i.e. **run a SIMPUS pull for a puskesmas before its staff can sign in.**
+- Frontend: kind `"user"` goes to `SIMPUS_URL` (`NEXT_PUBLIC_SIMPUS_URL`,
+  build-time, default `"/"` = SIMPUS root on simpus.app) on 401 and on logout —
+  never to `/login`.
 
 ## 8. Never write N+1 queries
 
@@ -446,7 +477,7 @@ done, not after review.
 |---|---|
 | `frontend-internal/**` | `pnpm typecheck` + `pnpm lint`; for role-related changes (routes, gating, auth), log in as **each of the three roles** in a browser |
 | `backend/app/**` | `pytest` for the affected area + **restart the Celery worker** |
-| backend auth / RBAC / a new endpoint | the above, and `tests/test_security_hardening.py` must stay green (prod/user surface allowlists, §7.15) |
+| backend auth / RBAC / a new endpoint | the above, and `tests/test_security_hardening.py` must stay green (prod/user surface allowlists, §7.15); SIMPUS SSO changes also `tests/test_simpus_sso.py` |
 | a `<source>_to_asik` converter | the `ckg-form-research` tooling + re-merge with `force_remerge` (§9) |
 
 "It typechecks" is not "it works". Typecheck and lint prove the code compiles —

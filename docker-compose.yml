@@ -39,8 +39,12 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ckg}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ckg}
       REDIS_URL: redis://redis:6379/0
       SCRAPER_SESSIONS_ROOT: /data/scraper-sessions
+      # SIMPUS -> CKG Bot SSO: public half of SIDAK-BE's launch-token key pair.
+      # Missing file = SSO endpoint answers 503; nothing else is affected.
+      SIMPUS_SSO_PUBLIC_KEY_FILE: /app/sso/simpus_sso_public.pem
     volumes:
       - ckg_scraper_sessions:/data/scraper-sessions
+      - ./backend/sso:/app/sso:ro
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -128,6 +132,7 @@ services:
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL required}
         NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-/admin}
+        NEXT_PUBLIC_SIMPUS_URL: ${NEXT_PUBLIC_SIMPUS_URL:-/}
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

@@ -147,3 +147,21 @@ def enforce_llm_test_rate_limit(principal_id: uuid.UUID) -> None:
             "Too many test-connection requests. Try again later.",
             headers={"Retry-After": str(window)},
         )
+
+
+SSO_RATE_LIMIT_MAX = 30
+SSO_RATE_LIMIT_WINDOW_SECONDS = 60
+
+
+def enforce_sso_rate_limit(request: Request) -> None:
+    """Throttle POST /auth/simpus-sso per client IP. Every attempt counts (the
+    endpoint is unauthenticated). Looser than the password-login limit: a whole
+    puskesmas may sit behind one NAT address and each launch is one request."""
+    window = SSO_RATE_LIMIT_WINDOW_SECONDS
+    (count,) = _fixed_window_counts((f"rl:sso:ip:{_client_ip(request)}",), window)
+    if count > SSO_RATE_LIMIT_MAX:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many sign-in attempts. Try again later.",
+            headers={"Retry-After": str(window)},
+        )

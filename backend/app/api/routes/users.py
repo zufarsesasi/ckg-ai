@@ -16,7 +16,8 @@ from app.schemas.user import UserCreate, UserOut, UserUpdate
 router = APIRouter(prefix="/users", tags=["users"])
 
 _USER_OUT_COLS = (
-    User.id, User.email, User.full_name, User.puskesmas_id, User.created_at, User.updated_at
+    User.id, User.email, User.username, User.full_name, User.puskesmas_id, User.created_at,
+    User.updated_at,
 )
 
 
@@ -24,6 +25,7 @@ def _to_user_out(u: User, puskesmas_name: str) -> UserOut:
     return UserOut(
         id=u.id,
         email=u.email,
+        username=u.username,
         full_name=u.full_name,
         puskesmas_id=u.puskesmas_id,
         puskesmas_name=puskesmas_name,

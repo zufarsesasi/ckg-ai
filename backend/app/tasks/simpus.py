@@ -20,8 +20,9 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, load_only
 
 from app.celery_app import celery_app
@@ -29,7 +30,7 @@ from app.config import settings
 from app.core.security import decrypt_cred, encrypt_json
 from app.crud import simpus_visit as simpus_visit_crud
 from app.database import SessionLocal
-from app.integrations.simpus import fetch_ckg_visits
+from app.integrations.simpus import fetch_ckg_pull
 from app.models.puskesmas import Puskesmas
 from app.models.simpus_visit import SimpusVisit
 
@@ -95,6 +96,40 @@ def store_visits(
     }
 
 
+def record_simpus_puskesmas_id(
+    db: Session, puskesmas_id: uuid.UUID, current: int | None, reported: int | None,
+) -> None:
+    """Persist SIMPUS' id_puskesmas (the SSO launch token's puskesmas_id must
+    match it). Set only when unset; never overwrite a different value; a unique
+    conflict with another puskesmas is logged and skipped. Never raises for
+    those cases — the pull itself has already succeeded. Commits."""
+    if reported is None or reported == current:
+        return
+    if current is not None:
+        logger.error(
+            "simpus.pull %s: SIMPUS reports id_puskesmas=%s but %s is stored; not overwriting",
+            puskesmas_id, reported, current,
+        )
+        return
+    try:
+        db.execute(
+            update(Puskesmas)
+            .where(
+                Puskesmas.id == puskesmas_id,
+                Puskesmas.simpus_puskesmas_id.is_(None),
+                Puskesmas.deleted_at.is_(None),
+            )
+            .values(simpus_puskesmas_id=reported)
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        logger.error(
+            "simpus.pull %s: id_puskesmas=%s already belongs to another puskesmas; skipped",
+            puskesmas_id, reported,
+        )
+
+
 @celery_app.task(name="simpus.pull")
 def pull(puskesmas_id: str, start_iso: str, end_iso: str) -> dict[str, Any]:
     pid = uuid.UUID(puskesmas_id)
@@ -103,14 +138,21 @@ def pull(puskesmas_id: str, start_iso: str, end_iso: str) -> dict[str, Any]:
     try:
         p = db.scalar(
             select(Puskesmas)
-            .options(load_only(Puskesmas.id, Puskesmas.simpus_api_url, Puskesmas.simpus_cred))
+            .options(load_only(
+                Puskesmas.id, Puskesmas.simpus_api_url, Puskesmas.simpus_cred,
+                Puskesmas.simpus_puskesmas_id,
+            ))
             .where(Puskesmas.id == pid)
         )
         if p is None or not p.simpus_api_url or p.simpus_cred is None:
             raise ValueError(f"puskesmas {pid} has no SIMPUS URL/credential")
+        current_simpus_id = p.simpus_puskesmas_id
         cred = decrypt_cred(p.simpus_cred)
-        items = fetch_ckg_visits(p.simpus_api_url, cred["email"], cred["password"], start, end)
+        items, simpus_id = fetch_ckg_pull(
+            p.simpus_api_url, cred["email"], cred["password"], start, end
+        )
         result = store_visits(db, pid, start, end, items)
+        record_simpus_puskesmas_id(db, pid, current_simpus_id, simpus_id)
         logger.info("simpus.pull %s %s..%s: %s", pid, start, end, result)
         return {"puskesmas_id": puskesmas_id, "start": start_iso, "end": end_iso, **result}
     finally:

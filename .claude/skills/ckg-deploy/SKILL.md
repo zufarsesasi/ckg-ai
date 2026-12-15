@@ -47,9 +47,9 @@ migrations apply themselves when the backend container restarts.
   is a GitHub *redirect* to the same repo, so a dev push to either lands here.)
 - Compose services: `postgres`, `redis`, `backend`, `celery_worker`,
   `celery_beat`, `frontend-internal` (127.0.0.1:3000). There is ONE frontend:
-  `frontend-internal` serves all three roles — internal admin, prod admin
-  ("Pemantau") and puskesmas staff — via a login-type selector on the same
-  login page. (The old `frontend-dashboard` client app on :3001 and
+  `frontend-internal` serves all three roles — internal admin and prod admin
+  ("Pemantau") via a login-type selector on the login page, puskesmas staff
+  only via SIMPUS SSO (`/sso`, see "One-time: SIMPUS SSO" below). (The old `frontend-dashboard` client app on :3001 and
   `frontend-shared/` were removed; their code now lives in
   `frontend-internal/features/`. See "One-time migration" below.)
   - `backend` build → image `ckg-backend:latest`, **also used by `celery_worker`
@@ -72,7 +72,13 @@ migrations apply themselves when the backend container restarts.
     fine (if preflight lists it as an env gap, adding `NEXT_PUBLIC_BASE_PATH=/admin`
     is the only safe value). **Never change it in a routine deploy** — it is baked
     into the image at build time and moves every frontend URL (see "Base-path
-    migration" below).
+    migration" below). Optional build arg `NEXT_PUBLIC_SIMPUS_URL`
+    (`${NEXT_PUBLIC_SIMPUS_URL:-/}`; where staff are sent on 401/logout; `/` =
+    SIMPUS root on simpus.app) — absent from the live `.env` is fine.
+  - `backend` mounts `./backend/sso` read-only at `/app/sso` and reads the
+    SIMPUS SSO public key from `SIMPUS_SSO_PUBLIC_KEY_FILE` (compose-injected).
+    The `.pem` is gitignored and lives only on the server; preflight's
+    `===SIMPUS SSO KEY===` section shows whether it is there.
 - DB container: `ckg-ai-postgres-1`, user/db both `ckg_ai`
   (`docker exec ckg-ai-postgres-1 psql -U ckg_ai -d ckg_ai ...`).
 - nginx (host, port 80, `server_name _`) reverse-proxies:
@@ -302,6 +308,49 @@ shows `WARN: compose/Dockerfile changed`; confirm per HARD RULE 2. Preflight's
    let them choose. nginx config lives on the server under `/etc/nginx/`
    (`sudo -n nginx -T | grep -n 3001` finds it). Any edit is a confirm-first
    change: show the diff, `sudo -n nginx -t`, then reload only on approval.
+
+## One-time: SIMPUS SSO (FIRST deploy after the SSO change)
+
+The first deploy that pulls migration `0043_simpus_sso` changes how puskesmas
+staff sign in: **only via SIMPUS** (SIDAK-FE menu "CKG Bot" → SIDAK-BE
+`POST ckgbot/launch` → `<base>/sso` → `POST /auth/simpus-sso`); `POST
+/auth/login` for staff now returns 403. Compose and the frontend Dockerfiles
+changed, so preflight shows `WARN: compose/Dockerfile changed` — confirm per HARD
+RULE 2. Every item below is confirm-first; walk the user through them before
+recreating anything:
+
+1. **Tell the user existing local staff accounts stop working** (password
+   login is gone; those rows are dead until the same person signs in via
+   SIMPUS, which creates a new SSO-linked row).
+2. Migration `0043` auto-runs on backend start (Step 5); nothing manual.
+3. **Public key on the server**: `~/ckg-ai/backend/sso/simpus_sso_public.pem`
+   — the public half of the SIDAK-BE key pair for THIS environment. Generate a
+   prod pair; **never reuse the dev pair**. Get the file from the user (it is a
+   public key, but still ask). Without it SSO answers 503 and nothing else
+   breaks. The key is cached per process — placing/rotating it after the
+   backend is up needs a backend restart (`docker compose restart backend`,
+   confirm first).
+4. **SIDAK side must ship too** (outside this repo — tell the user, do not
+   deploy it yourself): SIDAK-BE with `ckgbot.php` + `CkgSsoToken.php` +
+   `application/config/ckg_sso.php` + the private `ckg_sso_private.pem` and the
+   updated `ckgpull.php` (returns `id_puskesmas`); SIDAK-FE with the "CKG Bot"
+   menu. The private `.pem` must be readable by SIMPUS's PHP-FPM user
+   (e.g. `chown root:www-data` + `chmod 640`) — an unreadable key makes
+   `ckgbot/launch` answer 503 "CKG Bot belum dikonfigurasi" (hit locally
+   2026-12-15: key was 600, FPM runs as www-data). Order does not matter for safety, but staff cannot sign in until both
+   sides are live.
+5. **Recreate `celery_worker`** (normal Step 5) so SIMPUS pulls record
+   `puskesmas.simpus_puskesmas_id`. A puskesmas whose staff gets 403 "Puskesmas
+   belum terhubung ke CKG Bot" just needs one SIMPUS pull. Check read-only:
+   `docker exec ckg-ai-postgres-1 psql -U ckg_ai -d ckg_ai -c "SELECT name, simpus_puskesmas_id FROM puskesmas WHERE deleted_at IS NULL AND simpus_api_url IS NOT NULL"`.
+6. `NEXT_PUBLIC_SIMPUS_URL` is a new optional build arg (default `/`). Add it to
+   the root `.env` only if the user wants a non-default value — additive only
+   (HARD RULE 3); never edit existing values.
+
+Health check addition: `curl -s -o /dev/null -w "sso %{http_code}\n" -X POST
+http://127.0.0.1:8000/auth/simpus-sso -H 'Content-Type: application/json' -d
+'{"token":"x"}'` → **401** (key loaded, token rejected). **503** = key missing
+or unreadable.
 
 ## Base-path migration (separate, confirm-first — NOT part of a normal deploy)
 

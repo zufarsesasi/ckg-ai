@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { jwtDecode } from "jwt-decode";
 import { getMe, login, logout } from "@/lib/api/auth";
+import { SIMPUS_URL } from "@/lib/env";
 import {
   clearAuth,
   readAuth,
@@ -43,7 +44,14 @@ export function useAuth() {
 export function useLogin() {
   const setAuth = useAuthStore((s) => s.setAuth);
   return useMutation({
-    mutationFn: ({ kind, ...input }: { kind: AccountKind; email: string; password: string }) =>
+    mutationFn: ({
+      kind,
+      ...input
+    }: {
+      kind: Exclude<AccountKind, "user">;
+      email: string;
+      password: string;
+    }) =>
       login(kind, input).then((data) => ({ kind, data })),
     onSuccess: ({ kind, data }) => {
       const decoded = jwtDecode<{ exp: number }>(data.access_token);
@@ -68,6 +76,13 @@ export function useLogout() {
       // ignore — proceed with local logout
     }
     clearAuth();
+    if (kind === "user") {
+      // Puskesmas staff can't use /login (SIMPUS SSO only): go back to SIMPUS.
+      // Leave the store/cache alone — clearing them would let RequireAuth (or a
+      // refetch's 401) send the page to /login while this full navigation runs.
+      window.location.assign(SIMPUS_URL);
+      return;
+    }
     setAuth(null);
     qc.clear();
   };
