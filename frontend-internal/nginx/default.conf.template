@@ -1,0 +1,71 @@
+# Static SPA server for frontend-internal (Vite build in dist/).
+# Rendered at IMAGE BUILD time by the Dockerfile with
+#   envsubst '${BASE_PATH} ${API_ORIGIN}'
+# so only those two are substituted; nginx's own $vars are left alone.
+#   BASE_PATH  = VITE_BASE_PATH, e.g. /admin or /ckg-bot (no trailing slash)
+#   API_ORIGIN = " <origin of VITE_API_URL>" (leading space) or "" when the API
+#                is same-origin (relative URL) — 'self' then already covers it.
+# dist/ is copied to /usr/share/nginx/html${BASE_PATH}/, so URIs map 1:1 to files.
+
+# Hashed bundles are immutable; everything else (index.html, public/ files)
+# must revalidate so a deploy is picked up immediately. Only sent on 2xx/3xx
+# (no `always`), so a 404 for a missing asset is never cached as immutable.
+map $uri $ckg_cache_control {
+    ~^${BASE_PATH}/assets/  "public, max-age=31536000, immutable";
+    default                 "no-cache";
+}
+
+server {
+    listen 3000;
+    server_name _;
+    root /usr/share/nginx/html;
+    server_tokens off;
+    # Behind the host nginx: never build redirects with this container's host:port.
+    absolute_redirect off;
+
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript application/json image/svg+xml text/plain;
+
+    # Security headers (formerly next.config.ts headers()), on EVERY response,
+    # including index.html served via the SPA fallback and error pages.
+    # No location below uses add_header, so these are inherited everywhere —
+    # adding an add_header inside a location would silently drop them there.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'${API_ORIGIN}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Cache-Control $ckg_cache_control;
+
+    # Container healthcheck (docker-compose). Not under the base path on purpose.
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Exactly the base path, no trailing slash: serve the app (React Router's
+    # basename accepts it). No redirect.
+    location = ${BASE_PATH} {
+        try_files ${BASE_PATH}/index.html =404;
+    }
+
+    # Hashed bundles: a missing file is a real 404, never index.html
+    # (HTML served as JS breaks with a confusing MIME error).
+    location ${BASE_PATH}/assets/ {
+        try_files $uri =404;
+    }
+
+    # SPA fallback: any other path under the base (/patients/abc, /sso#token=…)
+    # gets index.html; client routing takes over.
+    location ${BASE_PATH}/ {
+        try_files $uri ${BASE_PATH}/index.html;
+    }
+
+    # Outside the base path: nothing here (as with Next's basePath).
+    location / {
+        return 404;
+    }
+}

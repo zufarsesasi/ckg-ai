@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, contains_eager, joinedload, load_only
 from app.api.deps import (
     Principal,
     get_db,
+    get_internal_admin_principal,
     get_principal,
     get_principal_from_query,
 )
@@ -119,9 +120,11 @@ def start_scrape(
     kind: ScrapeKind,
     body: ScrapeStart,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> ScrapeJobOut:
     _authorize(principal, puskesmas_id)
+    if kind == ScrapeKind.ASIK_SEKOLAH:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "CKG Sekolah scraping was removed")
     cred_col = Puskesmas.epus_cred if kind == ScrapeKind.EPUS else Puskesmas.asik_cred
     url_col = Puskesmas.epus_url if kind == ScrapeKind.EPUS else Puskesmas.asik_url
     row = db.execute(
@@ -138,12 +141,7 @@ def start_scrape(
             f"{kind.value}_url not set for this puskesmas",
         )
 
-    # CKG Sekolah is date-less (filtered by school × class, walked dynamically).
-    # The uq_scrape_jobs_active_per_puskesmas_kind index still serializes one
-    # active asik_sekolah job per puskesmas regardless of date_filter being NULL.
-    date_filter = None if kind == ScrapeKind.ASIK_SEKOLAH else (
-        body.date or datetime.now(_JKT).date()
-    ).isoformat()
+    date_filter = (body.date or datetime.now(_JKT).date()).isoformat()
     triggered_by_id, triggered_by_type = _trigger_kind(principal)
     try:
         job = crud.create(
@@ -185,13 +183,12 @@ def start_patient_scrape(
     kind: ScrapeKind,
     body: PatientScrapeStart = PatientScrapeStart(),
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> ScrapeJobOut:
     if kind == ScrapeKind.ASIK_SEKOLAH:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "per-patient CKG Sekolah scrape is not supported; run the "
-            "puskesmas-wide asik_sekolah scrape instead",
+            "CKG Sekolah scraping was removed",
         )
     patient = db.scalar(
         select(Patient).options(
@@ -444,7 +441,7 @@ async def stream_job(
 def cancel_job(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> ScrapeJobOut:
     obj = db.scalar(
         select(ScrapeJob)
@@ -483,60 +480,6 @@ def cancel_job(
         run = db.scalar(select(CronRun).where(CronRun.id == obj.cron_run_id))
         if run is not None:
             cancel_cron_run_and_children(db, run, exclude_job_id=obj.id)
-
-    # If this job is a child of a GDP report run, cascade-cancel the parent
-    # and any sibling running children. Otherwise the orchestrator keeps
-    # waiting on a vanished child or the next phase's child runs unattended.
-    if obj.parent_gdp_job_id is not None:
-        from app.crud import gdp_report_job as gdp_crud
-        from app.models.gdp_report_job import GdpReportJob, GdpReportStatus
-        from app.tasks.gdp_report import cancel_key as gdp_cancel_key
-        rc = redis_client()
-        gdp_run = db.scalar(
-            select(GdpReportJob).where(GdpReportJob.id == obj.parent_gdp_job_id)
-        )
-        if gdp_run is not None and gdp_run.status in (
-            GdpReportStatus.PENDING, GdpReportStatus.RUNNING,
-        ):
-            gdp_crud.mark_cancelled(db, gdp_run)
-            try:
-                rc.set(gdp_cancel_key(str(gdp_run.id)), "1", ex=86400)
-            except Exception:
-                pass
-            if gdp_run.celery_task_id:
-                try:
-                    celery_app.control.revoke(
-                        gdp_run.celery_task_id, terminate=False,
-                    )
-                except Exception:
-                    pass
-            siblings = db.scalars(
-                select(ScrapeJob)
-                .options(load_only(
-                    ScrapeJob.id, ScrapeJob.status, ScrapeJob.celery_task_id,
-                    ScrapeJob.finished_at,
-                ))
-                .where(
-                    ScrapeJob.parent_gdp_job_id == gdp_run.id,
-                    ScrapeJob.id != obj.id,
-                    ScrapeJob.status.in_(
-                        (ScrapeStatus.PENDING, ScrapeStatus.RUNNING),
-                    ),
-                )
-            ).all()
-            for sib in siblings:
-                crud.mark_cancelled(db, sib)
-                try:
-                    rc.set(f"scrape:job:{sib.id}:cancel", "1", ex=86400)
-                except Exception:
-                    pass
-                if sib.celery_task_id:
-                    try:
-                        celery_app.control.revoke(
-                            sib.celery_task_id, terminate=False,
-                        )
-                    except Exception:
-                        pass
 
     db.refresh(obj)
     return _to_job_out(obj, puskesmas_name, patient_nik, patient_name)

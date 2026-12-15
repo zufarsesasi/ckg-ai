@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { useSyncStream, type StreamStatus } from "@/lib/hooks/use-sync-stream";

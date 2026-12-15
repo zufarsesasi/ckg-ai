@@ -136,7 +136,7 @@ def enforce_llm_test_rate_limit(principal_id: uuid.UUID) -> None:
     """Throttle LLM test-connection calls per admin.
 
     Each test decrypts a stored key and makes a real (billable) LLM call, so
-    cap it like the chatbot — enough for iterating on a config, not for abuse.
+    cap it — enough for iterating on a config, not for abuse.
     """
     window = LLM_TEST_RATE_LIMIT_WINDOW_SECONDS
     pid_key = f"rl:llmtest:admin:{principal_id}"
@@ -149,23 +149,19 @@ def enforce_llm_test_rate_limit(principal_id: uuid.UUID) -> None:
         )
 
 
-CHATBOT_RATE_LIMIT_MAX = 10
-CHATBOT_RATE_LIMIT_WINDOW_SECONDS = 60
+SSO_RATE_LIMIT_MAX = 30
+SSO_RATE_LIMIT_WINDOW_SECONDS = 60
 
 
-def enforce_chatbot_rate_limit(principal_id: uuid.UUID) -> None:
-    """Throttle explainer-chatbot calls per admin.
-
-    Each call hits the LLM (token cost + latency), so cap it tighter than the
-    read-only dashboard limits. Indonesian message — it surfaces verbatim in the
-    frontend-dashboard chat widget.
-    """
-    window = CHATBOT_RATE_LIMIT_WINDOW_SECONDS
-    pid_key = f"rl:chatbot:admin:{principal_id}"
-    (count,) = _fixed_window_counts((pid_key,), window)
-    if count > CHATBOT_RATE_LIMIT_MAX:
+def enforce_sso_rate_limit(request: Request) -> None:
+    """Throttle POST /auth/simpus-sso per client IP. Every attempt counts (the
+    endpoint is unauthenticated). Looser than the password-login limit: a whole
+    puskesmas may sit behind one NAT address and each launch is one request."""
+    window = SSO_RATE_LIMIT_WINDOW_SECONDS
+    (count,) = _fixed_window_counts((f"rl:sso:ip:{_client_ip(request)}",), window)
+    if count > SSO_RATE_LIMIT_MAX:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
-            "Terlalu banyak permintaan ke asisten. Coba lagi sebentar.",
+            "Too many sign-in attempts. Try again later.",
             headers={"Retry-After": str(window)},
         )

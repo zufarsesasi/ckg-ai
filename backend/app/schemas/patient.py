@@ -17,6 +17,8 @@ class PatientOut(BaseModel):
     match_status: MatchStatus
     has_asik_data: bool
     has_epus_data: bool
+    # A paired SIMPUS visit (same NIK + date) — the single-entry source.
+    has_simpus_data: bool = False
     has_merged_data: bool
     merged_at: datetime | None
     filter_date: date

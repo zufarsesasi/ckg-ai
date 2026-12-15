@@ -13,11 +13,14 @@ from app.api.deps import (
 )
 from app.api.pagination import Page, PageParams, page_params, paginate_execute
 from app.core.rate_limit import enforce_decrypt_rate_limit
+from app.core.security import decrypt_json
 from app.crud import patient as crud
+from app.crud import simpus_visit as simpus_visit_crud
 from app.models.patient import MatchStatus, Patient
 from app.models.scrape_job import ScrapeKind
 from app.schemas.patient import AsikPreviewOut, PatientDecryptedOut, PatientOut
 from app.services.epus_to_asik import epus_to_asik
+from app.services.simpus_to_asik import simpus_to_asik
 
 router = APIRouter(prefix="/patients", tags=["patients"])
 
@@ -56,6 +59,7 @@ def _patient_list_stmt(
         Patient.match_status,
         Patient.scraped_asik_data.isnot(None).label("has_asik_data"),
         Patient.scraped_epus_data.isnot(None).label("has_epus_data"),
+        simpus_visit_crud.has_simpus_visit().label("has_simpus_data"),
         Patient.merged_data.isnot(None).label("has_merged_data"),
         Patient.merged_at,
         Patient.filter_date,
@@ -138,6 +142,7 @@ def get_patient(
             Patient.match_status,
             Patient.scraped_asik_data.isnot(None).label("has_asik_data"),
             Patient.scraped_epus_data.isnot(None).label("has_epus_data"),
+            simpus_visit_crud.has_simpus_visit().label("has_simpus_data"),
             Patient.merged_data.isnot(None).label("has_merged_data"),
             Patient.merged_at,
             Patient.filter_date,
@@ -210,12 +215,16 @@ def asik_preview(
     if obj is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
     _authorize(principal, obj.puskesmas_id)
-    if obj.scraped_epus_data is None:
+    # SIMPUS replaces EPUS: a paired SIMPUS visit is the source when present.
+    simpus_blob = simpus_visit_crud.blobs_for_patients(db, [obj.id]).get(obj.id)
+    if simpus_blob is None and obj.scraped_epus_data is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "Patient has no scraped_epus_data to convert",
+            "Patient has no SIMPUS visit to convert",
         )
     enforce_decrypt_rate_limit(principal.id, id)
+    if simpus_blob is not None:
+        return AsikPreviewOut(id=obj.id, forms=simpus_to_asik(decrypt_json(simpus_blob)))
     epus = crud.decrypt_field(obj, ScrapeKind.EPUS)
     return AsikPreviewOut(id=obj.id, forms=epus_to_asik(epus or {}))
 

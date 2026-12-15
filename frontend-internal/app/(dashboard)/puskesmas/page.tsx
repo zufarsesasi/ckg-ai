@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router";
 import { useMemo, useState } from "react";
 import { usePuskesmasListStore } from "@/lib/stores/puskesmas-list-store";
 import { ExternalLink, Pencil, Plus, Search, Trash2 } from "lucide-react";
@@ -87,7 +85,6 @@ export default function PuskesmasPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Nama</TableHead>
-              <TableHead>EPUS</TableHead>
               <TableHead>ASIK</TableHead>
               <TableHead className="w-[120px]">Aksi</TableHead>
             </TableRow>
@@ -97,15 +94,11 @@ export default function PuskesmasPage() {
               <TableRow key={p.id}>
                 <TableCell className="font-medium">
                   <Link
-                    href={`/puskesmas/${p.id}`}
-                    prefetch={false}
+                    to={`/puskesmas/${p.id}`}
                     className="hover:underline"
                   >
                     {p.name}
                   </Link>
-                </TableCell>
-                <TableCell className="text-[var(--muted-foreground)]">
-                  {p.epus_url ?? "—"}
                 </TableCell>
                 <TableCell className="text-[var(--muted-foreground)]">
                   {p.asik_url ?? "—"}
@@ -118,7 +111,7 @@ export default function PuskesmasPage() {
                       asChild
                       className="h-8 w-8"
                     >
-                      <Link href={`/puskesmas/${p.id}`} prefetch={false}>
+                      <Link to={`/puskesmas/${p.id}`}>
                         <ExternalLink className="h-4 w-4" />
                       </Link>
                     </Button>

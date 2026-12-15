@@ -25,7 +25,9 @@ from app.integrations.llm_chat import ChatResult, chat_complete
 from app.models.merge_job import MergeJob, MergeStatus
 from app.models.patient import MatchStatus, Patient
 from app.data.paket_map import LAINNYA_PAKET_NAME, LAINNYA_PAKET_SLUG, paket_for
+from app.crud import simpus_visit as simpus_visit_crud
 from app.services.epus_to_asik import EPUS_BREADCRUMBS, epus_to_asik
+from app.services.simpus_to_asik import SIMPUS_BREADCRUMBS, simpus_to_asik
 
 log = logging.getLogger(__name__)
 
@@ -106,7 +108,9 @@ _SLUG_TO_FORM: dict[str, str] = {
 }
 
 
-def _overwrite_epus_questions(merged: dict) -> dict:
+def _overwrite_epus_questions(
+    merged: dict, breadcrumbs: dict[str, dict[str, str | None]] = EPUS_BREADCRUMBS
+) -> dict:
     """Replace LLM-supplied ``epus_question`` with canonical truth.
 
     Lookup table is :data:`EPUS_BREADCRUMBS` in the converter.
@@ -126,6 +130,10 @@ def _overwrite_epus_questions(merged: dict) -> dict:
       TB, Hati, etc.). Force every item's ``epus_question = None``.
 
     The LLM's fallback (mirroring the ASIK slug) never survives this pass.
+
+    ``breadcrumbs`` is the table of the source actually converted (EPUS or
+    SIMPUS); SIMPUS form names are a subset of the EPUS ones, so the slug map
+    is shared and a form SIMPUS does not fill resolves every field to None.
     """
     sections = merged.get("sections")
     if not isinstance(sections, dict):
@@ -139,7 +147,7 @@ def _overwrite_epus_questions(merged: dict) -> dict:
                 if isinstance(it, dict):
                     it["epus_question"] = None
             continue
-        field_map = EPUS_BREADCRUMBS[form_name]
+        field_map = breadcrumbs.get(form_name, {})
         for it in items:
             if not isinstance(it, dict):
                 continue
@@ -1272,8 +1280,13 @@ def _merge_one_patient(
     puskesmas_id: uuid.UUID,
     log_key: str,
     chan: str,
+    simpus_blob: bytes | None = None,
 ) -> str | None:
     """Attempt to merge a single patient.
+
+    Source side: the paired SIMPUS visit (``simpus_blob``, pre-fetched in one
+    batch by ``run_merge``) when present — SIMPUS replaces ePuskesmas —
+    otherwise the EPUS scrape.
 
     Returns None when the patient is done (merged, twin-copied, or skipped) —
     the caller drops it from the retry set. Returns the error string when the
@@ -1331,9 +1344,15 @@ def _merge_one_patient(
     resp = None
     try:
         asik = decrypt_json(patient.scraped_asik_data) if patient.scraped_asik_data else {}
-        epus = decrypt_json(patient.scraped_epus_data) if patient.scraped_epus_data else {}
-        # Hybrid stage 1: deterministic conversion of EPUS into ASIK form shape.
-        converted = epus_to_asik(epus) if epus else {}
+        # Hybrid stage 1: deterministic conversion of the source into ASIK form
+        # shape. SIMPUS (when a visit pairs) wins over EPUS.
+        if simpus_blob is not None:
+            converted = simpus_to_asik(decrypt_json(simpus_blob))
+            breadcrumbs = SIMPUS_BREADCRUMBS
+        else:
+            epus = decrypt_json(patient.scraped_epus_data) if patient.scraped_epus_data else {}
+            converted = epus_to_asik(epus) if epus else {}
+            breadcrumbs = EPUS_BREADCRUMBS
         # Hybrid stage 2: LLM reconciles the deterministic conversion against
         # the real ASIK record. Sees ONLY (converted, asik) — raw EPUS withheld.
         # Identity is withheld too: the backend builds the identitas section
@@ -1376,7 +1395,7 @@ def _merge_one_patient(
         merged = _complete_source_fields(merged, converted, asik)
         merged = _rebuild_identitas(merged, converted, asik)
         merged = _backfill_asik_questions(merged, _extract_asik_form_names(asik))
-        merged = _overwrite_epus_questions(merged)
+        merged = _overwrite_epus_questions(merged, breadcrumbs)
         merged = _normalize_status_flags(merged)
         merged = _fill_template_reasoning(merged)
         merged = _drop_orphan_conditional_children(merged)
@@ -1602,6 +1621,8 @@ def run_merge(self, job_id: str) -> None:
             if not force:
                 stmt = stmt.where(Patient.merged_at.is_(None))
             target_ids = list(db.scalars(stmt))
+        # One query for every target's paired SIMPUS visit (§8: no per-patient fetch).
+        simpus_blobs = simpus_visit_crud.blobs_for_patients(db, target_ids)
 
         t0 = time.monotonic()
         sampler = ResourceSampler("self").start()
@@ -1656,6 +1677,7 @@ def run_merge(self, job_id: str) -> None:
                     puskesmas_id=puskesmas_id,
                     log_key=log_key,
                     chan=chan,
+                    simpus_blob=simpus_blobs.get(pid),
                 )
                 if err is not None:
                     last_errors[pid] = err

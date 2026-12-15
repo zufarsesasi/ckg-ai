@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, load_only
 
@@ -14,6 +14,7 @@ from app.core.rate_limit import enforce_llm_test_rate_limit
 from app.core.security import decrypt_json
 from app.crud import llm_config as cfg_crud
 from app.crud import merge_job as merge_crud
+from app.crud import simpus_visit as simpus_visit_crud
 from app.integrations.llm_chat import chat_complete
 from app.models.llm_config import LlmConfig
 from app.models.llm_log import LlmLog
@@ -43,8 +44,7 @@ _TEST_MAX_TOKENS = 512
 
 _CFG_OUT_COLS = (
     LlmConfig.id, LlmConfig.provider, LlmConfig.model, LlmConfig.base_url,
-    LlmConfig.is_active, LlmConfig.is_active_captcha, LlmConfig.is_active_chatbot,
-    LlmConfig.is_active_loop_agent, LlmConfig.is_active_loop_reviewer,
+    LlmConfig.is_active, LlmConfig.is_active_captcha,
     LlmConfig.label, LlmConfig.reasoning_effort,
     LlmConfig.input_price_per_1m, LlmConfig.output_price_per_1m,
     LlmConfig.created_at, LlmConfig.updated_at,
@@ -130,8 +130,7 @@ def delete_llm_config(
         select(LlmConfig)
         .options(load_only(
             LlmConfig.id, LlmConfig.is_active,
-            LlmConfig.is_active_captcha, LlmConfig.is_active_chatbot,
-            LlmConfig.is_active_loop_agent, LlmConfig.is_active_loop_reviewer,
+            LlmConfig.is_active_captcha,
         ))
         .where(LlmConfig.id == id)
     )
@@ -156,33 +155,6 @@ def activate_llm_config_captcha(
     _: uuid.UUID = Depends(get_current_admin_id),
 ) -> LlmConfigOut:
     return LlmConfigOut.model_validate(cfg_crud.set_active_captcha(db, id))
-
-
-@router.post("/llm-configs/{id}/activate-chatbot", response_model=LlmConfigOut)
-def activate_llm_config_chatbot(
-    id: uuid.UUID,
-    db: Session = Depends(get_db),
-    _: uuid.UUID = Depends(get_current_admin_id),
-) -> LlmConfigOut:
-    return LlmConfigOut.model_validate(cfg_crud.set_active_chatbot(db, id))
-
-
-@router.post("/llm-configs/{id}/activate-loop-agent", response_model=LlmConfigOut)
-def activate_llm_config_loop_agent(
-    id: uuid.UUID,
-    db: Session = Depends(get_db),
-    _: uuid.UUID = Depends(get_current_admin_id),
-) -> LlmConfigOut:
-    return LlmConfigOut.model_validate(cfg_crud.set_active_loop_agent(db, id))
-
-
-@router.post("/llm-configs/{id}/activate-loop-reviewer", response_model=LlmConfigOut)
-def activate_llm_config_loop_reviewer(
-    id: uuid.UUID,
-    db: Session = Depends(get_db),
-    _: uuid.UUID = Depends(get_current_admin_id),
-) -> LlmConfigOut:
-    return LlmConfigOut.model_validate(cfg_crud.set_active_loop_reviewer(db, id))
 
 
 @router.get("/llm-configs/{id}/reveal", response_model=LlmConfigReveal)
@@ -445,7 +417,9 @@ def retry_merge_bulk(
                 Patient.id,
                 Patient.puskesmas_id,
                 Patient.scraped_asik_data.isnot(None).label("has_asik"),
-                Patient.scraped_epus_data.isnot(None).label("has_epus"),
+                or_(
+                    Patient.scraped_epus_data.isnot(None), simpus_visit_crud.has_simpus_visit()
+                ).label("has_epus"),
             ).where(Patient.id == patient_id)
         ).one_or_none()
         if prow is None:

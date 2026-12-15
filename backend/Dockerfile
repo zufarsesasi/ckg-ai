@@ -40,10 +40,6 @@ COPY backend/app ./app
 COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./
 COPY backend/scripts ./scripts
-# Chatbot knowledge packs — plain markdown read at runtime (CHATBOT_DIR defaults
-# to /app/chatbot). Ships with the code so a rebuild after git pull updates the
-# bot automatically; ops can bind-mount ./chatbot:/app/chatbot to hot-patch.
-COPY chatbot /app/chatbot
 
 RUN pip install -e . --no-deps
 

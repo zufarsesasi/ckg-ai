@@ -51,6 +51,32 @@ def _validate_base_url(v: str) -> str:
 BaseUrl = Annotated[str, AfterValidator(_validate_base_url)]
 
 
+def _validate_api_url(v: str) -> str:
+    """Full http(s) API base URL (SIMPUS needs a path prefix, e.g. /simpus-api).
+
+    Same internal-host block as BaseUrl (the worker calls it server-side), except
+    in APP_ENV=local where the dev SIMPUS lives on a .test valet domain.
+    """
+    from urllib.parse import urlsplit
+
+    from app.config import settings
+
+    parts = urlsplit(v)
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment:
+        raise ValueError("must be an http(s) URL without query or fragment, e.g. https://host/simpus-api")
+    host = parts.hostname.lower()
+    if settings.APP_ENV != "local" and parts.scheme != "https":
+        raise ValueError("must use https (the payload carries NIK and lab results)")
+    if settings.APP_ENV != "local" and (
+        _is_ip_literal(host) or host in _BLOCKED_HOSTS or host.endswith(_INTERNAL_SUFFIXES)
+    ):
+        raise ValueError("internal/reserved hostnames are not allowed")
+    return v.rstrip("/")
+
+
+ApiUrl = Annotated[str, AfterValidator(_validate_api_url)]
+
+
 class AsikAlamatLevel(BaseModel):
     name: str
     code: str
@@ -71,7 +97,8 @@ class AsikDefaultAlamat(BaseModel):
 
 class PuskesmasCreate(BaseModel):
     name: str
-    epus_url: BaseUrl
+    # Legacy source (reference only since the SIMPUS refocus): optional.
+    epus_url: BaseUrl | None = None
     asik_url: BaseUrl
     asik_default_alamat: AsikDefaultAlamat | None = None
 
@@ -81,6 +108,8 @@ class PuskesmasUpdate(BaseModel):
     epus_url: BaseUrl | None = None
     asik_url: BaseUrl | None = None
     asik_default_alamat: AsikDefaultAlamat | None = None
+    # Optional source; null clears it (unlike epus/asik URLs).
+    simpus_api_url: ApiUrl | None = None
 
     @model_validator(mode="after")
     def _no_clearing_urls(self) -> "PuskesmasUpdate":
@@ -102,6 +131,33 @@ class CredOut(BaseModel):
     password: str
 
 
+def _not_blank(v: str) -> str:
+    if not v.strip():
+        raise ValueError("must not be empty")
+    return v
+
+
+class AsikCredIn(BaseModel):
+    """Staff ASIK credential (write-only). `email` is the ASIK login id — not
+    necessarily an email address, so no format check; stored as given."""
+
+    email: Annotated[str, AfterValidator(_not_blank)]
+    password: Annotated[str, AfterValidator(_not_blank)]
+
+
+class AsikCredStatus(BaseModel):
+    """ASIK credential + login-breaker status. Never carries the credential."""
+
+    puskesmas_id: uuid.UUID
+    puskesmas_name: str
+    has_credential: bool
+    updated_at: datetime | None
+    updated_by: str | None
+    login_failures: int
+    paused_at: datetime | None
+    pause_reason: str | None
+
+
 class PuskesmasOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -109,6 +165,7 @@ class PuskesmasOut(BaseModel):
     name: str
     epus_url: str | None
     asik_url: str | None
+    simpus_api_url: str | None
     asik_default_alamat: AsikDefaultAlamat | None
     created_at: datetime
     updated_at: datetime
@@ -117,3 +174,9 @@ class PuskesmasOut(BaseModel):
 class PuskesmasDetailOut(PuskesmasOut):
     is_epus_cred_set: bool
     is_asik_cred_set: bool
+    is_simpus_cred_set: bool
+    asik_cred_updated_at: datetime | None
+    asik_cred_updated_by: str | None
+    asik_login_failures: int
+    asik_login_paused_at: datetime | None
+    asik_login_pause_reason: str | None

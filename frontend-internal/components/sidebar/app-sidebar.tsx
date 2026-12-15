@@ -1,11 +1,5 @@
-"use client";
-
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link, useLocation } from "react-router";
 import {
-  Activity,
-  Baby,
-  Bot,
   BookOpen,
   Calculator,
   ChevronDown,
@@ -13,27 +7,23 @@ import {
   ChevronsRight,
   Clock,
   Cpu,
-  Droplet,
-  Droplets,
   GitCompareArrows,
-  GraduationCap,
   HeartPulse,
+  KeyRound,
   LayoutDashboard,
   LogOut,
-  PhoneCall,
-  PieChart,
   PlayCircle,
   Receipt,
   RefreshCw,
   Sparkles,
   Stethoscope,
-  TestTube,
-  Weight,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { useAdminMe, useLogout } from "@/lib/hooks/use-auth";
+import { useAccountKind, useLogout, useMe } from "@/lib/hooks/use-auth";
+import { canOpen } from "@/lib/auth/roles";
+import type { AccountKind } from "@/lib/auth/storage";
 import { useSidebar } from "./sidebar-context";
 import type { LucideIcon } from "lucide-react";
 
@@ -66,14 +56,7 @@ function activeChildHref(children: NavItem[], pathname: string): string | null {
 
 const NAV: NavEntry[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  {
-    group: "Patients",
-    icon: HeartPulse,
-    children: [
-      { href: "/patients", label: "CKG Umum", icon: HeartPulse },
-      { href: "/school-patients", label: "CKG Sekolah", icon: GraduationCap },
-    ],
-  },
+  { href: "/patients", label: "Pasien CKG", icon: HeartPulse },
   { href: "/puskesmas", label: "Puskesmas", icon: Stethoscope },
   // { href: "/users", label: "Users", icon: Users },
   {
@@ -87,68 +70,46 @@ const NAV: NavEntry[] = [
   {
     group: "Referensi",
     icon: BookOpen,
-    children: [
-      { href: "/calculator", label: "Kalkulator", icon: Calculator },
-      { href: "/mapping-reference", label: "Referensi Pemetaan", icon: BookOpen },
-      { href: "/visit-summary", label: "Ringkasan Kunjungan", icon: PieChart },
-    ],
+    children: [{ href: "/calculator", label: "Kalkulator", icon: Calculator }],
   },
   {
     group: "Jobs",
     icon: PlayCircle,
     children: [
       { href: "/scrape-jobs", label: "Scrape Jobs", icon: PlayCircle },
-      { href: "/sync-jobs", label: "Sync Jobs", icon: RefreshCw },
+      { href: "/sync-jobs", label: "Progress Sync", icon: RefreshCw },
       { href: "/merge-with-ai", label: "Merge With AI", icon: Sparkles },
-      { href: "/loop-runs", label: "Loop Agent", icon: Bot },
     ],
   },
   { href: "/merge-conflicts", label: "Conflict Analysis", icon: GitCompareArrows },
   { href: "/cron-runs", label: "Cron Runs", icon: Clock },
-  { href: "/gdp-report", label: "Kertas Kerja DM Terkendali", icon: Droplet },
-  // The four dirjen registries, in the same order the client dashboard lists
-  // them. Both apps render the SAME shared view (frontend-shared/<resource>/
-  // components/*-registry-view.tsx); the only difference is that internal passes
-  // showClearCache so an admin can force a cache rebuild.
-  {
-    group: "Kertas Kerja Hipertensi",
-    icon: Activity,
-    children: [
-      { href: "/hipertensi-report", label: "Kertas Kerja Hipertensi", icon: Activity },
-      {
-        href: "/hipertensi-report/gap-tatalaksana",
-        label: "Gap Tatalaksana",
-        icon: PhoneCall,
-      },
-    ],
-  },
-  { href: "/dm-report", label: "Kertas Kerja Diabetes Melitus", icon: Droplets },
-  { href: "/lipid-report", label: "Kertas Kerja Dislipidemia", icon: TestTube },
-  { href: "/obesitas-report", label: "Kertas Kerja Obesitas", icon: Weight },
-  // Registri bayi baru lahir (PJB-K). PJBK sheet joins the dropdown once its
-  // page is built; the two Bayi Kuning (ikterus) sheets are live now.
-  {
-    group: "Registri PJB-K",
-    icon: Baby,
-    children: [
-      { href: "/bayi-kuning-ikterus", label: "Bayi Kuning - Ikterus", icon: Baby },
-      {
-        href: "/bayi-kuning-ikterus-berat",
-        label: "Bayi Kuning - Ikterus Berat",
-        icon: Baby,
-      },
-    ],
-  },
+  { href: "/kredensial-asik", label: "Kredensial ASIK", icon: KeyRound },
 ];
+
+/** NAV narrowed to what `kind` may open (per `canOpen`); empty groups drop out. */
+function navFor(kind: AccountKind): NavEntry[] {
+  const out: NavEntry[] = [];
+  for (const entry of NAV) {
+    if (isGroup(entry)) {
+      const children = entry.children.filter((c) => canOpen(kind, c.href));
+      if (children.length > 0) out.push({ ...entry, children });
+    } else if (canOpen(kind, entry.href)) {
+      out.push(entry);
+    }
+  }
+  return out;
+}
 
 export function AppSidebar() {
   const { collapsed, toggle } = useSidebar();
-  const pathname = usePathname();
-  const me = useAdminMe(true);
+  const { pathname } = useLocation();
+  const me = useMe();
+  const kind = useAccountKind();
   const logout = useLogout();
+  const nav = useMemo(() => (kind ? navFor(kind) : NAV), [kind]);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
-    for (const entry of NAV) {
+    for (const entry of nav) {
       if (isGroup(entry)) {
         init[entry.group] = activeChildHref(entry.children, pathname) !== null;
       }
@@ -170,7 +131,9 @@ export function AppSidebar() {
         )}
       >
         {!collapsed && (
-          <span className="text-sm font-semibold tracking-tight">CKG Admin</span>
+          <span className="text-sm font-semibold tracking-tight">
+            {kind === "internal" ? "CKG Admin" : "CKG"}
+          </span>
         )}
         <Button
           variant="ghost"
@@ -188,7 +151,7 @@ export function AppSidebar() {
       </div>
 
       <nav className="flex-1 space-y-1 p-2">
-        {NAV.map((entry) => {
+        {nav.map((entry) => {
           if (isGroup(entry)) {
             const Icon = entry.icon;
             const activeHref = activeChildHref(entry.children, pathname);
@@ -198,8 +161,7 @@ export function AppSidebar() {
               return (
                 <Link
                   key={entry.group}
-                  href={entry.children[0].href}
-                  prefetch={false}
+                  to={entry.children[0].href}
                   title={entry.group}
                   className={cn(
                     "flex items-center justify-center rounded-md px-2 py-2 text-sm transition-colors",
@@ -244,8 +206,7 @@ export function AppSidebar() {
                       return (
                         <Link
                           key={child.href}
-                          href={child.href}
-                          prefetch={false}
+                          to={child.href}
                           className={cn(
                             "flex items-center gap-3 rounded-md px-3 py-1.5 text-sm transition-colors",
                             active
@@ -270,8 +231,7 @@ export function AppSidebar() {
           return (
             <Link
               key={entry.href}
-              href={entry.href}
-              prefetch={false}
+              to={entry.href}
               className={cn(
                 "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
                 active
@@ -301,8 +261,13 @@ export function AppSidebar() {
                 {me.data?.full_name ?? "—"}
               </p>
               <p className="truncate text-xs text-[var(--muted-foreground)]">
-                {me.data?.email ?? ""}
+                {me.data?.email ?? me.data?.username ?? ""}
               </p>
+              {me.data?.puskesmas_name && (
+                <p className="truncate text-xs text-[var(--muted-foreground)]">
+                  {me.data.puskesmas_name}
+                </p>
+              )}
             </div>
             <Button
               variant="ghost"

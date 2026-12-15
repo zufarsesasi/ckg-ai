@@ -1,14 +1,5 @@
 @import "tailwindcss";
 
-/* Scan the synced shared feature code so utility classes used ONLY in shared
-   components are generated. The app syncs frontend-shared/ into ./_shared (a
-   gitignored build artifact) before dev/build/typecheck, so it sits at the
-   package root — i.e. ../_shared relative to THIS css file (app/). We scan that
-   in-tree copy, NOT ../../frontend-shared: Next 16's Turbopack hard-errors on
-   @source paths that resolve OUTSIDE the project root ("leaves the filesystem
-   root"). ../_shared works the same locally and in Docker (build syncs /app/_shared). */
-@source "../_shared/**/*.{ts,tsx}";
-
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
@@ -39,7 +30,7 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
 
   /* Hipertensi chart series colours, TEXT variants (card titles + headline
-     percentages). The raw COLORS in frontend-shared/.../charts/theme.ts are
+     percentages). The raw COLORS in the (removed) hipertensi charts theme.ts are
      tuned for strokes/fills on a chart; as 16px text they fail WCAG AA (3.2-3.7:1
      vs the 4.5:1 a title needs). These are the same hues at a weight that passes
      against --card in this theme, so they must be theme-aware and cannot live in

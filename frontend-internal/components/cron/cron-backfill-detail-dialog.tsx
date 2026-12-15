@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router";
 import { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -82,7 +80,7 @@ export function CronBackfillDetailDialog({
               )}
               {!backfill.mandiri_only &&
                 backfill.source_scope === "epus_only" && (
-                  <span>EPUS only</span>
+                  <span>SIMPUS only</span>
                 )}
               {!backfill.mandiri_only &&
                 backfill.source_scope === "asik_only" && (
@@ -150,8 +148,7 @@ export function CronBackfillDetailDialog({
                       <TableCell>
                         <Button variant="ghost" size="sm" asChild>
                           <Link
-                            href={`/cron-runs/${r.id}`}
-                            prefetch={false}
+                            to={`/cron-runs/${r.id}`}
                           >
                             Open
                           </Link>

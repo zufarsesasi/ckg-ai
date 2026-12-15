@@ -44,8 +44,8 @@ def test_scopes_conflict_none_blocks_everything():
 
 
 def test_first_step_per_scope():
-    assert _first_step(S.BOTH) is CronStep.EPUS
-    assert _first_step(S.EPUS_ONLY) is CronStep.EPUS
+    assert _first_step(S.BOTH) is CronStep.SIMPUS
+    assert _first_step(S.EPUS_ONLY) is CronStep.SIMPUS
     assert _first_step(S.ASIK_ONLY) is CronStep.ASIK
     # NONE scrapes nothing → starts straight at MERGE.
     assert _first_step(S.NONE) is CronStep.MERGE
@@ -53,14 +53,14 @@ def test_first_step_per_scope():
 
 def test_next_step_both_is_full_chain():
     # run_sync=False: MERGE ends the chain.
-    assert _next_step(CronStep.EPUS, S.BOTH, False) == CronStep.ASIK.value
+    assert _next_step(CronStep.SIMPUS, S.BOTH, False) == CronStep.ASIK.value
     assert _next_step(CronStep.ASIK, S.BOTH, False) == CronStep.MERGE.value
     assert _next_step(CronStep.MERGE, S.BOTH, False) == "done"
 
 
 def test_next_step_single_source_skips_the_other_scrape():
     # EPUS_ONLY: EPUS → MERGE (no ASIK).
-    assert _next_step(CronStep.EPUS, S.EPUS_ONLY, False) == CronStep.MERGE.value
+    assert _next_step(CronStep.SIMPUS, S.EPUS_ONLY, False) == CronStep.MERGE.value
     assert _next_step(CronStep.MERGE, S.EPUS_ONLY, False) == "done"
     # ASIK_ONLY: ASIK → MERGE (no EPUS).
     assert _next_step(CronStep.ASIK, S.ASIK_ONLY, False) == CronStep.MERGE.value
@@ -73,21 +73,21 @@ def test_next_step_appends_sync_when_enabled():
         assert _next_step(CronStep.MERGE, scope, True) == CronStep.SYNC.value
         assert _next_step(CronStep.SYNC, scope, True) == "done"
     # The scrape/merge transitions are unaffected by run_sync.
-    assert _next_step(CronStep.EPUS, S.BOTH, True) == CronStep.ASIK.value
+    assert _next_step(CronStep.SIMPUS, S.BOTH, True) == CronStep.ASIK.value
     assert _next_step(CronStep.ASIK, S.BOTH, True) == CronStep.MERGE.value
 
 
 def test_prev_step_of_is_scope_aware():
     # First steps have no predecessor.
-    assert _prev_step_of("epus", S.BOTH, False) is None
-    assert _prev_step_of("epus", S.EPUS_ONLY, False) is None
+    assert _prev_step_of("simpus", S.BOTH, False) is None
+    assert _prev_step_of("simpus", S.EPUS_ONLY, False) is None
     assert _prev_step_of("asik", S.ASIK_ONLY, False) is None  # ASIK is first here
     # ASIK is a successor only in BOTH.
-    assert _prev_step_of("asik", S.BOTH, False) is CronStep.EPUS
+    assert _prev_step_of("asik", S.BOTH, False) is CronStep.SIMPUS
     # MERGE's predecessor is the single scrape that ran for the scope.
     assert _prev_step_of("merge", S.BOTH, False) is CronStep.ASIK
     assert _prev_step_of("merge", S.ASIK_ONLY, False) is CronStep.ASIK
-    assert _prev_step_of("merge", S.EPUS_ONLY, False) is CronStep.EPUS
+    assert _prev_step_of("merge", S.EPUS_ONLY, False) is CronStep.SIMPUS
     # Without sync, done is gated on MERGE.
     assert _prev_step_of("done", S.BOTH, False) is CronStep.MERGE
 
@@ -235,3 +235,46 @@ def test_lane_indexes_allow_epus_plus_asik_but_block_same_lane():
         db.close()
         trans.rollback()
         conn.close()
+
+
+# ─── SIMPUS source step (replaces the ePuskesmas scrape) ───────────────────
+def test_simpus_step_dispatches_one_day_pull(monkeypatch):
+
+
+
+    from app.tasks import cron as cron_mod
+
+    sent = []
+    monkeypatch.setattr(
+        cron_mod.celery_app, "send_task",
+        lambda name, args=None, **kw: sent.append((name, args, kw)),
+    )
+    pid = uuid.uuid4()
+    cron_mod._dispatch_child(
+        "run-1", CronStep.SIMPUS, None, S.BOTH, False,
+        source=(pid, date(2026, 12, 14)),
+    )
+    (name, args, kw), = sent
+    assert name == "simpus.pull"
+    assert args == [str(pid), "2026-12-14", "2026-12-14"]
+    assert list(kw["link"].args) == ["run-1", CronStep.ASIK.value]
+    assert list(kw["link_error"].args) == ["run-1", CronStep.SIMPUS.value]
+
+
+def test_simpus_step_success_is_its_link_firing():
+    # No job row to check: reaching the next step means simpus.pull succeeded.
+    from app.tasks.cron import _previous_step_failed
+
+    assert _previous_step_failed(None, None, "asik", S.BOTH, False) is None
+
+
+def test_worker_registers_soft_delete_filter():
+    # The worker never imports app.main; celery_app must register the filter
+    # itself or every worker SELECT sees soft-deleted rows.
+    import subprocess
+    import sys
+    code = (
+        "import sys, app.celery_app; "
+        "sys.exit(0 if 'app.core.soft_delete' in sys.modules else 1)"
+    )
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0

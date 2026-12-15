@@ -27,13 +27,17 @@ from app.models.cron_config import (
 )
 from app.models.cron_run import CronRun, CronRunStatus, CronStep
 from app.models.patient import Patient
-from app.models.school_cron_config import SchoolCronConfig
-from app.models.scrape_job import ScrapeJob, ScrapeKind, ScrapeStatus, TriggererType
+from app.models.puskesmas import Puskesmas
+from app.models.scrape_job import ScrapeKind, TriggererType
+from app.services import asik_login_breaker as breaker
 
 log = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
 RETRY_BASE_SECONDS = 60
+
+# Steps that log in to ASIK — gated on the ASIK login breaker in `advance`.
+_ASIK_LOGIN_STEPS = (CronStep.ASIK, CronStep.SYNC, CronStep.CREATE)
 
 
 def cancel_key(cron_run_id: str) -> str:
@@ -123,11 +127,13 @@ def _resolve_source_scope(run: CronRun) -> CronSourceScope:
 def _first_step(scope: CronSourceScope) -> CronStep:
     # NONE scrapes nothing → start at MERGE (sync-only: merge any matched-but-
     # unmerged patients from existing data, then the SYNC step pushes to ASIK).
-    # ASIK_ONLY starts at ASIK; BOTH/EPUS_ONLY start at EPUS (which, for BOTH,
-    # runs first so its (nik, ruangan) rows are seeded before ASIK fans out).
+    # ASIK_ONLY starts at ASIK; BOTH/EPUS_ONLY start at the SIMPUS pull (the
+    # source that replaced ePuskesmas; the EPUS_ONLY scope value now means
+    # "source only"). Pairing is order-independent (simpus_visit.sync_match runs
+    # after both the pull and every ASIK upsert).
     if scope is CronSourceScope.NONE:
         return CronStep.MERGE
-    return CronStep.ASIK if scope is CronSourceScope.ASIK_ONLY else CronStep.EPUS
+    return CronStep.ASIK if scope is CronSourceScope.ASIK_ONLY else CronStep.SIMPUS
 
 
 def _next_step(
@@ -135,10 +141,10 @@ def _next_step(
 ) -> str:
     # Flow per scope ([SYNC] appended when run_sync; [CREATE] after SYNC when run_create,
     # which is itself gated on run_sync):
-    #   BOTH:      EPUS → ASIK → MERGE → [SYNC] → [CREATE] → done
-    #   EPUS_ONLY: EPUS → MERGE → [SYNC] → [CREATE] → done   (skip ASIK)
-    #   ASIK_ONLY: ASIK → MERGE → [SYNC] → [CREATE] → done   (skip EPUS)
-    if step == CronStep.EPUS:
+    #   BOTH:      SIMPUS → ASIK → MERGE → [SYNC] → [CREATE] → done
+    #   EPUS_ONLY: SIMPUS → MERGE → [SYNC] → [CREATE] → done   (skip ASIK)
+    #   ASIK_ONLY: ASIK → MERGE → [SYNC] → [CREATE] → done     (skip SIMPUS)
+    if step in (CronStep.SIMPUS, CronStep.EPUS):
         return (
             CronStep.ASIK.value
             if scope is CronSourceScope.BOTH
@@ -280,104 +286,6 @@ def dispatch_due() -> int:
             )
         finally:
             db2.close()
-    return fired
-
-
-@celery_app.task(name="cron.dispatch_school_due")
-def dispatch_school_due() -> int:
-    """Beat-driven sweeper for the date-less CKG-Sekolah schedule.
-
-    Far simpler than dispatch_due: a school config has no step machine, date,
-    or merge. Each due config just spawns one asik_sekolah ScrapeJob (the job
-    itself walks every school × class). The uq_scrape_jobs_active_per_puskesmas_kind
-    index serializes one active asik_sekolah job per puskesmas — an IntegrityError
-    means one is already running, so we only advance next_run_at and skip.
-    """
-    fired = 0
-    pending: list[uuid.UUID] = []  # scrape_job ids to dispatch after commit
-    now = datetime.now(UTC)
-
-    db_ids: Session = SessionLocal()
-    try:
-        cfg_ids = list(
-            db_ids.scalars(
-                select(SchoolCronConfig.id).where(
-                    SchoolCronConfig.enabled.is_(True),
-                    SchoolCronConfig.next_run_at <= now,
-                )
-            ).all()
-        )
-    finally:
-        db_ids.close()
-
-    for cfg_id in cfg_ids:
-        db: Session = SessionLocal()
-        try:
-            cfg = db.scalar(
-                select(SchoolCronConfig)
-                .where(SchoolCronConfig.id == cfg_id)
-                .with_for_update(skip_locked=True)
-            )
-            if cfg is None or not cfg.enabled or cfg.next_run_at > now:
-                continue
-            cfg.next_run_at = cron_config_crud.compute_next_run_at(
-                cfg.hour, cfg.minute, from_=now
-            )
-            job = ScrapeJob(
-                puskesmas_id=cfg.puskesmas_id,
-                kind=ScrapeKind.ASIK_SEKOLAH,
-                date_filter=None,
-                triggered_by_id=cfg.puskesmas_id,
-                triggered_by_type=TriggererType.CRON,
-                status=ScrapeStatus.PENDING,
-            )
-            db.add(job)
-            try:
-                db.flush()
-            except IntegrityError:
-                # Active asik_sekolah job already covers this puskesmas. Skip the
-                # spawn but still advance next_run_at so we don't re-fire every minute.
-                db.rollback()
-                cfg2 = db.scalar(
-                    select(SchoolCronConfig)
-                    .where(SchoolCronConfig.id == cfg_id)
-                    .with_for_update(skip_locked=True)
-                )
-                if cfg2 is not None:
-                    cfg2.next_run_at = cron_config_crud.compute_next_run_at(
-                        cfg2.hour, cfg2.minute, from_=now
-                    )
-                db.commit()
-                continue
-            cfg.last_fired_at = now
-            job_id = job.id
-            db.commit()
-            pending.append(job_id)
-        except Exception:
-            db.rollback()
-            raise
-        finally:
-            db.close()
-
-    for job_id in pending:
-        try:
-            celery_app.send_task(
-                "scrape.run",
-                args=[str(job_id), ScrapeKind.ASIK_SEKOLAH.value],
-                kwargs={"headless": True},
-            )
-            fired += 1
-        except Exception as exc:
-            log.warning("school scrape broker unreachable for job=%s: %s", job_id, exc)
-            db2: Session = SessionLocal()
-            try:
-                job = db2.scalar(select(ScrapeJob).where(ScrapeJob.id == job_id))
-                if job is not None:
-                    scrape_job_crud.mark_failed(
-                        db2, job, f"broker unreachable: {exc}", datetime.now(UTC)
-                    )
-            finally:
-                db2.close()
     return fired
 
 
@@ -531,6 +439,7 @@ def _dispatch_child(
     scope: CronSourceScope,
     run_sync: bool,
     run_create: bool = False,
+    source: tuple[uuid.UUID, date] | None = None,
 ) -> None:
     next_step = _next_step(step, scope, run_sync, run_create)
     link = celery_app.signature(
@@ -543,7 +452,20 @@ def _dispatch_child(
         args=[cron_run_id, step.value],
         immutable=True,
     )
-    if step in (CronStep.SYNC, CronStep.CREATE):
+    if step == CronStep.SIMPUS:
+        # No job row: simpus.pull RAISES on any failure (no creds, host down, bad
+        # token) → link_error → handle_failure retries it. One-day window so the
+        # pull's "delete what SIMPUS no longer returns" touches only this date.
+        if source is None:
+            raise ValueError("SIMPUS step needs (puskesmas_id, target_date)")
+        puskesmas_id, day = source
+        celery_app.send_task(
+            "simpus.pull",
+            args=[str(puskesmas_id), day.isoformat(), day.isoformat()],
+            link=link,
+            link_error=link_error,
+        )
+    elif step in (CronStep.SYNC, CronStep.CREATE):
         # No per-step job row: the batch task fans out per-patient jobs for this
         # puskesmas+date in one ASIK session (SYNC → SyncJobs; CREATE → register each
         # epus_only patient, then fill via a SyncJob). It RAISES on a fatal
@@ -578,16 +500,16 @@ def _prev_step_of(
     run's source scope. Returns None when `step` is the first step (no
     predecessor to check)."""
     if step == CronStep.ASIK.value:
-        # ASIK is a successor only in BOTH (EPUS→ASIK). In ASIK_ONLY it is the
+        # ASIK is a successor only in BOTH (SIMPUS→ASIK). In ASIK_ONLY it is the
         # first step → no predecessor.
-        return CronStep.EPUS if scope is CronSourceScope.BOTH else None
+        return CronStep.SIMPUS if scope is CronSourceScope.BOTH else None
     if step == CronStep.MERGE.value:
         # NONE scrapes nothing → MERGE is the first step, no predecessor to gate.
         if scope is CronSourceScope.NONE:
             return None
         # MERGE's predecessor is the single scrape that ran for this scope.
         return (
-            CronStep.EPUS
+            CronStep.SIMPUS
             if scope is CronSourceScope.EPUS_ONLY
             else CronStep.ASIK
         )
@@ -600,7 +522,7 @@ def _prev_step_of(
         if run_create:
             return CronStep.CREATE
         return CronStep.SYNC if run_sync else CronStep.MERGE
-    return None  # step == EPUS → always the first step when present
+    return None  # step == SIMPUS → always the first step when present
 
 
 def _previous_step_failed(
@@ -617,7 +539,7 @@ def _previous_step_failed(
     prev = _prev_step_of(step, scope, run_sync, run_create)
     if prev is None:
         return None
-    if prev in (CronStep.SYNC, CronStep.CREATE):
+    if prev in (CronStep.SIMPUS, CronStep.SYNC, CronStep.CREATE):
         # The sync/create batch RAISES on a fatal failure → link_error → handle_failure,
         # so reaching the next step means its `link` fired = success. No job row to check
         # (per-patient failures live on individual Sync/Scrape jobs, not the step).
@@ -740,6 +662,21 @@ def advance(cron_run_id: str, step: str) -> None:
             log.warning("cron.advance: unknown step %r for run=%s", step, cron_run_id)
             return
 
+        # ASIK login breaker: never enqueue an ASIK-login step while paused. Fail
+        # the run directly (not via handle_failure — retrying cannot help until a
+        # human fixes the credential or resumes), which also halts its backfill.
+        if current in _ASIK_LOGIN_STEPS:
+            paused = db.execute(
+                select(Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason)
+                .where(Puskesmas.id == run.puskesmas_id)
+            ).one_or_none()
+            if paused is not None and paused[0] is not None:
+                err = breaker.paused_message(paused[1])
+                now = datetime.now(UTC)
+                cron_run_crud.mark_failed(db, run, current, err, now)
+                _propagate_run_failed_to_backfill(db, run, err, now)
+                return
+
         if run.status == CronRunStatus.PENDING:
             won = cron_run_crud.mark_running(db, run, datetime.now(UTC))
             if not won:
@@ -755,7 +692,7 @@ def advance(cron_run_id: str, step: str) -> None:
         # SYNC and CREATE have no per-step DB job row — each fans out its own
         # per-patient jobs. Every other step creates a scrape/merge child up front.
         job_id: uuid.UUID | None = None
-        if current not in (CronStep.SYNC, CronStep.CREATE):
+        if current not in (CronStep.SIMPUS, CronStep.SYNC, CronStep.CREATE):
             try:
                 job_id = _create_child_job(db, run, current)
             except IntegrityError as exc:
@@ -782,7 +719,7 @@ def advance(cron_run_id: str, step: str) -> None:
             from app.models.merge_job import MergeJob, MergeStatus
             from app.models.scrape_job import ScrapeJob, ScrapeStatus
 
-            if current in (CronStep.SYNC, CronStep.CREATE):
+            if current in (CronStep.SIMPUS, CronStep.SYNC, CronStep.CREATE):
                 # No child job created yet — returning here means the batch is
                 # never dispatched. (If it were already dispatched, it polls the
                 # run cancel signal itself.)
@@ -803,7 +740,10 @@ def advance(cron_run_id: str, step: str) -> None:
             return
 
         try:
-            _dispatch_child(cron_run_id, current, job_id, scope, run_sync, run_create)
+            _dispatch_child(
+                cron_run_id, current, job_id, scope, run_sync, run_create,
+                source=(run.puskesmas_id, run.target_date),
+            )
         except Exception as exc:
             err = f"broker unreachable: {exc}"
             now = datetime.now(UTC)
@@ -1036,33 +976,14 @@ WARM_TTL_SECONDS = 30 * 3600
 
 @celery_app.task(name="cron.warm_reports")
 def warm_reports() -> dict:
-    """Daily (5am Asia/Jakarta) pre-warm of the Conflict Analysis, GD Puasa and
-    Hipertensi dashboard Redis caches, so users hit a warm cache instead of
-    paying the O(N) decrypt scan on a cold cache.
-
-    Recomputes from the raw encrypted blobs (single source of truth). The GD
-    Puasa + Hipertensi dashboards share one decrypt pass per puskesmas (they read
-    the same EPUS blobs); both write the same aggregate the on-miss endpoint path
-    does (same shared scanner). Per-target try/except: one puskesmas failing must
-    not abort the whole run.
-    """
+    """Daily (5am Asia/Jakarta) pre-warm of the Conflict Analysis Redis caches
+    (all puskesmas + each one), so users hit a warm cache instead of paying the
+    O(N) decrypt scan on a cold cache. Per-target try/except: one puskesmas
+    failing must not abort the whole run."""
     # Imported here, not at module top, to avoid route<->task import cycles.
-    import json
-
-    from app.api.routes.dm_report import warm_dm_charts, warm_dm_registry
-    from app.api.routes.gdp_report import GDP_SPEC, _extract_tertatalaksana
-    from app.api.routes.gdp_report import _dashboard_cache_key as _gdp_dash_key
-    from app.api.routes.hipertensi_report import HT_SPEC
-    from app.api.routes.hipertensi_report import _dashboard_cache_key as _ht_dash_key
-    from app.api.routes.hipertensi_report import warm_hipertensi_bundle
-    from app.api.routes.bayi_report import warm_bayi_registry
-    from app.api.routes.lipid_report import warm_lipid_registry
     from app.api.routes.merge_conflicts import warm_conflict_summary
-    from app.api.routes.obesitas_report import warm_obesitas_registry
-    from app.api.routes.report import warm_gdp_source_quality
     from app.core.rate_limit import redis_client
     from app.models.puskesmas import Puskesmas
-    from app.services.dashboard_scan import scan_dashboard_payloads
 
     rc = redis_client()
     # NX lock so overlapping beat replicas don't double-run the scan.
@@ -1073,17 +994,12 @@ def warm_reports() -> dict:
     except Exception as exc:
         log.warning("warm_reports: redis lock failed (%s), proceeding", exc)
 
-    year = datetime.now(ZoneInfo("Asia/Jakarta")).year
-    # Warm every year-keyed cache from the CKG start (2025) through the current
-    # year, so the app never hits a cold cache when the year selector changes.
-    years_to_warm = list(range(2025, year + 1))
     warmed = 0
     failed = 0
 
     def _warm(label: str, fn) -> None:
         """Run one warm target in its OWN session so a DB error (which aborts
-        the transaction) can't poison the targets that follow. Mirrors the
-        per-item-session isolation in dispatch_due."""
+        the transaction) can't poison the targets that follow."""
         nonlocal warmed, failed
         db: Session = SessionLocal()
         try:
@@ -1095,115 +1011,15 @@ def warm_reports() -> dict:
         finally:
             db.close()
 
-    def _warm_both_dashboards(db: Session, p, yr: int) -> None:
-        """One decrypt pass → BOTH the GD Puasa and Hipertensi caches for one
-        year. The two reports read the SAME EPUS blobs, so decrypting once and
-        feeding both extractors halves the cron's heaviest cost (blob decryption)."""
-        payloads = scan_dashboard_payloads(
-            db,
-            p,
-            yr,
-            {"gdp": GDP_SPEC, "hipertensi": HT_SPEC},
-            extract_tertatalaksana=_extract_tertatalaksana,
-        )
-        for key, payload in (
-            (_gdp_dash_key(p, yr), payloads["gdp"]),
-            (_ht_dash_key(p, yr), payloads["hipertensi"]),
-        ):
-            try:
-                rc.set(key, json.dumps(payload), ex=WARM_TTL_SECONDS)
-            except Exception as exc:
-                log.warning("warm_reports: redis set failed for %s: %s", key, exc)
-
     try:
         _warm("conflict summary (all)", lambda db: warm_conflict_summary(db, rc, None, WARM_TTL_SECONDS))
-        _warm("gdp source quality (all)", lambda db: warm_gdp_source_quality(db, rc, None, WARM_TTL_SECONDS))
-
-        # Enumerate active puskesmas in its own short session.
         db_ids: Session = SessionLocal()
         try:
             pids = list(db_ids.scalars(select(Puskesmas.id)).all())
         finally:
             db_ids.close()
-
         for pid in pids:
             _warm(f"conflict summary {pid}", lambda db, p=pid: warm_conflict_summary(db, rc, p, WARM_TTL_SECONDS))
-            # GD Puasa + Hipertensi dashboards for every warmed year (one decrypt
-            # pass per year).
-            for yr in years_to_warm:
-                _warm(
-                    f"both dashboards {pid}/{yr}",
-                    lambda db, p=pid, y=yr: _warm_both_dashboards(db, p, y),
-                )
-            _warm(f"gdp source quality {pid}", lambda db, p=pid: warm_gdp_source_quality(db, rc, p, WARM_TTL_SECONDS))
-            # ONE cross-year EPUS+ASIK decrypt pass → the Registri Hipertensi cache
-            # for every warmed year PLUS the dashboard-charts cache.
-            _warm(
-                f"hipertensi bundle {pid}",
-                lambda db, p=pid: warm_hipertensi_bundle(
-                    db, rc, p, WARM_TTL_SECONDS, tuple(years_to_warm)
-                ),
-            )
-            # Registri Diabetes Melitus + Dislipidemia + Obesitas, per year.
-            #
-            # COST, stated plainly because it is now by far the largest thing
-            # this cron does: unlike the hipertensi bundle above (ONE cross-year
-            # decrypt pass feeding registry+charts), each of these re-decrypts
-            # the SAME EPUS blobs once per puskesmas PER YEAR. With 2 warmed
-            # years that is 6 extra full passes per puskesmas on top of the
-            # hipertensi bundle.
-            #
-            # ⚠ THE FOLD IS NOW OVERDUE. The previous comment here said: "If a
-            # FOURTH registry lands, do the fold first — a cross-registry
-            # scan_registry_payloads(db, pk, years, {...}) mirroring
-            # scan_dashboard_payloads — instead of appending another loop here."
-            # Obesitas IS that fourth registry, and this loop was appended
-            # anyway, deliberately and with the trade-off stated rather than
-            # hidden: the fold means restructuring dm_registry_scan and
-            # lipid_registry_scan (both chatbot-pinned) so they can be driven
-            # from rows somebody else already decrypted, and that refactor does
-            # not belong in the same change as a new registry.
-            #
-            # Do it before a FIFTH registry lands. The shape: one pass over
-            # ``dm_registry_scan._blob_query``, decrypt each EPUS blob once,
-            # feed every registry's per-NIK candidate builder from the shared
-            # blob, then one batched ASIK fetch over the union of baselines.
-            # The scans already share ``_blob_query`` / ``_fetch_asik_by_id`` /
-            # the identitas helpers, so what has to move is only each module's
-            # ``_decode_group`` + ``scan_*`` entry point.
-            for yr in years_to_warm:
-                _warm(
-                    f"dm registry {pid}/{yr}",
-                    lambda db, p=pid, y=yr: warm_dm_registry(
-                        db, rc, p, y, WARM_TTL_SECONDS
-                    ),
-                )
-                _warm(
-                    f"lipid registry {pid}/{yr}",
-                    lambda db, p=pid, y=yr: warm_lipid_registry(
-                        db, rc, p, y, WARM_TTL_SECONDS
-                    ),
-                )
-                _warm(
-                    f"obesitas registry {pid}/{yr}",
-                    lambda db, p=pid, y=yr: warm_obesitas_registry(
-                        db, rc, p, y, WARM_TTL_SECONDS
-                    ),
-                )
-                _warm(
-                    f"bayi registry {pid}/{yr}",
-                    lambda db, p=pid, y=yr: warm_bayi_registry(
-                        db, rc, p, y, WARM_TTL_SECONDS
-                    ),
-                )
-            # Dashboard Diabetes Melitus charts — a rolling cross-year aggregate,
-            # so ONE pass per puskesmas (not per year), like the hipertensi
-            # charts. Standalone (not folded into the DM registry warm) for the
-            # same reason the fold above is deferred.
-            _warm(
-                f"dm charts {pid}",
-                lambda db, p=pid: warm_dm_charts(db, rc, p, WARM_TTL_SECONDS),
-            )
     finally:
         # Release the lock so manual re-runs (debugging) aren't blocked for an hour.
         try:
@@ -1211,8 +1027,8 @@ def warm_reports() -> dict:
         except Exception:
             pass
 
-    log.info("warm_reports: warmed=%s failed=%s year=%s", warmed, failed, year)
-    return {"warmed": warmed, "failed": failed, "year": year}
+    log.info("warm_reports: warmed=%s failed=%s", warmed, failed)
+    return {"warmed": warmed, "failed": failed}
 
 
 def _cache_fresh(rc, cache_key: str) -> bool:
@@ -1237,10 +1053,8 @@ def warm_one_report(report_type: str, kwargs: dict) -> dict:
     # Imported here, not at module top, to avoid route<->task import cycles.
     import uuid as _uuid
 
-    from app.api.routes.gdp_report import _dashboard_cache_key, warm_gdp_dashboard
     from app.api.routes.merge_conflicts import _cache_key as _conflict_key
     from app.api.routes.merge_conflicts import warm_conflict_summary
-    from app.api.routes.report import _gdp_quality_cache_key, warm_gdp_source_quality
     from app.core.rate_limit import redis_client
     from app.core.report_warm import progress_key, warming_key
 
@@ -1249,118 +1063,11 @@ def warm_one_report(report_type: str, kwargs: dict) -> dict:
     cache_key: str | None = None
     ok = False
     try:
-        if report_type == "gdp_dashboard":
-            pid = _uuid.UUID(kwargs["puskesmas_id"])
-            year = int(kwargs["year"])
-            cache_key = _dashboard_cache_key(pid, year)
-            if not _cache_fresh(rc, cache_key):
-                warm_gdp_dashboard(db, rc, pid, year, WARM_TTL_SECONDS)
-            ok = True
-        elif report_type == "hipertensi_dashboard":
-            from app.api.routes.hipertensi_report import (
-                _dashboard_cache_key as _ht_key,
-            )
-            from app.api.routes.hipertensi_report import warm_hipertensi_dashboard
-
-            pid = _uuid.UUID(kwargs["puskesmas_id"])
-            year = int(kwargs["year"])
-            cache_key = _ht_key(pid, year)
-            if not _cache_fresh(rc, cache_key):
-                warm_hipertensi_dashboard(db, rc, pid, year, WARM_TTL_SECONDS)
-            ok = True
-        elif report_type == "hipertensi_registry":
-            from app.api.routes.hipertensi_report import (
-                _registry_cache_key,
-                warm_hipertensi_registry,
-            )
-
-            pid = _uuid.UUID(kwargs["puskesmas_id"])
-            year = int(kwargs["year"])
-            cache_key = _registry_cache_key(pid, year)
-            if not _cache_fresh(rc, cache_key):
-                warm_hipertensi_registry(db, rc, pid, year, WARM_TTL_SECONDS)
-            ok = True
-        elif report_type == "dm_registry":
-            from app.api.routes.dm_report import (
-                _registry_cache_key as _dm_key,
-            )
-            from app.api.routes.dm_report import warm_dm_registry
-
-            pid = _uuid.UUID(kwargs["puskesmas_id"])
-            year = int(kwargs["year"])
-            cache_key = _dm_key(pid, year)
-            if not _cache_fresh(rc, cache_key):
-                warm_dm_registry(db, rc, pid, year, WARM_TTL_SECONDS)
-            ok = True
-        elif report_type == "dm_charts":
-            from app.api.routes.dm_report import (
-                _charts_cache_key as _dm_charts_key,
-            )
-            from app.api.routes.dm_report import warm_dm_charts
-
-            pid = _uuid.UUID(kwargs["puskesmas_id"])
-            cache_key = _dm_charts_key(pid)
-            if not _cache_fresh(rc, cache_key):
-                warm_dm_charts(db, rc, pid, WARM_TTL_SECONDS)
-            ok = True
-        elif report_type == "lipid_registry":
-            from app.api.routes.lipid_report import (
-                _registry_cache_key as _lipid_key,
-            )
-            from app.api.routes.lipid_report import warm_lipid_registry
-
-            pid = _uuid.UUID(kwargs["puskesmas_id"])
-            year = int(kwargs["year"])
-            cache_key = _lipid_key(pid, year)
-            if not _cache_fresh(rc, cache_key):
-                warm_lipid_registry(db, rc, pid, year, WARM_TTL_SECONDS)
-            ok = True
-        elif report_type == "obesitas_registry":
-            from app.api.routes.obesitas_report import (
-                _registry_cache_key as _obesitas_key,
-            )
-            from app.api.routes.obesitas_report import warm_obesitas_registry
-
-            pid = _uuid.UUID(kwargs["puskesmas_id"])
-            year = int(kwargs["year"])
-            cache_key = _obesitas_key(pid, year)
-            if not _cache_fresh(rc, cache_key):
-                warm_obesitas_registry(db, rc, pid, year, WARM_TTL_SECONDS)
-            ok = True
-        elif report_type == "bayi_registry":
-            from app.api.routes.bayi_report import (
-                _registry_cache_key as _bayi_key,
-            )
-            from app.api.routes.bayi_report import warm_bayi_registry
-
-            pid = _uuid.UUID(kwargs["puskesmas_id"])
-            year = int(kwargs["year"])
-            cache_key = _bayi_key(pid, year)
-            if not _cache_fresh(rc, cache_key):
-                warm_bayi_registry(db, rc, pid, year, WARM_TTL_SECONDS)
-            ok = True
-        elif report_type == "hipertensi_charts":
-            from app.api.routes.hipertensi_report import (
-                _charts_cache_key,
-                warm_hipertensi_charts,
-            )
-
-            pid = _uuid.UUID(kwargs["puskesmas_id"])
-            cache_key = _charts_cache_key(pid)
-            if not _cache_fresh(rc, cache_key):
-                warm_hipertensi_charts(db, rc, pid, WARM_TTL_SECONDS)
-            ok = True
-        elif report_type == "conflict":
+        if report_type == "conflict":
             pid = _uuid.UUID(kwargs["puskesmas_id"]) if kwargs.get("puskesmas_id") else None
             cache_key = _conflict_key(pid)
             if not _cache_fresh(rc, cache_key):
                 warm_conflict_summary(db, rc, pid, WARM_TTL_SECONDS)
-            ok = True
-        elif report_type == "gdp_source_quality":
-            pid = _uuid.UUID(kwargs["puskesmas_id"]) if kwargs.get("puskesmas_id") else None
-            cache_key = _gdp_quality_cache_key(pid)
-            if not _cache_fresh(rc, cache_key):
-                warm_gdp_source_quality(db, rc, pid, WARM_TTL_SECONDS)
             ok = True
         else:
             log.warning("warm_one_report: unknown report_type %r", report_type)

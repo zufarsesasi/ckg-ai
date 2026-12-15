@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router";
 import { useMemo } from "react";
 import { useScrapeJobsListStore } from "@/lib/stores/scrape-jobs-list-store";
 import { format, parseISO } from "date-fns";
@@ -86,8 +84,6 @@ export default function ScrapeJobsPage() {
             <SelectContent>
               <SelectItem value="all">Semua</SelectItem>
               <SelectItem value="asik">CKG Pelayanan</SelectItem>
-              <SelectItem value="asik_sekolah">CKG Sekolah</SelectItem>
-              <SelectItem value="epus">ePuskesmas</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -157,7 +153,7 @@ export default function ScrapeJobsPage() {
                     </TableCell>
                     <TableCell>
                       <Button variant="ghost" size="sm" asChild>
-                        <Link href={`/scrape-jobs/${j.id}`} prefetch={false}>
+                        <Link to={`/scrape-jobs/${j.id}`}>
                           Buka
                         </Link>
                       </Button>

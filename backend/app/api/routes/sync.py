@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session, contains_eager, load_only
 
 from app.api.deps import (
     Principal,
+    get_dashboard_principal,
     get_db,
+    get_internal_admin_principal,
     get_principal,
     get_principal_from_query,
 )
@@ -19,12 +21,14 @@ from app.api.pagination import Page, PageParams, page_params, paginate
 from app.celery_app import celery_app
 from app.config import settings
 from app.core.rate_limit import redis_client
+from app.crud import simpus_visit as simpus_visit_crud
 from app.crud import sync_job as crud
 from app.models.patient import MatchStatus, Patient
 from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import TriggererType
 from app.models.sync_job import SyncJob, SyncStatus
 from app.schemas.sync_job import SyncJobLogOut, SyncJobOut, SyncStart
+from app.services.sync_failure_reason import failure_reason
 from app.tasks.sync import ALLOW_EPUS_ONLY_SYNC
 
 router = APIRouter(tags=["sync"])
@@ -44,7 +48,14 @@ _JOB_OUT_COLS = (
 )
 
 
-def _to_job_out(job: SyncJob, *, puskesmas_name: str, patient_name: str, patient_nik: str) -> SyncJobOut:
+def _to_job_out(
+    job: SyncJob,
+    *,
+    puskesmas_name: str,
+    patient_name: str,
+    patient_nik: str,
+    hide_error: bool = False,
+) -> SyncJobOut:
     return SyncJobOut(
         id=job.id,
         puskesmas_id=job.puskesmas_id,
@@ -69,7 +80,9 @@ def _to_job_out(job: SyncJob, *, puskesmas_name: str, patient_name: str, patient
         notes=job.notes,
         started_at=job.started_at,
         finished_at=job.finished_at,
-        error_message=job.error_message,
+        # Staff get failure_reason only: error_message carries log tails / paths.
+        error_message=None if hide_error else job.error_message,
+        failure_reason=failure_reason(job.status, job.error_message, job.forms_failed),
         created_at=job.created_at,
         updated_at=job.updated_at,
     )
@@ -103,7 +116,7 @@ def start_sync(
     patient_id: uuid.UUID,
     body: SyncStart = SyncStart(),
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> SyncJobOut:
     patient = db.scalar(
         select(Patient)
@@ -193,7 +206,7 @@ def start_create(
     patient_id: uuid.UUID,
     body: SyncStart = SyncStart(),
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> SyncJobOut:
     """Register ONE `epus_only + tandai_ckg` patient into ASIK from scratch, then fill —
     the manual per-patient trigger for the ASIK create feature. Tracked on a SyncJob so it
@@ -204,7 +217,7 @@ def start_create(
         select(Patient)
         .options(load_only(
             Patient.id, Patient.puskesmas_id, Patient.nik, Patient.nama,
-            Patient.match_status, Patient.epus_tandai_ckg, Patient.scraped_epus_data,
+            Patient.match_status, Patient.epus_tandai_ckg,
         ))
         .where(Patient.id == patient_id)
     )
@@ -214,11 +227,11 @@ def start_create(
     if not (
         patient.match_status == MatchStatus.EPUS_ONLY
         and patient.epus_tandai_ckg
-        and patient.scraped_epus_data is not None
+        and db.scalar(select(simpus_visit_crud.has_simpus_visit()).where(Patient.id == patient.id))
     ):
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "Create requires an epus_only + Tandai-CKG patient with ePus data",
+            "Create requires a SIMPUS-only + Tandai-CKG patient with a SIMPUS visit",
         )
 
     row = db.execute(
@@ -287,7 +300,8 @@ def list_jobs(
     patient_id: uuid.UUID | None = Query(None),
     job_status: SyncStatus | None = Query(None, alias="status"),
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    # Read-only list: also reachable by the client dashboard's sync-progress page.
+    principal: Principal = Depends(get_dashboard_principal),
 ) -> Page[SyncJobOut]:
     if principal.typ == "user":
         if puskesmas_id is not None and puskesmas_id != principal.puskesmas_id:
@@ -318,6 +332,7 @@ def list_jobs(
                 puskesmas_name=i.puskesmas.name,
                 patient_name=i.patient.nama,
                 patient_nik=i.patient.nik,
+                hide_error=principal.typ == "user",
             )
             for i in items
         ],
@@ -447,7 +462,7 @@ async def stream_job(
 def cancel_job(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> SyncJobOut:
     obj = db.scalar(
         select(SyncJob)

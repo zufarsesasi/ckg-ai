@@ -1,5 +1,3 @@
-"use client";
-
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useActivateCaptchaLlmConfig, useActivateChatbotLlmConfig, useActivateLoopAgentLlmConfig, useActivateLoopReviewerLlmConfig, useActivateLlmConfig } from "@/lib/hooks/use-llm";
+import { useActivateCaptchaLlmConfig, useActivateLlmConfig } from "@/lib/hooks/use-llm";
 import { asApiError } from "@/lib/api/client";
 import type { LlmConfig } from "@/lib/api/types";
 
@@ -32,9 +30,6 @@ export function LlmRoleDialog({
 }) {
   const activate = useActivateLlmConfig();
   const activateCaptcha = useActivateCaptchaLlmConfig();
-  const activateChatbot = useActivateChatbotLlmConfig();
-  const activateLoopAgent = useActivateLoopAgentLlmConfig();
-  const activateLoopReviewer = useActivateLoopReviewerLlmConfig();
 
   const roles: (RoleRow & { activate: () => Promise<void>; pending: boolean })[] = config
     ? [
@@ -59,39 +54,6 @@ export function LlmRoleDialog({
             toast.success("Diatur untuk captcha");
           },
           pending: activateCaptcha.isPending,
-        },
-        {
-          key: "chatbot",
-          label: "Chatbot",
-          description: "Chatbot penjelasan di dashboard eksternal.",
-          held: config.is_active_chatbot,
-          activate: async () => {
-            await activateChatbot.mutateAsync(config.id);
-            toast.success("Diatur untuk chatbot");
-          },
-          pending: activateChatbot.isPending,
-        },
-        {
-          key: "loop_agent",
-          label: "Loop Agent",
-          description: "Agen perbaik scraper EPUS (GLM-5.3-Flash).",
-          held: config.is_active_loop_agent,
-          activate: async () => {
-            await activateLoopAgent.mutateAsync(config.id);
-            toast.success("Diatur untuk loop agent");
-          },
-          pending: activateLoopAgent.isPending,
-        },
-        {
-          key: "loop_reviewer",
-          label: "Loop Reviewer",
-          description: "Reviewer PR hasil loop agent (GLM-5.3).",
-          held: config.is_active_loop_reviewer,
-          activate: async () => {
-            await activateLoopReviewer.mutateAsync(config.id);
-            toast.success("Diatur untuk loop reviewer");
-          },
-          pending: activateLoopReviewer.isPending,
         },
       ]
     : [];

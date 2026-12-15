@@ -1,5 +1,3 @@
-"use client";
-
 import {
   keepPreviousData,
   useMutation,
@@ -9,9 +7,6 @@ import {
 import {
   activateLlmConfig,
   activateLlmConfigCaptcha,
-  activateLlmConfigChatbot,
-  activateLlmConfigLoopAgent,
-  activateLlmConfigLoopReviewer,
   createLlmConfig,
   deleteLlmConfig,
   listLlmConfigs,
@@ -152,72 +147,6 @@ export function useActivateCaptchaLlmConfig() {
                 items: old.items.map((c) => ({
                   ...c,
                   is_active_captcha: c.id === activated.id,
-                })),
-              }
-            : old,
-      );
-    },
-  });
-}
-
-export function useActivateChatbotLlmConfig() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => activateLlmConfigChatbot(id),
-    onSuccess: (activated) => {
-      qc.setQueriesData<Page<LlmConfig>>(
-        { queryKey: llmConfigKeys.all },
-        (old) =>
-          old
-            ? {
-                ...old,
-                items: old.items.map((c) => ({
-                  ...c,
-                  is_active_chatbot: c.id === activated.id,
-                })),
-              }
-            : old,
-      );
-    },
-  });
-}
-
-export function useActivateLoopAgentLlmConfig() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => activateLlmConfigLoopAgent(id),
-    onSuccess: (activated) => {
-      qc.setQueriesData<Page<LlmConfig>>(
-        { queryKey: llmConfigKeys.all },
-        (old) =>
-          old
-            ? {
-                ...old,
-                items: old.items.map((c) => ({
-                  ...c,
-                  is_active_loop_agent: c.id === activated.id,
-                })),
-              }
-            : old,
-      );
-    },
-  });
-}
-
-export function useActivateLoopReviewerLlmConfig() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => activateLlmConfigLoopReviewer(id),
-    onSuccess: (activated) => {
-      qc.setQueriesData<Page<LlmConfig>>(
-        { queryKey: llmConfigKeys.all },
-        (old) =>
-          old
-            ? {
-                ...old,
-                items: old.items.map((c) => ({
-                  ...c,
-                  is_active_loop_reviewer: c.id === activated.id,
                 })),
               }
             : old,

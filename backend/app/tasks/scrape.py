@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -25,14 +25,13 @@ from app.crud import llm_config as llm_config_crud
 from app.crud import llm_log as llm_log_crud
 from app.crud import patient as patient_crud
 from app.crud import puskesmas as puskesmas_crud
-from app.crud import school_patient as school_patient_crud
 from app.crud import scrape_job as scrape_job_crud
 from app.database import SessionLocal
 from app.models.llm_config import LlmConfig
 from app.models.patient import Patient
 from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import ScrapeJob, ScrapeKind, ScrapeStatus
-from app.models.school_patient import SchoolPatient
+from app.services import asik_login_breaker as breaker
 
 log = logging.getLogger(__name__)
 
@@ -82,19 +81,13 @@ def _resolve_sessions_root() -> Path:
     return SCRAPERS_ROOT.parent / ".scraper-sessions"
 
 
+def _asik_session_path(puskesmas_id: "uuid.UUID") -> Path:
+    """The saved ASIK browser-session dir of one puskesmas (not created)."""
+    return _resolve_sessions_root() / "asik" / str(puskesmas_id)
+
+
 def _asik_session_dir(puskesmas_id: "uuid.UUID") -> Path:
-    d = _resolve_sessions_root() / "asik" / str(puskesmas_id)
-    d.mkdir(parents=True, exist_ok=True)
-    os.chmod(d, 0o700)
-    return d
-
-
-def _asik_sekolah_session_dir(puskesmas_id: "uuid.UUID") -> Path:
-    # Separate persistent profile from the CKG-Umum ASIK session so a school
-    # scrape and an umum scrape can run concurrently without two Chromium
-    # processes fighting over the same user-data-dir (both log into the same
-    # portal, so each just solves CAPTCHA once for its own session).
-    d = _resolve_sessions_root() / "asik_sekolah" / str(puskesmas_id)
+    d = _asik_session_path(puskesmas_id)
     d.mkdir(parents=True, exist_ok=True)
     os.chmod(d, 0o700)
     return d
@@ -188,26 +181,6 @@ def _build_config(
             # Tatalaksana, already scraped). patient_scraper honors this.
             cfg["mandiri_only"] = True
         return cfg
-    if kind == ScrapeKind.ASIK_SEKOLAH:
-        # Same ASIK portal/credentials, school module. Date-less: the scraper
-        # dynamically walks every school × class. Nakes-only + tatalaksana,
-        # blank forms included so every question schema is captured.
-        return {
-            "base_url": base_url,
-            "target_path": "/ckg-pelayanan-sekolah",
-            "login_path": "/login",
-            "headless": headless,
-            "slow_mo": 0,
-            "timeout": 60000,
-            "credentials": {
-                "username": creds.get("email", ""),
-                "password": creds.get("password", ""),
-            },
-            "pelayanan_nakes_only": True,
-            "include_blank_forms": True,
-            "scrape_tatalaksana": True,
-            "captcha_solver": _build_captcha_solver(db),
-        }
     # Multi-date EPUS (GDP orchestrator) leaves date_iso None — --dates CLI
     # arg supplies the date list, so the cfg's filters.date stays absent and
     # the scraper falls back to the CLI value per date.
@@ -310,40 +283,6 @@ def _extract_patients(
     return rows, skipped, scraped_count
 
 
-_SCHOOL_TABS = ("belum_pemeriksaan", "sedang_pemeriksaan", "selesai_pemeriksaan")
-
-
-def _extract_school_students(
-    output: dict[str, Any]
-) -> tuple[list[dict], list[dict], int]:
-    """Flatten the CKG-Sekolah scraper output into per-student dicts.
-
-    Output shape: ``{"schools": [{"school": {...}, "classes": [{"class_name",
-    "tabs": {belum_…/sedang_…/selesai_…: [student, ...]}}]}]}``. Each student is
-    the flat dict the scraper already normalized (nik, nama, screening_status,
-    school/class/klaster, born_date, pelayanan_nakes, tatalaksana, _raw_*).
-    Returns (students, skipped, scraped_count).
-    """
-    students: list[dict] = []
-    skipped: list[dict] = []
-    seen = 0
-    for school in output.get("schools") or []:
-        for cls in school.get("classes") or []:
-            tabs = cls.get("tabs") or {}
-            for bucket in _SCHOOL_TABS:
-                for s in (tabs.get(bucket) or []):
-                    seen += 1
-                    nik = (s.get("nik") or "").strip()
-                    if not nik:
-                        skipped.append({
-                            "source_id": str(s.get("reg_id") or ""),
-                            "reason": "missing NIK",
-                        })
-                        continue
-                    students.append(s)
-    return students, skipped, seen
-
-
 _LLM_USAGE_PREFIX = "LLM_USAGE:"
 
 
@@ -353,10 +292,14 @@ def _drain_to_redis(
     log_key: str,
     chan: str,
     usage_buffer: list,
+    markers: set[str] | None = None,
 ) -> None:
     try:
         for raw in stdout:
             line = raw.rstrip("\n").replace("\r", "").replace("\n", " ")
+            # ASIK login breaker: note an exhausted login loop for the caller.
+            if markers is not None and breaker.is_exhausted_line(line):
+                markers.add(breaker.LOGIN_EXHAUSTED_MARKER)
             if line.startswith(_LLM_USAGE_PREFIX):
                 try:
                     usage_buffer.append(json.loads(line[len(_LLM_USAGE_PREFIX):].strip()))
@@ -424,11 +367,21 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
         cred_col = Puskesmas.epus_cred if kind == ScrapeKind.EPUS else Puskesmas.asik_cred
         puskesmas = db.scalar(
             select(Puskesmas)
-            .options(load_only(Puskesmas.id, Puskesmas.epus_url, Puskesmas.asik_url, cred_col))
+            .options(load_only(
+                Puskesmas.id, Puskesmas.epus_url, Puskesmas.asik_url, cred_col,
+                Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason,
+            ))
             .where(Puskesmas.id == job.puskesmas_id)
         )
         if puskesmas is None:
             scrape_job_crud.mark_failed(db, job, "puskesmas not found", datetime.now(UTC))
+            return
+        # ASIK login breaker gate (once per task): paused → never log in.
+        if kind == ScrapeKind.ASIK and puskesmas.asik_login_paused_at is not None:
+            scrape_job_crud.mark_failed(
+                db, job, breaker.paused_message(puskesmas.asik_login_pause_reason),
+                datetime.now(UTC),
+            )
             return
 
         creds = puskesmas_crud.get_cred_decrypted(puskesmas, kind.value)
@@ -467,10 +420,8 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
 
             if kind == ScrapeKind.ASIK:
                 session_dir = _asik_session_dir(job.puskesmas_id)
-            elif kind == ScrapeKind.ASIK_SEKOLAH:
-                session_dir = _asik_sekolah_session_dir(job.puskesmas_id)
 
-            # ASIK and ASIK_SEKOLAH both live on the ASIK portal; only EPUS uses epus_url.
+            # Only EPUS uses epus_url.
             base_url = puskesmas.epus_url if kind == ScrapeKind.EPUS else puskesmas.asik_url
             base_url_full = f"https://{base_url}" if base_url else None
             try:
@@ -500,35 +451,7 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
             cmd = [sys.executable, "-u", "scraper.py", "--output", str(out_path)]
             headless_flag = "--headless" if headless else "--no-headless"
             asik_dates: list[str] = []
-            if kind == ScrapeKind.ASIK_SEKOLAH:
-                # Date-less: the scraper walks every school × class × tab itself.
-                cmd += [headless_flag, "--use-session"]
-                # Resume: skip schools already saved for this puskesmas in the last
-                # 24h (a prior partial run that died/cancelled), so we continue from
-                # where it stopped instead of redoing hours of completed schools.
-                try:
-                    recent = datetime.now(UTC) - timedelta(hours=24)
-                    ordered = db.scalars(
-                        select(SchoolPatient.school_code)
-                        .where(
-                            SchoolPatient.puskesmas_id == job.puskesmas_id,
-                            SchoolPatient.school_code.isnot(None),
-                            SchoolPatient.scraped_at >= recent,
-                        )
-                        .order_by(SchoolPatient.scraped_at.desc())
-                    ).all()
-                    # "-1 school" safety: re-scrape the MOST-RECENTLY-completed school
-                    # (the resume boundary) even though it's saved. A school can be
-                    # saved PARTIAL if some classes were blocked while the session
-                    # stayed alive, so skipping it could miss data; re-scraping just
-                    # rewrites idempotently (keyed by puskesmas+nik+school_year).
-                    newest = ordered[0] if ordered else None
-                    skip_codes = sorted({c for c in ordered if c and c != newest})
-                    if skip_codes:
-                        cmd += ["--skip-schools", ",".join(skip_codes)]
-                except Exception:
-                    log.exception("failed to compute skip-schools; scraping all schools")
-            elif kind == ScrapeKind.ASIK:
+            if kind == ScrapeKind.ASIK:
                 if patient_nik is not None:
                     cmd += ["--nik", patient_nik, headless_flag, "--use-session"]
                 elif job.date_filters:
@@ -634,9 +557,10 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
             )
 
             usage_buffer: list[dict] = []
+            markers: set[str] = set()
             drain_thread = threading.Thread(
                 target=_drain_to_redis,
-                args=(proc.stdout, redis_client, log_key, chan, usage_buffer),
+                args=(proc.stdout, redis_client, log_key, chan, usage_buffer, markers),
                 daemon=True,
             )
             drain_thread.start()
@@ -654,14 +578,6 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
             inserted_progressive = 0
             updated_progressive = 0
             by_date_dir = output_dir / "by_date"
-            # Progressive per-school upsert state for ASIK_SEKOLAH: the scraper
-            # writes OUTPUT_DIR/school_*.json after each completed school. Polling
-            # + committing per school here means a mid-run cancel/crash preserves
-            # every school done so far (the whole-puskesmas run is hours long).
-            consumed_school_files: set[str] = set()
-            school_inserted_progressive = 0
-            school_updated_progressive = 0
-            school_scraped_progressive = 0
             try:
                 cancel_key = _cancel_key(job_id)
                 while proc.poll() is None:
@@ -723,33 +639,6 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
                                 log.exception("progressive upsert failed for iso=%s", iso)
                                 # leave file unconsumed — retry next tick
 
-                    if kind == ScrapeKind.ASIK_SEKOLAH:
-                        for f in sorted(output_dir.glob("school_*.json")):
-                            if f.name in consumed_school_files:
-                                continue
-                            try:
-                                payload = json.loads(f.read_text())
-                            except (json.JSONDecodeError, OSError):
-                                continue  # mid-write — retry next tick
-                            students, _, seen = _extract_school_students(payload)
-                            try:
-                                now_s = datetime.now(UTC)
-                                for s in students:
-                                    res = school_patient_crud.upsert_from_school_scrape(
-                                        db, job.puskesmas_id, s, now_s
-                                    )
-                                    if res == "inserted":
-                                        school_inserted_progressive += 1
-                                    else:
-                                        school_updated_progressive += 1
-                                db.commit()
-                                school_scraped_progressive += seen
-                                consumed_school_files.add(f.name)
-                            except Exception:
-                                db.rollback()
-                                log.exception("progressive school upsert failed for %s", f.name)
-                                # leave file unconsumed — retry next tick
-
                 drain_thread.join(timeout=STDOUT_DRAIN_JOIN_TIMEOUT_SECONDS)
                 if drain_thread.is_alive():
                     log.warning(
@@ -762,6 +651,13 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
                 resource_metrics = sampler.stop()
             usage_snapshot = list(usage_buffer)
             duration = time.monotonic() - t0
+
+            if kind == ScrapeKind.ASIK and breaker.LOGIN_EXHAUSTED_MARKER in markers:
+                try:
+                    breaker.record_login_exhausted(db, job.puskesmas_id)
+                except Exception as exc:
+                    db.rollback()
+                    log.warning("failed to record ASIK login failure: %s", exc)
 
             if llm_config_id_str and usage_snapshot:
                 try:
@@ -822,16 +718,6 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
 
             if cancelled:
                 # route already wrote CANCELLED + finished_at; persist resource metrics separately
-                # Record what the progressive per-school upsert already saved, so a
-                # cancelled school job shows its salvaged counts (the rows ARE in the DB).
-                if kind == ScrapeKind.ASIK_SEKOLAH and consumed_school_files:
-                    try:
-                        job.scraped_count = school_scraped_progressive
-                        job.inserted_count = school_inserted_progressive
-                        job.updated_count = school_updated_progressive
-                        db.commit()
-                    except Exception:
-                        db.rollback()
                 try:
                     if resource_metrics and resource_metrics.get("samples", 0) > 0:
                         scrape_job_crud.set_resource_metrics(db, job, resource_metrics)
@@ -844,15 +730,6 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
                 return
 
             if proc.returncode != 0:
-                # Keep what progressive per-school upsert already saved on a crash.
-                if kind == ScrapeKind.ASIK_SEKOLAH and consumed_school_files:
-                    try:
-                        job.scraped_count = school_scraped_progressive
-                        job.inserted_count = school_inserted_progressive
-                        job.updated_count = school_updated_progressive
-                        db.commit()
-                    except Exception:
-                        db.rollback()
                 try:
                     tail = "\n".join(redis_client.lrange(log_key, -50, -1) or [])
                 except Exception:
@@ -887,36 +764,7 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
                     pass
                 return
 
-            if kind == ScrapeKind.ASIK_SEKOLAH:
-                skipped = []
-                if consumed_school_files:
-                    # Progressive per-school upsert already saved everything during
-                    # the run (and survived a cancel/crash). Just report totals;
-                    # do NOT re-ingest the full out.json.
-                    inserted = school_inserted_progressive
-                    updated = school_updated_progressive
-                    scraped_count = school_scraped_progressive
-                else:
-                    # Fallback: no per-school files were produced/consumed (e.g. an
-                    # older scraper, or nothing scraped) — ingest the final out.json.
-                    students, skipped, scraped_count = _extract_school_students(output)
-                    inserted = 0
-                    updated = 0
-                    now = datetime.now(UTC)
-                    try:
-                        for student in students:
-                            result = school_patient_crud.upsert_from_school_scrape(
-                                db, job.puskesmas_id, student, now
-                            )
-                            if result == "inserted":
-                                inserted += 1
-                            else:
-                                updated += 1
-                        db.commit()
-                    except Exception:
-                        db.rollback()
-                        raise
-            elif job.asik_mandiri_only:
+            if job.asik_mandiri_only:
                 # Mandiri-only backfill: patch the new pemeriksaan_mandiri into
                 # each existing ASIK blob (never clobber Nakes). Patients with no
                 # existing ASIK row are skipped — the backfill only updates rows
@@ -984,6 +832,14 @@ def run_scrape(self, job_id: str, kind_value: str, headless: bool = True) -> Non
                 db, job, scraped_count, inserted, updated, duration, datetime.now(UTC),
                 notes=notes, metrics=resource_metrics,
             )
+            # A mid-scrape re-login that gave up is caught by the scraper (exit 0,
+            # partial data): that run counts as a login failure, not a reset.
+            if kind == ScrapeKind.ASIK and breaker.LOGIN_EXHAUSTED_MARKER not in markers:
+                try:
+                    breaker.record_login_ok(db, job.puskesmas_id)
+                except Exception as exc:
+                    db.rollback()
+                    log.warning("failed to reset ASIK login failures: %s", exc)
             try:
                 redis_client.publish(chan, "__done__")
             except Exception:

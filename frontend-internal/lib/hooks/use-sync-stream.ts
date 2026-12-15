@@ -1,10 +1,8 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { API_URL } from "@/lib/env";
 import { readAuth } from "@/lib/auth/storage";
-import { syncKeys } from "./use-sync";
+import { syncKeys } from "@/features/sync/use-sync-jobs";
 
 export type StreamStatus =
   | "idle"

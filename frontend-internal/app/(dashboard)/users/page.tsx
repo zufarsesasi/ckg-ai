@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -115,7 +113,7 @@ export default function UsersPage() {
               <TableRow key={u.id}>
                 <TableCell className="font-medium">{u.full_name}</TableCell>
                 <TableCell className="text-[var(--muted-foreground)]">
-                  {u.email}
+                  {u.email ?? u.username ?? "—"}
                 </TableCell>
                 <TableCell>{u.puskesmas_name}</TableCell>
                 <TableCell>
@@ -181,7 +179,7 @@ export default function UsersPage() {
         onOpenChange={(v) => !v && setDeleting(null)}
         title="Delete user?"
         description={
-          deleting ? `${deleting.email} will be deleted.` : undefined
+          deleting ? `${deleting.email ?? deleting.username ?? deleting.full_name} will be deleted.` : undefined
         }
         confirmLabel="Delete"
         destructive

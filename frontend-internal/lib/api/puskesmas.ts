@@ -4,6 +4,7 @@ import {
   PuskesmasOut,
   PuskesmasDetailOut,
   CredOut,
+  AsikCredStatus,
   type Puskesmas,
   type PuskesmasDetail,
   type PuskesmasCreateInput,
@@ -35,7 +36,6 @@ export async function updatePuskesmas(
 ): Promise<PuskesmasDetail> {
   const payload: Record<string, unknown> = {};
   if (input.name !== undefined) payload.name = input.name;
-  if (input.epus_url !== undefined) payload.epus_url = input.epus_url;
   if (input.asik_url !== undefined) payload.asik_url = input.asik_url;
   if (input.asik_default_alamat !== undefined)
     payload.asik_default_alamat = input.asik_default_alamat;
@@ -64,4 +64,10 @@ export async function clearCredentials(id: string, kind: CredKind): Promise<void
 export async function decryptCredentials(id: string, kind: CredKind) {
   const { data } = await http.post(`/puskesmas/${id}/credentials/${kind}/decrypt`);
   return CredOut.parse(data);
+}
+
+/** Clear the ASIK login pause + failure counter without re-entering creds. */
+export async function resumeAsikLogin(id: string): Promise<AsikCredStatus> {
+  const { data } = await http.post(`/puskesmas/${id}/asik-login/resume`);
+  return AsikCredStatus.parse(data);
 }

@@ -1,0 +1,87 @@
+"""Staff-facing sync failure reasons: every known failure maps to a plain sentence,
+and anything unknown falls back to a generic line — never the raw technical text."""
+
+import pytest
+
+from app.models.sync_job import SyncStatus
+from app.services import asik_login_breaker as breaker
+from app.services.sync_failure_reason import failure_reason
+
+F = SyncStatus.FAILED
+
+
+@pytest.mark.parametrize(
+    ("msg", "expected_start"),
+    [
+        (breaker.paused_message(None), "Login ASIK dijeda"),
+        (f"exit=1\n...\n{breaker.LOGIN_EXHAUSTED_MARKER}\n...", "Login ASIK gagal"),
+        ("RuntimeError: Login failed after 20 CAPTCHA attempts.", "Login ASIK gagal"),
+        ("asik credentials not set", "Kredensial ASIK belum diisi"),
+        ("[SKIP:not_found] NIK 123 tidak ada", "Pasien belum terdaftar di ASIK"),
+        ("NIK 3321 not found on ASIK", "Pasien belum terdaftar di ASIK"),
+        ("[SKIP:year_mismatch] 2025 vs 2026", "Skrining pasien di ASIK berbeda tahun"),
+        ("patient has no merged_data (sync requires ...)", "Data kunjungan belum selesai"),
+        ("sync subprocess exceeded 900s wall clock — killed", "Pengisian ASIK terlalu lama"),
+    ],
+)
+def test_known_failures_map_to_plain_reason(msg, expected_start):
+    assert failure_reason(F, msg, None).startswith(expected_start)
+
+
+def test_unknown_failure_never_leaks_raw_text():
+    raw = "Traceback /app/secret/path.py line 3 KeyError: 'x'"
+    reason = failure_reason(F, raw, None)
+    assert reason.startswith("Gangguan teknis")
+    assert "/app" not in reason and "KeyError" not in reason
+    assert failure_reason(F, None, None).startswith("Gangguan teknis")
+
+
+def test_non_failures():
+    assert failure_reason(SyncStatus.SUCCESS, None, 0) is None
+    assert failure_reason(SyncStatus.SUCCESS, None, None) is None
+    assert failure_reason(SyncStatus.SUCCESS, None, 2) == "2 form gagal diisi."
+    assert failure_reason(SyncStatus.RUNNING, "anything", None) is None
+    assert failure_reason(SyncStatus.PENDING, None, None) is None
+    assert failure_reason(SyncStatus.CANCELLED, None, None) == "Dibatalkan oleh admin."
+
+
+# --- list endpoint: staff never receive the raw technical message ---------------
+import uuid  # noqa: E402
+from datetime import UTC, datetime  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from app.api.deps import Principal  # noqa: E402
+from app.api.pagination import PageParams  # noqa: E402
+from app.api.routes import sync as sync_routes  # noqa: E402
+from app.models.scrape_job import TriggererType  # noqa: E402
+
+
+def _fake_job(puskesmas_id):
+    now = datetime.now(UTC)
+    return SimpleNamespace(
+        id=uuid.uuid4(), puskesmas_id=puskesmas_id, patient_id=uuid.uuid4(),
+        status=SyncStatus.FAILED, triggered_by_id=uuid.uuid4(),
+        triggered_by_type=TriggererType.CRON, celery_task_id=None,
+        forms_total=3, forms_succeeded=0, forms_failed=0, forms_skipped=0,
+        duration_seconds=1.0, cpu_avg_pct=None, cpu_peak_pct=None,
+        mem_avg_mb=None, mem_peak_mb=None, resource_samples=None, notes=None,
+        started_at=now, finished_at=now,
+        error_message="exit=1\n/app/scrapers/asik/x.py\nASIK_LOGIN_EXHAUSTED",
+        created_at=now, updated_at=now,
+        puskesmas=SimpleNamespace(name="P"), patient=SimpleNamespace(nama="N", nik="1"),
+    )
+
+
+@pytest.mark.parametrize(("typ", "hidden"), [("user", True), ("admin", False)])
+def test_list_hides_raw_error_from_staff_only(monkeypatch, typ, hidden):
+    pid = uuid.uuid4()
+    job = _fake_job(pid)
+    monkeypatch.setattr(sync_routes, "paginate", lambda db, stmt, params: ([job], 1, 1))
+    page = sync_routes.list_jobs(
+        params=PageParams(page=1, size=20), puskesmas_id=None, patient_id=None,
+        job_status=None, db=None,
+        principal=Principal(typ=typ, id=uuid.uuid4(), puskesmas_id=pid if typ == "user" else None),
+    )
+    item = page.items[0]
+    assert item.failure_reason == "Login ASIK gagal. Periksa Kredensial ASIK."
+    assert (item.error_message is None) is hidden

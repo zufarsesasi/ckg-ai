@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, LargeBinary
+from sqlalchemy import DateTime, Integer, LargeBinary, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -20,6 +20,34 @@ class Puskesmas(UUIDPKMixin, TimestampMixin, SoftDeleteMixin, Base):
     asik_url: Mapped[str | None] = mapped_column(nullable=True)
     epus_cred: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     asik_cred: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    # SIMPUS (SIDAK-BE) source: full API base URL incl. path prefix (prod uses
+    # /simpus-api), and the Basic credential {email: username, password: token}
+    # for its `ckgpull/kunjungan` read endpoint. See app/tasks/simpus.py.
+    simpus_api_url: Mapped[str | None] = mapped_column(nullable=True)
+    simpus_cred: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    # SIMPUS id_puskesmas, set by the SIMPUS pull from the ckgpull response's
+    # top-level "id_puskesmas". The SSO launch token's puskesmas_id must match it.
+    simpus_puskesmas_id: Mapped[int | None] = mapped_column(
+        Integer, unique=True, nullable=True
+    )
+
+    # Audit of the last ASIK credential set / clear (internal admin, or the
+    # puskesmas' own staff via /me/puskesmas/asik-credential). Display label.
+    asik_cred_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    asik_cred_updated_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # ASIK login breaker (app/services/asik_login_breaker.py): consecutive ASIK
+    # jobs whose login loop was exhausted; at the threshold logins are paused
+    # (paused_at non-NULL) until the credential is set / cleared or an admin
+    # resumes. Never load asik_cred just to read these.
+    asik_login_failures: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0
+    )
+    asik_login_paused_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    asik_login_pause_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Default domicile for the ASIK "create new patient" flow: ePus has only a
     # free-text address and the ASIK registration step-2 "Alamat Domisili" is a

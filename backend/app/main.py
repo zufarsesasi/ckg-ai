@@ -8,28 +8,16 @@ from app.api.routes import (
     admin_auth,
     asik_locations,
     auth,
-    bayi_report,
-    chatbot,
     cron_backfill,
     cron_config,
     cron_run,
-    dm_report,
-    gdp_report,
-    hipertensi_report,
-    lipid_report,
     llm,
-    loop_runs,
-    mapping,
+    me,
     merge,
     merge_conflicts,
-    obesitas_report,
     patients,
     prod_auth,
     puskesmas,
-    report,
-    report_dashboards,
-    school_cron_config,
-    school_patients,
     scrape,
     stats,
     sync,
@@ -93,14 +81,12 @@ async def _security_headers(request: Request, call_next) -> Response:
 app.include_router(admin_auth.router)
 app.include_router(prod_auth.router)
 app.include_router(auth.router)
+app.include_router(me.router)
 app.include_router(puskesmas.router)
 app.include_router(asik_locations.router)
 app.include_router(users.router)
 app.include_router(patients.router)
-app.include_router(school_patients.router)
-app.include_router(school_cron_config.router)
 app.include_router(scrape.router)
-app.include_router(loop_runs.router)
 app.include_router(merge.router)
 app.include_router(merge_conflicts.router)
 app.include_router(sync.router)
@@ -109,16 +95,6 @@ app.include_router(stats.router)
 app.include_router(cron_config.router)
 app.include_router(cron_run.router)
 app.include_router(cron_backfill.router)
-app.include_router(mapping.router)
-app.include_router(gdp_report.router)
-app.include_router(hipertensi_report.router)
-app.include_router(dm_report.router)
-app.include_router(lipid_report.router)
-app.include_router(obesitas_report.router)
-app.include_router(bayi_report.router)
-app.include_router(report.router)
-app.include_router(report_dashboards.router)
-app.include_router(chatbot.router)
 
 
 @app.get("/health")

@@ -244,6 +244,12 @@ def login(page: Page, base_url: str, credentials: dict, *,
             return captcha_duration
 
         console.print("  [yellow]Still on login page — CAPTCHA may have been wrong.[/yellow]")
+        # Backend telemetry (ASIK login breaker): ASIK's wording for a wrong
+        # password vs a wrong CAPTCHA is unknown, so log the modal verbatim.
+        # Plain print, one line — rich would wrap it and parse [..] as markup.
+        modal_text = _read_post_submit_modal_text(page)
+        if modal_text:
+            print(f"ASIK_LOGIN_MODAL: {modal_text}", flush=True)
         if attempt < max_attempts:
             # Failed submit pops a "Belum berhasil masuk" modal with a backdrop
             # overlay. Without dismissing, the next attempt's submit_btn.click()
@@ -252,6 +258,8 @@ def login(page: Page, base_url: str, credentials: dict, *,
             _dismiss_post_submit_modal(page)
             _refresh_captcha(page)
 
+    # Backend marker (ASIK login breaker counts runs that print this line).
+    print("ASIK_LOGIN_EXHAUSTED", flush=True)
     raise RuntimeError(f"Login failed after {max_attempts} CAPTCHA attempts.")
 
 
@@ -643,6 +651,19 @@ def _screenshot_looks_blank(path) -> bool:
         return stddev < 10.0
     except Exception:
         return False
+
+
+def _read_post_submit_modal_text(page: Page) -> str:
+    """Text of the failed-submit modal (see _dismiss_post_submit_modal), on one
+    line; "" when none is shown or it can't be read. Never waits or raises."""
+    try:
+        text = page.evaluate("""() => {
+            const el = document.querySelector('div[class*="backdrop-blur"]');
+            return el ? (el.innerText || '') : '';
+        }""")
+    except Exception:
+        return ""
+    return " ".join(str(text or "").split())[:500]
 
 
 def _dismiss_post_submit_modal(page: Page) -> bool:

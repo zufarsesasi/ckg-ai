@@ -40,7 +40,9 @@ class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    email: EmailStr
+    # SIMPUS SSO users have no email; they carry their SIMPUS username instead.
+    email: EmailStr | None
+    username: str | None = None
     full_name: str
     puskesmas_id: uuid.UUID
     puskesmas_name: str
@@ -52,7 +54,8 @@ class UserMeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    email: EmailStr
+    email: EmailStr | None
+    username: str | None = None
     full_name: str
     puskesmas_id: uuid.UUID
     puskesmas_name: str

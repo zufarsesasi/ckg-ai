@@ -1,32 +1,27 @@
-"use client";
-
-import { use } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate, useParams } from "react-router";
 import { Upload, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { PatientActionBar } from "@/components/patients/patient-action-bar";
-import { PatientDetail } from "@shared/patients/components/patient-detail";
-import { usePatient } from "@shared/patients/use-patients";
+import { PatientDetail } from "@/features/patients/components/patient-detail";
+import { usePatient } from "@/features/patients/use-patients";
 import { useStartCreateAsik, useStartSyncAsik } from "@/lib/hooks/use-sync";
 import { asApiError } from "@/lib/api/client";
+import { useCanManage } from "@/lib/hooks/use-is-admin";
 
-export default function PatientDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
+export default function PatientDetailPage() {
+  const { id } = useParams() as { id: string };
   const patient = usePatient(id);
-  const router = useRouter();
+  const navigate = useNavigate();
   const startSync = useStartSyncAsik();
   const startCreate = useStartCreateAsik();
+  const canManage = useCanManage();
 
   const handleSyncAsik = async () => {
     try {
       const job = await startSync.mutateAsync({ patientId: id });
       toast.success("Sync ASIK dimulai");
-      router.push(`/sync-jobs/${job.id}`);
+      navigate(`/sync-jobs/${job.id}`);
     } catch (err) {
       toast.error(asApiError(err).message);
     }
@@ -36,7 +31,7 @@ export default function PatientDetailPage({
     try {
       const job = await startCreate.mutateAsync({ patientId: id });
       toast.success("Pendaftaran ke ASIK dimulai");
-      router.push(`/sync-jobs/${job.id}`);
+      navigate(`/sync-jobs/${job.id}`);
     } catch (err) {
       toast.error(asApiError(err).message);
     }
@@ -58,14 +53,15 @@ export default function PatientDetailPage({
     !!p &&
     p.match_status === "epus_only" &&
     p.epus_tandai_ckg === true &&
-    p.has_epus_data &&
+    (p.has_epus_data || p.has_simpus_data) &&
     !p.has_merged_data;
 
   return (
     <PatientDetail
       id={id}
       actions={
-        p ? (
+        // Read-only roles (prod admin, puskesmas staff) get no action bar.
+        p && canManage ? (
           <>
             <PatientActionBar patient={p} />
             {canSync && (
@@ -76,7 +72,7 @@ export default function PatientDetailPage({
                 title={
                   p.has_merged_data
                     ? "Sync merged_data ke ASIK"
-                    : "Sync data EPUS-saja (dikonversi otomatis ke bentuk ASIK) ke ASIK"
+                    : "Sync data SIMPUS-saja (dikonversi otomatis ke bentuk ASIK) ke ASIK"
                 }
               >
                 <Upload className="h-4 w-4" />

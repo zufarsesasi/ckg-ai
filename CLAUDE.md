@@ -126,9 +126,9 @@ A global SQLAlchemy event listener in `backend/app/core/soft_delete.py` auto-inj
 - **UPDATEs / DELETEs / raw SQL**: auto-filter does NOT apply — add `Model.deleted_at.is_(None)` to `.where(...)` explicitly.
 - **Bypass**: use `.execution_options(include_deleted=True)` only when soft-deleted rows are intentionally wanted.
 
-## 7. Frontend Conventions (Next.js + TanStack Query)
+## 7. Frontend Conventions (Vite + React Router + TanStack Query)
 
-Stack: Next.js (App Router) + TypeScript + Tailwind v4 + TanStack Query v5 + zod + react-hook-form. Lives in `/frontend-internal`.
+Stack: Vite + React Router (client-only SPA, routes in `src/router.tsx`) + TypeScript + Tailwind v4 + TanStack Query v5 + zod + react-hook-form. Lives in `/frontend-internal`.
 
 ### 7.1 Cache-update over refetch
 Mutations MUST update the TanStack Query cache directly in `onSuccess`. Do NOT call `invalidateQueries` or `refetch` to "just refresh the list" after a CRUD mutation. Allowed exceptions:
@@ -147,8 +147,8 @@ onSuccess: (created) => {
 
 ### 7.2 Lazy data fetching
 - Queries live inside the page component that needs them — never in `(dashboard)/layout.tsx` or above.
-- The dashboard layout fires only `GET /admin/auth/me` (cached `staleTime: Infinity`).
-- Sidebar `<Link>` uses `prefetch={false}` — navigation is the only fetch trigger.
+- The dashboard layout fires only the `me` endpoint of the session's pool (`useMe()`, cached `staleTime: Infinity`).
+- Sidebar `<Link>`s never prefetch (React Router's default; don't add `prefetch`) — navigation is the only fetch trigger.
 - For lists rendered on demand (form selects, etc.), pass `enabled` to gate the query on the open state.
 - No polling. Status comes from SSE; one final invalidate on terminal event.
 
@@ -162,8 +162,8 @@ List queries take `{ page, size }` in their key and use `placeholderData: keepPr
 react-hook-form + zod resolver. Schemas live in `lib/api/types.ts` next to the API type so one definition drives both runtime validation and TypeScript inference (`z.infer<typeof X>`). Reset form on dialog open via `useEffect`, not on render.
 
 ### 7.6 Auth & API client
-- JWT stored in `localStorage["ckg.auth"]` as `{ token, exp }`. Read via `useAuth()` from the zustand store hydrated by `useAuthHydration()` in the providers.
-- Single axios instance in `lib/api/client.ts` attaches `Authorization: Bearer <token>`. On 401 it clears auth and redirects to `/login`.
+- JWT stored in `localStorage["ckg.auth"]` as `{ token, exp, kind }` (see §7.15). Read via `useAuth()` from the zustand store hydrated by `useAuthHydration()` in the providers.
+- Single axios instance in `lib/api/client.ts` attaches `Authorization: Bearer <token>`. On 401 it clears auth and redirects to `/login` (kind `"user"`: to `SIMPUS_URL`, §7.15).
 - Per-resource API modules in `lib/api/*.ts` parse responses through zod. Never call `axios` directly from a component.
 
 ### 7.7 Error responses (one shape, many messages)
@@ -183,14 +183,14 @@ Use the native `EventSource` with `?token=<JWT>` query param (the backend reads 
 
 ### 7.9 Performance rules (Vercel React best-practices)
 - No barrel imports (`bundle-barrel-imports`) — import directly from the file.
-- `next/dynamic` for heavy charts and rarely-rendered widgets (`bundle-dynamic-imports`); see `app/(dashboard)/llm-logs/page.tsx` for `UsageChart`.
+- `React.lazy` + `<Suspense>` for heavy charts and rarely-rendered widgets (`bundle-dynamic-imports`); see `app/(dashboard)/llm-logs/page.tsx` for `UsageChart`. Pages are code-split per route via `lazy` in `src/router.tsx`.
 - Stable query keys via the factory; memoize the query object with `useMemo` when it depends on multiple inputs.
 - Functional `setState` (`rerender-functional-setstate`).
 - No components defined inside other components (`rerender-no-inline-components`).
 - Don't subscribe to state only used in callbacks (`rerender-defer-reads`) — read from the zustand store with a selector.
 
 ### 7.10 File layout
-- `app/` — routing only. Pages stay thin and compose components.
+- `app/` — page components (the folder names mirror the URLs); `src/router.tsx` is the one route table that maps paths to them. Pages stay thin and compose components.
 - `components/ui/` — primitive UI (buttons, inputs, dialogs).
 - `components/<domain>/` — domain-specific composites (e.g. `puskesmas/`, `scrape/`).
 - `components/common/` — cross-cutting: `PageHeader`, `Pagination`, `ConfirmDialog`, `EmptyState`, `ErrorState`.
@@ -201,7 +201,7 @@ Use the native `EventSource` with `?token=<JWT>` query param (the backend reads 
 ### 7.11 What NOT to do
 - Don't add a global `<Toaster />` per page; it's already mounted once in `app/providers.tsx`.
 - Don't put TanStack Query hooks behind another wrapper hook unless reuse is real.
-- Don't add server actions or RSC fetching — every API call goes through the client (CORS-allowlisted FastAPI on :8000).
+- There is no frontend server: the build is static files served by nginx (`frontend-internal/nginx/`). Every API call goes from the browser to the CORS-allowlisted FastAPI on :8000 — don't add an SSR / Node server or a proxy layer.
 - Don't read tokens from cookies — backend expects `Authorization` header (or `?token=` for SSE).
 
 ### 7.12 List filter state in zustand (no URL params)
@@ -271,6 +271,99 @@ When a selected id may not be in the loaded pages (edit forms, persisted filters
   placeholder="Select…"
 />
 ```
+
+### 7.15 Roles in the one app
+
+One app, three login pools. The login page has a role selector with only
+**Pemantau** and **Admin** — no fallback chain across pools, because the password
+pools share one login rate-limit key (email+IP). Puskesmas staff never use the
+login page (see "Petugas sign in only via SIMPUS" below).
+
+| Role | Pool | Can do |
+|---|---|---|
+| `internal` admin | `/admin/auth/*` | full management; lands on `/dashboard` |
+| `prod` admin ("Pemantau") | `/prod/auth/*` | read-only, all puskesmas |
+| `user` ("Petugas Puskesmas") | `POST /auth/simpus-sso` only | read-only, own puskesmas only (backend scopes every read) — one write exception, below |
+
+- JWT `typ` cannot tell internal from prod (both `"admin"`), so
+  `lib/auth/storage.ts` stores `kind` alongside the token. A stored session
+  without `kind` = logged out.
+- `canOpen(kind, pathname)` in `lib/auth/roles.ts` is the **one** list of routes
+  read-only roles may open (`/patients`, `/merge-conflicts`, the `/sync-jobs`
+  list — not `/sync-jobs/[id]`). It drives both the sidebar and
+  `components/auth/role-guard.tsx` (redirects to `homeFor(kind)`). New page for
+  read-only roles → add it there, nowhere else.
+- `useIsAdmin()` (`lib/hooks/use-is-admin.ts`) = sees all puskesmas
+  (internal | prod); drives puskesmas filters. `useCanManage()` = internal only;
+  gate **every** action button (scrape / merge / sync / ASIK create / manage) on it.
+- UI gating is cosmetic; the backend is the real guard. Action endpoints use
+  `get_internal_admin_principal`. Read endpoints a user may hit use
+  `get_principal` / `get_dashboard_principal` and scope to own puskesmas.
+  `tests/test_security_hardening.py` pins `_EXPECTED_PROD_SURFACE`,
+  `_EXPECTED_USER_SURFACE` and `test_action_endpoints_require_internal_admin` —
+  a new endpoint reachable by prod/user must be added there deliberately.
+- **The ONE petugas write** (decided 2026-12-15): a `user` may set / replace /
+  clear — **write-only, never view** — the ASIK credential of their **own**
+  puskesmas: `GET|PUT|DELETE /me/puskesmas/asik-credential`
+  (`routes/me.py`, `get_current_user_id`; puskesmas from the user row, never the
+  URL; admin tokens → 403). Responses are `AsikCredStatus` (has_credential,
+  audit, breaker) and never carry the credential. No SIMPUS/ePus credential, no
+  cron, no scrape for petugas. Pinned by `_USER_WRITE_EXCEPTIONS` in
+  `test_security_hardening.py` — do not add a second user write without an
+  explicit decision.
+- **ASIK login breaker** (`app/services/asik_login_breaker.py`): the scraper's
+  login loop prints `ASIK_LOGIN_EXHAUSTED` when it gives up (and
+  `ASIK_LOGIN_MODAL: <text>` per failed submit, to learn ASIK's wording). Each
+  ASIK scrape / sync / create run that printed it bumps
+  `puskesmas.asik_login_failures`; at 2 ASIK logins are **paused**
+  (`asik_login_paused_at`) — tasks fail with `Login ASIK dijeda: …` without
+  launching a browser, `cron.advance` fails ASIK/SYNC/CREATE steps, batches stop
+  at the first exhausted login. A successful job resets the counter (not the
+  pause). Every ASIK credential set/clear (admin or petugas) writes
+  `asik_cred_updated_at/_by`, clears the breaker and deletes that puskesmas'
+  saved ASIK session dir. Internal admin can lift a pause without new creds:
+  `POST /puskesmas/{id}/asik-login/resume`.
+- Base path is build-time: `VITE_BASE_PATH` (default `/admin`, set once in
+  `vite.config.ts` as Vite `base`; `BASE_PATH` in `lib/env.ts` = router
+  `basename`). The image's nginx config is rendered with the same value, so
+  serving and bundle can't disagree. Target deploy `https://simpus.app/ckg-bot`
+  builds with `/ckg-bot`. Never hardcode `/admin` in client code
+  (`window.location` etc.); React Router's `<Link>` / `navigate` apply the
+  basename automatically.
+- Build env names: the root `.env` / compose keep the old keys
+  `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_BASE_PATH` / `NEXT_PUBLIC_SIMPUS_URL`;
+  `docker-compose.yml` maps them onto the Dockerfile's `VITE_API_URL` /
+  `VITE_BASE_PATH` / `VITE_SIMPUS_URL` build args. Code reads only `VITE_*`.
+  Don't rename the `.env` keys (prod `.env` is add-only, §13).
+
+**Petugas sign in only via SIMPUS** (`backend/app/core/simpus_sso.py`,
+`routes/auth.py`, `frontend-internal/app/sso/page.tsx`):
+
+- Flow: SIDAK-FE menu **"CKG Bot"** (SIMPUS `id_role` 3 only) → SIDAK-BE
+  `POST ckgbot/launch` mints a 60 s one-time RS256 token → `<base>/sso#token=…` →
+  `/sso` strips the hash, `POST /auth/simpus-sso` → normal `typ="user"` token,
+  8 h (`USER_SESSION_TTL_MINUTES`). The backend checks sig/alg/iss/aud/exp,
+  role == 3, and `jti` replay (Redis, fails closed), then upserts the `users`
+  row by `simpus_user_id`.
+- `POST /auth/login` (staff password) returns **403**. A user created with a
+  password is a dead account. **Revoke** a staff user = soft-delete its `users`
+  row (SSO refuses soft-deleted users; there is no un-delete route).
+- **Never** reuse SIMPUS's own JWT / `secret_key` or relay SIMPUS passwords (its
+  login response carries PCare/SatuSehat secrets; its JWT is HS256 on
+  `secret_key`). Key pair: private in SIDAK-BE
+  `application/config/ckg_sso_private.pem` (+ `ckg_sso.php`, both gitignored);
+  public in ckg-ai `backend/sso/simpus_sso_public.pem` (gitignored, mounted
+  read-only at `/app/sso`, `SIMPUS_SSO_PUBLIC_KEY_FILE`). One pair per
+  environment. Missing key → the endpoint answers 503, nothing else breaks. The
+  key is cached per process: rotating it needs a backend restart.
+- Puskesmas mapping is automatic: SIDAK-BE `ckgpull/kunjungan` returns
+  `id_puskesmas`; the SIMPUS pull stores `puskesmas.simpus_puskesmas_id`
+  (`record_simpus_puskesmas_id` in `tasks/simpus.py` — set only when NULL, never
+  silently overwritten). Unmapped → SSO 403 "Puskesmas belum terhubung ke CKG
+  Bot", i.e. **run a SIMPUS pull for a puskesmas before its staff can sign in.**
+- Frontend: kind `"user"` goes to `SIMPUS_URL` (`VITE_SIMPUS_URL`,
+  build-time, default `"/"` = SIMPUS root on simpus.app) on 401 and on logout —
+  never to `/login`.
 
 ## 8. Never write N+1 queries
 
@@ -360,168 +453,47 @@ its `RESEARCH_STATUS.md` (`.claude/skills/ckg-form-research/RESEARCH_STATUS.md`)
 When you change a converter or anything under `backend/app/`: **restart the Celery worker**
 and **re-merge** affected patients with `force_remerge` (see project memory).
 
-## 10. Chatbot knowledge packs (`chatbot/`)
+## 10. Scope: SIMPUS → ASIK single entry (what was removed, and why)
 
-frontend-dashboard ships an explainer chatbot whose ONLY knowledge is
-`chatbot/knowledge/*.md` (Indonesian, fact-only; composed with
-`chatbot/system.md` per `chatbot/manifest.json`). The packs are a distillation
-of the code — never write a rule there from general knowledge; **the code
-always wins** (client-feedback changes often ship without a docs update).
+Since 2026-12-14 this app has one job: puskesmas staff enter a CKG visit **once,
+in SIMPUS**, and ckg-ai fills ASIK from it (cron: SIMPUS pull → ASIK scrape →
+merge → sync → create). ePuskesmas code stays only as a reference.
 
-**Whenever you change any logic, label, threshold, feature, page, or on-screen
-copy that the chatbot describes, update the affected `chatbot/knowledge/*.md`
-pack IN THE SAME change.** The chatbot is live for clients: if the code and the
-packs disagree, users get wrong answers about what they see on screen, and that
-confusion is the whole failure mode this rule exists to prevent. This is
-**behavior-driven, not hash-driven** — the `knowledge.lock.json` hash-lock below
-only catches edits to *pinned* sources, but a pack can also describe a
-NON-pinned file (e.g. a patient-detail component) and go stale silently. Do not
-rely on the lock alone: if you touched anything a pack talks about (backend
-logic, a route, a threshold/band, a filter, a UI label/layout/flow), open that
-pack and reconcile every claim — and keep the three surfaces that share this
-content in sync (the pack, the "Cara Membaca" formula card, the Excel "Formula &
-Logika" sheet). `manifest.json` maps page → packs when you're unsure which pack.
+Removed in that refocus — do not reintroduce without an explicit decision:
+the disease registries / Kertas Kerja (hipertensi, DM, dislipidemia, obesitas,
+bayi kuning), the GD Puasa report, the HT/DM dashboards, the explainer chatbot
+(`chatbot/`), the loop agent (`loop-agent/`), CKG Sekolah (`asik_sekolah`), the
+visit summary and the mapping-reference page. Their DB tables / columns were
+deliberately left in place (dropping them destroys data); the code no longer
+reads them.
 
-**It triggers more often than you think.** Assume you owe the packs an update if
-your change touches any of these — this is the list people skip:
-
-- a **user-visible string** in either app: a chart/card/page title, an axis or
-  legend label, a button, a tooltip, an empty/error message;
-- a **number the bot quotes**: a threshold, a band, a denominator, a percentage
-  base, a date floor, a cache TTL;
-- **what a chart plots** — swapping a Y axis from absolute counts to a share
-  changes what the bot must say about it, even though no backend code moved;
-- a **page**: added, removed, renamed, re-routed (then also do the 4-step
-  route wiring in `frontend-dashboard/AGENTS.md` — the page key is a strict enum
-  in THREE places);
-- **filters, ordering, or gating** that change which rows a user sees;
-- **moving a described file** — including into `frontend-shared/`. The claim did
-  not change, but its pin did (§11.6, §12.3).
-
-A pure refactor usually changes no claim — still re-read the pack, because
-"usually" is doing real work in that sentence.
-
-If you change ANY pinned source file (`chatbot/knowledge.lock.json` lists
-them — the hipertensi registry scan, report routes, dashboard scan/cards, the
-formula card, the dashboard/registry pages, the shared charts + charts grid):
-
-1. Re-read the affected pack(s) and update any claim that changed (a pure
-   refactor changes the hash but usually no claims — still re-check).
-2. Re-bless: `cd backend && python scripts/bless_chatbot_knowledge.py`
-3. `pytest tests/test_chatbot_knowledge.py` must pass (hash lock +
-   byte-identical label/threshold greps). Commit pack + lock in the same PR.
-
-**⛔ Steps 2–3 are NOT optional, and editing the pack prose is NOT a substitute
-for them.** The lock stores each pinned file's *content hash*; touching the source
-file — even a pure refactor, even while correctly reconciling the pack — changes
-that hash. Skip the re-bless and `test_pinned_sources_match_lock` lands **RED on
-master and stays red until someone else re-blesses**, blocking everyone's CI.
-**This has happened:** the 2026-07-21 Hipertensi chart-2 Y-axis revert edited two
-pinned chart files and reconciled `dashboard.md`, but never re-blessed — master
-shipped red. So: after ANY edit to a pinned source, **run step 3 and watch it pass
-before you commit.** `knowledge.lock.json` (the refreshed lock) MUST be in the same
-commit as the source change. If a pinned file moved/renamed, its pin path moves too
-(§11.6, §12.3).
-
-Keep the packs in sync with the user-facing "Cara Membaca Kertas Kerja Ini"
-card and the Excel "Formula & Logika" sheet — the bot must never contradict
-what is on screen. Full contract: `chatbot/README.md`.
+Read-only roles (Petugas Puskesmas / Pemantau, §7.15) see only: patient
+monitoring, Conflict Analysis, and sync progress. The internal admin sees
+everything. Sole exception: petugas may set / clear (write-only) their own
+puskesmas' ASIK credential, guarded by the ASIK login breaker (§7.15).
 
 ---
 
-## 11. `frontend-shared/` — two apps, ONE source (read before touching any UI)
+## 11. One frontend (frontend-dashboard and frontend-shared were removed)
 
-There are two Next.js apps: **frontend-internal** (admin) and **frontend-dashboard**
-(client). Most of what they show is the same. `frontend-shared/` exists so that
-sameness is written **once**. Full mechanism + host contract:
-**`frontend-shared/README.md` — read it before your first edit here.**
+Since 2026-12-15 there is **one** frontend app: `frontend-internal/` (a Vite +
+React Router SPA; Next.js until the same day), serving all
+three roles (§7.15). `frontend-dashboard/` (the client app) and `frontend-shared/`
+(synced into each app as `_shared/` via `sync-shared`, imported as `@shared/*`)
+are gone. What they shared now lives in `frontend-internal/features/patients/`
+and `frontend-internal/features/sync/`, imported as `@/features/...`. Deploy
+builds one frontend image; the `frontend-dashboard` compose service is gone.
 
-### 11.1 The rule
+- **Do not reintroduce a second app** or any sync/copy/symlink mechanism
+  between frontends. One screen, one file.
+- **Role differences are handled by `canOpen` / `useCanManage`** (§7.15), not
+  by forking a page or component per role. If a role needs a different view,
+  branch inside the one component or inject a slot; never copy it.
 
-> **If both apps show it, it lives in `frontend-shared/`. No exceptions.**
-
-Before you write or edit a component, hook, store, api module, type, or a
-user-visible string in either app, answer one question:
-
-> *Does the other app show this too?*
-
-- **Yes** → write it in `frontend-shared/`, import it from both apps. Even if
-  only one app needs it *today* and the other is "a follow-up".
-- **No** → it stays in that app.
-- **Unsure** → it goes in `frontend-shared/`. Pulling something back out to one
-  app later is cheap; hunting two drifted copies later is not.
-
-### 11.2 The tell: you are about to make the same edit twice
-
-**If you catch yourself applying the same change to both
-`frontend-dashboard/…` and `frontend-internal/…`, STOP.** That is not "keeping
-them in sync" — that is the bug this directory exists to prevent. Go move the
-code to `frontend-shared/` and make the edit once.
-
-A block that is byte-identical in both apps is a **defect**, not a coincidence.
-It does not matter that the copies agree right now. They agree until the next
-edit, and then one ships a change the other silently doesn't — the client app
-and the admin app show different numbers for the same metric, and nobody finds
-out until a client asks.
-
-### 11.3 Extracting the leaf is NOT single-sourcing
-
-The thing that drifts is the **call site**, not the leaf component. If you lift a
-small presentational helper into `frontend-shared/` but leave the code that
-*configures* it — the titles, colours, nouns, denominators, thresholds, copy —
-copy-pasted in both apps, you have moved 12 lines and left the 110 lines that
-actually drift. **Share the whole rendered unit** (the card, the grid, the
-section), so that a title or a denominator exists in exactly one file.
-
-Corollary: **do not leave a copy behind.** Once something is in
-`frontend-shared/`, the per-app copy is stale code — delete it in the same
-change, along with any import/helper your deletion orphaned.
-
-### 11.4 What legitimately stays per-app
-
-Only these. Anything else is duplication looking for an excuse:
-
-- **Host-contract primitives** — `@/components/ui/*`, `@/components/common/*`,
-  `@/lib/api/client`, `@/lib/utils`, the hooks listed in the README. Both apps
-  keep their own at identical paths; shared code imports them via `@/`.
-- **App-specific chrome and behavior** — the internal action bar / Show-browser /
-  Sync buttons / clear-cache control, the internal Diagnose tab, each app's page
-  header and picker wiring. Per README rule 2 these must **never** be reachable
-  from `frontend-shared/`; inject them as a `ReactNode` slot prop instead, so an
-  internal-only mutation can never render in the client bundle.
-- **Mutation API modules and their hooks** where only one app is allowed the
-  mutation (e.g. internal's `clearHipertensiChartsCache`).
-
-### 11.5 `_shared/` is a build artifact — never edit it, never commit it
-
-`frontend-dashboard/_shared/` and `frontend-internal/_shared/` are **generated
-copies** of `frontend-shared/`, gitignored, wiped and regenerated on every sync.
-Editing a file under `_shared/` is editing a build artifact: your change is
-destroyed on the next `sync-shared` and cannot be committed. If a file you want
-to change is under `_shared/`, the real file is the same path under
-`frontend-shared/`.
-
-`next dev` syncs once at startup. If you edit `frontend-shared/` while a dev
-server is running, re-run `npm run sync-shared` (dashboard) / `pnpm sync-shared`
-(internal) or restart dev, or you will debug a stale copy.
-
-### 11.6 Checklist for any change under `frontend-shared/`
-
-1. **Both apps typecheck.** `frontend-shared/` has no build of its own — a break
-   only shows up in a consumer. Run **both**, every time:
-   `cd frontend-dashboard && npm run typecheck` **and**
-   `cd frontend-internal && pnpm typecheck`. Passing one proves nothing about
-   the other.
-2. **Imports obey the host contract.** Only `@/` paths the README lists, plus
-   the bare deps in README rule 3 (same major in both `package.json`).
-3. **Charts stay lazy.** Heavy recharts widgets load via `next/dynamic` with
-   `ssr: false` (README rule 4) — recharts v3 renders nothing server-side, so
-   SSR only costs bundle weight.
-4. **Chatbot pins follow the code.** If you move a file the chatbot packs
-   describe, the pin must move with it — see §10 and §12.3.
-5. **Deploy rebuilds both frontends** when anything under `frontend-shared/`
-   changes (`.claude/skills/ckg-deploy/preflight.sh` detects this). Never ship
-   one app against a changed shared tree.
+Why: the two-app split drifted — the client app and the admin app showed
+different numbers for the same metric, and nobody noticed until a client asked.
+The whole `frontend-shared/` + sync machinery existed only to fight that drift.
+One app removes the problem instead of policing it.
 
 ## 12. Don't let a bug survive the push
 
@@ -533,10 +505,10 @@ done, not after review.
 
 | You touched | You must run |
 |---|---|
-| `frontend-shared/**` | **both** apps' typecheck (§11.6) + lint |
-| either `frontend-*/**` | that app's `typecheck` + `lint` |
+| `frontend-internal/**` | `pnpm typecheck` + `pnpm lint` + `pnpm build`; for role-related changes (routes, gating, auth), log in as **each of the three roles** in a browser |
+| `frontend-internal/Dockerfile`, `nginx/`, base path | build the image and curl `<base>`, a deep link (`<base>/patients/x`), `<base>/sso` and an asset from `index.html`: all 200 with the CSP header, a missing `<base>/assets/…` must be 404 |
 | `backend/app/**` | `pytest` for the affected area + **restart the Celery worker** |
-| a chatbot-pinned source | re-bless + `pytest tests/test_chatbot_knowledge.py` (§10) |
+| backend auth / RBAC / a new endpoint | the above, and `tests/test_security_hardening.py` must stay green (prod/user surface allowlists, §7.15); SIMPUS SSO changes also `tests/test_simpus_sso.py` |
 | a `<source>_to_asik` converter | the `ckg-form-research` tooling + re-merge with `force_remerge` (§9) |
 
 "It typechecks" is not "it works". Typecheck and lint prove the code compiles —
@@ -552,11 +524,9 @@ the strength of a check you did not run.
 
 ### 12.3 A guard you add must be a guard that can't be dropped
 
-When you extend a drift guard, wire it **all the way**. Adding a file to
-`PINNED_SOURCES` in `backend/scripts/bless_chatbot_knowledge.py` without also
-adding it to `REQUIRED_PINNED` in `backend/tests/test_chatbot_knowledge.py`
-gives a pin that any later edit can silently remove with no test failing — a
-guard that looks present and isn't. Same principle everywhere: a check nothing
+When you extend a drift guard, wire it **all the way**. A guard that a later
+edit can silently remove with no test failing (e.g. an allowlist entry that no
+test asserts) looks present and isn't. Same principle everywhere: a check nothing
 enforces is documentation, not a check.
 
 ## 13. Production is not a scratchpad
@@ -623,7 +593,7 @@ describe the situation and propose the minimal, named fix. Do not self-authorize
 
 ### 14.2 Clean up what you *did* start
 
-- Long-running processes you started (`next dev`, watchers, tunnels, Playwright
+- Long-running processes you started (`pnpm dev` / vite, watchers, tunnels, Playwright
   or agent-browser sessions) — kill them before you finish. If one must stay up,
   say so explicitly with its PID and port. Never orphan a dev server. Only kill
   processes **you** started.

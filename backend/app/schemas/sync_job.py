@@ -38,6 +38,8 @@ class SyncJobOut(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
     error_message: str | None
+    # Plain-language reason for staff (app/services/sync_failure_reason.py).
+    failure_reason: str | None = None
     created_at: datetime
     updated_at: datetime
 

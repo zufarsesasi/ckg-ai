@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import {
   InfiniteData,
@@ -16,6 +14,7 @@ import {
   deletePuskesmas,
   getPuskesmas,
   listPuskesmas,
+  resumeAsikLogin,
   setCredentials,
   updatePuskesmas,
   type CredKind,
@@ -223,5 +222,27 @@ export function useDecryptCredentials() {
   return useMutation({
     mutationFn: ({ id, kind }: { id: string; kind: CredKind }) =>
       decryptCredentials(id, kind),
+  });
+}
+
+export function useResumeAsikLogin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => resumeAsikLogin(id),
+    onSuccess: (status) => {
+      qc.setQueryData<PuskesmasDetail>(puskesmasKeys.detail(status.puskesmas_id), (old) =>
+        old
+          ? {
+              ...old,
+              is_asik_cred_set: status.has_credential,
+              asik_cred_updated_at: status.updated_at,
+              asik_cred_updated_by: status.updated_by,
+              asik_login_failures: status.login_failures,
+              asik_login_paused_at: status.paused_at,
+              asik_login_pause_reason: status.pause_reason,
+            }
+          : old,
+      );
+    },
   });
 }

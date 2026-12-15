@@ -7,13 +7,14 @@ from zoneinfo import ZoneInfo
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager, joinedload, load_only
 
 from app.api.deps import (
     Principal,
     get_db,
+    get_internal_admin_principal,
     get_principal,
     get_principal_from_query,
 )
@@ -22,6 +23,7 @@ from app.celery_app import celery_app
 from app.config import settings
 from app.core.rate_limit import redis_client
 from app.crud import merge_job as crud
+from app.crud import simpus_visit as simpus_visit_crud
 from app.models.merge_job import MergeJob, MergeStatus
 from app.models.patient import MatchStatus, Patient
 from app.models.puskesmas import Puskesmas
@@ -152,7 +154,7 @@ def start_merge(
     puskesmas_id: uuid.UUID,
     body: MergeStart,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> list[MergeJobOut]:
     """Start one MergeJob per date.
 
@@ -337,7 +339,7 @@ def start_merge(
 def start_patient_merge(
     patient_id: uuid.UUID,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> MergeJobOut:
     prow = db.execute(
         select(
@@ -346,7 +348,9 @@ def start_patient_merge(
             Patient.nik,
             Patient.nama,
             Patient.scraped_asik_data.isnot(None).label("has_asik"),
-            Patient.scraped_epus_data.isnot(None).label("has_epus"),
+            or_(
+                Patient.scraped_epus_data.isnot(None), simpus_visit_crud.has_simpus_visit()
+            ).label("has_epus"),
         ).where(Patient.id == patient_id)
     ).one_or_none()
     if prow is None:
@@ -568,7 +572,7 @@ async def stream_job(
 def cancel_job(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_principal),
+    principal: Principal = Depends(get_internal_admin_principal),
 ) -> MergeJobOut:
     obj = db.scalar(
         select(MergeJob)

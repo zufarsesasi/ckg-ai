@@ -1,20 +1,6 @@
 import { http } from "./client";
-import {
-  PageSchema,
-  SyncJobLogOut,
-  SyncJobOut,
-  type Page,
-  type SyncJob,
-  type SyncStatus,
-} from "./types";
-
-export type SyncJobListQuery = {
-  page: number;
-  size: number;
-  puskesmas_id?: string;
-  patient_id?: string;
-  status?: SyncStatus;
-};
+import { SyncJobOut, type SyncJob } from "@/features/sync/types";
+import { SyncJobLogOut } from "./types";
 
 export async function startSyncAsik(
   patientId: string,
@@ -36,13 +22,6 @@ export async function startCreateAsik(
     headless,
   });
   return SyncJobOut.parse(data);
-}
-
-export async function listSyncJobs(
-  q: SyncJobListQuery,
-): Promise<Page<SyncJob>> {
-  const { data } = await http.get(`/sync/jobs`, { params: q });
-  return PageSchema(SyncJobOut).parse(data);
 }
 
 export async function getSyncJob(jobId: string): Promise<SyncJob> {

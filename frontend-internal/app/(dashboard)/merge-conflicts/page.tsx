@@ -1,5 +1,3 @@
-"use client";
-
 import { Fragment, useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
@@ -29,6 +27,7 @@ import {
   useMergeConflictSummary,
 } from "@/lib/hooks/use-merge-conflicts";
 import { Button } from "@/components/ui/button";
+import { useCanManage, useIsAdmin } from "@/lib/hooks/use-is-admin";
 
 const TOP_OPTIONS = [10, 20, 50] as const;
 
@@ -37,6 +36,8 @@ export default function MergeConflictsPage() {
   const [top, setTop] = useState<number>(50);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
+  const isAdmin = useIsAdmin();
+  const canManage = useCanManage();
   const pkDetail = usePuskesmas(puskesmasId);
 
   const query = useMemo(
@@ -68,21 +69,24 @@ export default function MergeConflictsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Conflict Analysis"
-        description="Questions where the merged data shows a real disagreement between ePuskesmas and ASIK answers."
+        description="Questions where the merged data shows a real disagreement between SIMPUS and ASIK answers."
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="space-y-2">
-          <Label>Puskesmas</Label>
-          <AsyncCombobox
-            value={puskesmasId}
-            onChange={(v) => setPuskesmasId(v)}
-            useOptions={usePuskesmasOptions}
-            selectedLabel={pkDetail.data?.name}
-            placeholder="Select a puskesmas…"
-            allOptionLabel="All puskesmas"
-          />
-        </div>
+        {/* Puskesmas staff are scoped to their own puskesmas server-side. */}
+        {isAdmin && (
+          <div className="space-y-2">
+            <Label>Puskesmas</Label>
+            <AsyncCombobox
+              value={puskesmasId}
+              onChange={(v) => setPuskesmasId(v)}
+              useOptions={usePuskesmasOptions}
+              selectedLabel={pkDetail.data?.name}
+              placeholder="Select a puskesmas…"
+              allOptionLabel="All puskesmas"
+            />
+          </div>
+        )}
         <div className="space-y-2">
           <Label>Top</Label>
           <Select
@@ -123,7 +127,7 @@ export default function MergeConflictsPage() {
                 </span>
               )}
             </span>
-            {data.cache_hit && (
+            {canManage && data.cache_hit && (
               <Button
                 size="sm"
                 variant="outline"
@@ -214,7 +218,7 @@ export default function MergeConflictsPage() {
                               </div>
                               <div className="bg-emerald-50 p-3">
                                 <div className="mb-1 text-xs font-bold uppercase tracking-wide text-emerald-700">
-                                  EPUS
+                                  SIMPUS
                                 </div>
                                 <div className="break-words text-xs leading-snug text-emerald-600">
                                   {c.epus_question ?? "—"}

@@ -1,7 +1,4 @@
-"use client";
-
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { Link, useNavigate } from "react-router";
 import { useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
@@ -47,7 +44,7 @@ function todayISO(): string {
 }
 
 export default function MergeWithAiPage() {
-  const router = useRouter();
+  const navigate = useNavigate();
 
   const [startPuskesmasId, setStartPuskesmasId] = useState<string>("");
   const [rangeMode, setRangeMode] = useState<boolean>(false);
@@ -82,7 +79,7 @@ export default function MergeWithAiPage() {
         if (!startDate) return;
         const jobs = await startMerge.mutateAsync({ date: startDate, force });
         toast.success("Job merge dimulai");
-        if (jobs[0]) router.push(`/merge-with-ai/${jobs[0].id}`);
+        if (jobs[0]) navigate(`/merge-with-ai/${jobs[0].id}`);
       }
     } catch (err) {
       toast.error(asApiError(err).message);
@@ -390,8 +387,7 @@ export default function MergeWithAiPage() {
                       <TableCell>
                         <Button variant="ghost" size="sm" asChild>
                           <Link
-                            href={`/merge-with-ai/${j.id}`}
-                            prefetch={false}
+                            to={`/merge-with-ai/${j.id}`}
                           >
                             Open
                           </Link>

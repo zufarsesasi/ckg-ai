@@ -53,21 +53,6 @@ export async function activateLlmConfigCaptcha(id: string): Promise<LlmConfig> {
   return LlmConfigOut.parse(data);
 }
 
-export async function activateLlmConfigChatbot(id: string): Promise<LlmConfig> {
-  const { data } = await http.post(`/llm-configs/${id}/activate-chatbot`);
-  return LlmConfigOut.parse(data);
-}
-
-export async function activateLlmConfigLoopAgent(id: string): Promise<LlmConfig> {
-  const { data } = await http.post(`/llm-configs/${id}/activate-loop-agent`);
-  return LlmConfigOut.parse(data);
-}
-
-export async function activateLlmConfigLoopReviewer(id: string): Promise<LlmConfig> {
-  const { data } = await http.post(`/llm-configs/${id}/activate-loop-reviewer`);
-  return LlmConfigOut.parse(data);
-}
-
 export async function revealLlmConfigKey(id: string): Promise<{ api_key: string }> {
   const { data } = await http.get(`/llm-configs/${id}/reveal`);
   return z.object({ api_key: z.string() }).parse(data);

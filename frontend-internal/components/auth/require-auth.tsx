@@ -1,7 +1,5 @@
-"use client";
-
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "react-router";
 import { useAuth } from "@/lib/hooks/use-auth";
 
 export function RequireAuth({
@@ -12,13 +10,13 @@ export function RequireAuth({
   redirectTo?: string;
 }) {
   const { auth, hydrated } = useAuth();
-  const router = useRouter();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (hydrated && !auth) {
-      router.replace(redirectTo);
+      navigate(redirectTo, { replace: true });
     }
-  }, [hydrated, auth, router, redirectTo]);
+  }, [hydrated, auth, navigate, redirectTo]);
 
   if (!hydrated) {
     return (

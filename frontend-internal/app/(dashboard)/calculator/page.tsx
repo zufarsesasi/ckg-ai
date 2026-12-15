@@ -1,7 +1,4 @@
-"use client";
-
-import { useMemo, useState } from "react";
-import dynamic from "next/dynamic";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Info } from "lucide-react";
 import { StatCard } from "@/components/common/stat-card";
 import { EmptyState } from "@/components/common/empty-state";
@@ -11,14 +8,8 @@ import { derive } from "@/lib/calculator/derive";
 import { recommend } from "@/components/calculator/server-tiers";
 import type { CalcInputs } from "@/lib/calculator/derive";
 
-const ConcurrencyBars = dynamic(
-  () => import("@/components/calculator/concurrency-bars"),
-  { ssr: false },
-);
-const CostBreakdown = dynamic(
-  () => import("@/components/calculator/cost-breakdown"),
-  { ssr: false },
-);
+const ConcurrencyBars = lazy(() => import("@/components/calculator/concurrency-bars"));
+const CostBreakdown = lazy(() => import("@/components/calculator/cost-breakdown"));
 
 const WINDOWS = [7, 30, 90] as const;
 
@@ -248,14 +239,16 @@ export default function CalculatorPage() {
                         <CardTitle className="text-sm">vCPU dibutuhkan vs paralel</CardTitle>
                       </CardHeader>
                       <CardContent>
-                        <ConcurrencyBars
-                          data={result.coresByConc.map((d) => ({
-                            label: `×${d.concurrency}`,
-                            value: d.cores,
-                          }))}
-                          color="#6366f1"
-                          unit="core"
-                        />
+                        <Suspense fallback={null}>
+                          <ConcurrencyBars
+                            data={result.coresByConc.map((d) => ({
+                              label: `×${d.concurrency}`,
+                              value: d.cores,
+                            }))}
+                            color="#6366f1"
+                            unit="core"
+                          />
+                        </Suspense>
                       </CardContent>
                     </Card>
                     <Card>
@@ -263,14 +256,16 @@ export default function CalculatorPage() {
                         <CardTitle className="text-sm">RAM puncak vs paralel</CardTitle>
                       </CardHeader>
                       <CardContent>
-                        <ConcurrencyBars
-                          data={result.ramByConc.map((d) => ({
-                            label: `×${d.concurrency}`,
-                            value: Math.ceil(d.ramMb / 1024),
-                          }))}
-                          color="#f59e0b"
-                          unit="GB"
-                        />
+                        <Suspense fallback={null}>
+                          <ConcurrencyBars
+                            data={result.ramByConc.map((d) => ({
+                              label: `×${d.concurrency}`,
+                              value: Math.ceil(d.ramMb / 1024),
+                            }))}
+                            color="#f59e0b"
+                            unit="GB"
+                          />
+                        </Suspense>
                       </CardContent>
                     </Card>
                   </div>
@@ -280,10 +275,12 @@ export default function CalculatorPage() {
                       <CardTitle className="text-sm">Rincian biaya LLM bulanan</CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <CostBreakdown
-                        scrape={result.scrapeLlmShareUsd * 30}
-                        merge={result.mergeLlmShareUsd * 30}
-                      />
+                      <Suspense fallback={null}>
+                        <CostBreakdown
+                          scrape={result.scrapeLlmShareUsd * 30}
+                          merge={result.mergeLlmShareUsd * 30}
+                        />
+                      </Suspense>
                     </CardContent>
                   </Card>
 

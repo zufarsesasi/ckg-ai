@@ -3,12 +3,12 @@ import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
-from app.api.deps import get_dashboard_admin_id, get_db
+from app.api.deps import Principal, get_dashboard_principal, get_db
 from app.core.rate_limit import enforce_conflicts_rate_limit, redis_client
 from app.core.report_warm import request_warm
 from app.core.security import decrypt_json
@@ -164,14 +164,25 @@ def warm_conflict_summary(db: Session, rc, puskesmas_id: uuid.UUID | None, ttl: 
     return payload
 
 
+def _scope_puskesmas(principal: Principal, puskesmas_id: uuid.UUID | None) -> uuid.UUID | None:
+    # A puskesmas user sees only their own puskesmas (never the all-puskesmas
+    # aggregate); asking for another one is forbidden. Admins pass through.
+    if principal.typ != "user":
+        return puskesmas_id
+    if puskesmas_id is not None and puskesmas_id != principal.puskesmas_id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Forbidden")
+    return principal.puskesmas_id
+
+
 @router.get("/summary", response_model=ConflictSummary)
 def get_conflict_summary(
     puskesmas_id: uuid.UUID | None = Query(default=None),
     top: int = Query(default=50, ge=1, le=50),
     db: Session = Depends(get_db),
-    admin_id: uuid.UUID = Depends(get_dashboard_admin_id),
+    principal: Principal = Depends(get_dashboard_principal),
 ) -> ConflictSummary:
-    enforce_conflicts_rate_limit(admin_id)
+    enforce_conflicts_rate_limit(principal.id)
+    puskesmas_id = _scope_puskesmas(principal, puskesmas_id)
 
     key = _cache_key(puskesmas_id)
     rc = redis_client()
@@ -216,9 +227,10 @@ def get_conflict_summary(
 @router.delete("/cache", status_code=status.HTTP_204_NO_CONTENT)
 def clear_conflict_cache(
     puskesmas_id: uuid.UUID | None = Query(default=None),
-    admin_id: uuid.UUID = Depends(get_dashboard_admin_id),
+    principal: Principal = Depends(get_dashboard_principal),
 ) -> None:
-    enforce_conflicts_rate_limit(admin_id)
+    enforce_conflicts_rate_limit(principal.id)
+    puskesmas_id = _scope_puskesmas(principal, puskesmas_id)
     key = _cache_key(puskesmas_id)
     rc = redis_client()
     try:

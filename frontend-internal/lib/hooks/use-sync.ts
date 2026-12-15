@@ -1,7 +1,4 @@
-"use client";
-
 import {
-  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -10,21 +7,12 @@ import {
   cancelSyncJob,
   getSyncJob,
   getSyncJobLog,
-  listSyncJobs,
   startCreateAsik,
   startSyncAsik,
-  type SyncJobListQuery,
 } from "@/lib/api/sync";
-import type { Page, SyncJob } from "@/lib/api/types";
-
-export const syncKeys = {
-  all: ["sync"] as const,
-  lists: () => [...syncKeys.all, "list"] as const,
-  list: (q: SyncJobListQuery) => [...syncKeys.lists(), q] as const,
-  detail: (jobId: string) => [...syncKeys.all, "detail", jobId] as const,
-  log: (jobId: string, tail: number) =>
-    [...syncKeys.all, "log", jobId, tail] as const,
-};
+import type { Page } from "@/features/patients/types";
+import type { SyncJob } from "@/features/sync/types";
+import { syncKeys } from "@/features/sync/use-sync-jobs";
 
 export function useSyncJobLog(
   jobId: string | undefined,
@@ -36,15 +24,6 @@ export function useSyncJobLog(
     queryFn: () => getSyncJobLog(jobId!, tail),
     enabled: !!jobId && enabled,
     staleTime: Infinity,
-  });
-}
-
-export function useSyncJobList(q: SyncJobListQuery, enabled = true) {
-  return useQuery({
-    queryKey: syncKeys.list(q),
-    queryFn: () => listSyncJobs(q),
-    enabled,
-    placeholderData: keepPreviousData,
   });
 }
 

@@ -115,9 +115,6 @@ class LlmConfigCreate(BaseModel):
     api_key: str
     is_active: bool = False
     is_active_captcha: bool = False
-    is_active_chatbot: bool = False
-    is_active_loop_agent: bool = False
-    is_active_loop_reviewer: bool = False
     label: str | None = None
     reasoning_effort: ReasoningEffort = None
     route_order: str | None = None
@@ -146,9 +143,6 @@ class LlmConfigOut(BaseModel):
     base_url: str
     is_active: bool
     is_active_captcha: bool
-    is_active_chatbot: bool
-    is_active_loop_agent: bool
-    is_active_loop_reviewer: bool
     label: str | None
     reasoning_effort: str | None
     route_order: str | None

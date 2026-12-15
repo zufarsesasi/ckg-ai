@@ -18,15 +18,12 @@ git --no-pager log --oneline HEAD..origin/master 2>/dev/null | head -20
 CH="$(git --no-pager diff --name-only HEAD..origin/master 2>/dev/null)"
 
 echo "===IMAGES TO REBUILD==="
-# frontend-shared/ is synced into BOTH frontends at build → a shared change
-# rebuilds both, even if neither app dir changed.
-SHARED=""; echo "$CH" | grep -q '^frontend-shared/' && SHARED=1
+# One frontend (frontend-internal) serves all roles: internal admin, Pemantau,
+# puskesmas staff. The former frontend-dashboard / frontend-shared are gone.
 echo "$CH" | grep -q '^backend/'            && echo "backend (+ recreate celery_worker, celery_beat)"
-{ echo "$CH" | grep -q '^frontend-internal/'  || [ -n "$SHARED" ]; } && echo "frontend-internal"
-{ echo "$CH" | grep -q '^frontend-dashboard/' || [ -n "$SHARED" ]; } && echo "frontend-dashboard"
-[ -n "$SHARED" ] && echo "NOTE: frontend-shared/ changed — rebuild BOTH frontends"
+echo "$CH" | grep -q '^frontend-internal/'  && echo "frontend-internal"
 echo "$CH" | grep -qE '^backend/alembic/versions/' && echo "NOTE: new migration(s) — auto-applied on backend start"
-if ! echo "$CH" | grep -qE '^(backend|frontend-internal|frontend-dashboard|frontend-shared)/'; then
+if ! echo "$CH" | grep -qE '^(backend|frontend-internal)/'; then
   echo "(no app code changed — likely no rebuild needed)"
 fi
 
@@ -58,6 +55,18 @@ docker system df 2>/dev/null | sed -n '1,3p'
 echo "===NGINX==="
 systemctl is-active nginx 2>/dev/null
 sudo -n nginx -t 2>&1 | tail -1 || echo "(nginx -t needs sudo)"
+
+echo "===LEGACY frontend-dashboard (removed from compose — see SKILL.md one-time migration)==="
+docker ps -a --filter 'name=^ckg-ai-frontend-dashboard-1$' --format '{{.Names}}\t{{.Status}}' 2>/dev/null
+sudo -n nginx -T 2>/dev/null | grep -nE '127\.0\.0\.1:3001|localhost:3001' | sed 's,^,nginx still proxies to :3001 -> ,'
+echo "(legacy end — empty = migration already done)"
+
+echo "===SIMPUS SSO KEY (public key, gitignored; missing = /auth/simpus-sso answers 503)==="
+if [ -s backend/sso/simpus_sso_public.pem ]; then
+  echo "present: backend/sso/simpus_sso_public.pem"
+else
+  echo "MISSING: backend/sso/simpus_sso_public.pem — staff cannot sign in via SIMPUS (see SKILL.md one-time SIMPUS SSO)"
+fi
 
 echo "===IN-FLIGHT WORK (pending/running) — save before any kill==="
 echo "type|id|puskesmas|mode/step/kind|range-or-date|progress/status   (resume backfill from cursor..date_to, carrying merge_mode + source_scope + sync_mode + mandiri_only)"

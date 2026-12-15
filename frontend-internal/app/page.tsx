@@ -1,17 +1,15 @@
-"use client";
-
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { useAuth } from "@/lib/hooks/use-auth";
+import { useNavigate } from "react-router";
+import { homeFor, useAuth } from "@/lib/hooks/use-auth";
 
 export default function RootPage() {
   const { auth, hydrated } = useAuth();
-  const router = useRouter();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!hydrated) return;
-    router.replace(auth ? "/dashboard" : "/login");
-  }, [hydrated, auth, router]);
+    navigate(auth ? homeFor(auth.kind) : "/login", { replace: true });
+  }, [hydrated, auth, navigate]);
 
   return (
     <div className="flex h-screen items-center justify-center text-sm text-[var(--muted-foreground)]">

@@ -1,7 +1,4 @@
-"use client";
-
-import { use } from "react";
-import Link from "next/link";
+import { Link, useParams } from "react-router";
 import { ArrowLeft, Ban } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
@@ -19,12 +16,8 @@ import { ScrapeLogStream, ScrapeLogHistory } from "@/components/scrape/scrape-lo
 import { useCancelScrapeJob, useScrapeJob } from "@/lib/hooks/use-scrape";
 import { asApiError } from "@/lib/api/client";
 
-export default function ScrapeJobDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
+export default function ScrapeJobDetailPage() {
+  const { id } = useParams() as { id: string };
   const job = useScrapeJob(id);
   const cancel = useCancelScrapeJob();
 
@@ -46,7 +39,7 @@ export default function ScrapeJobDetailPage({
   return (
     <div className="space-y-6">
       <Button variant="ghost" size="sm" asChild className="h-8 -ml-2 px-2">
-        <Link href="/scrape-jobs" prefetch={false}>
+        <Link to="/scrape-jobs">
           <ArrowLeft className="h-4 w-4" />
           Kembali
         </Link>

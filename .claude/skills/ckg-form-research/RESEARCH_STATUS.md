@@ -209,6 +209,7 @@ backend/.venv/bin/python .claude/skills/ckg-form-research/scripts/audit_uncovere
 | Source | Converter | Coverage | Last audited | Status |
 |---|---|---|---|---|
 | **EPUS** (ePuskesmas) | `app/services/epus_to_asik.py` | adult clinical battery + dental + **under-18 battery** (growth/vitals/glucose/dental/TB-cough) + **Laboratorium-tab labs** (Albumin Urin/Trombosit/Hb, added 2026-06-03); lansia-instrument/skin + pediatric newborn/immunization/development are EPUS-less shells | 2026-06-03 | ✅ shipped, 0 name/label drift, 0 hallucination across 3 regions |
+| **SIMPUS** (SIDAK, this fork — replaces EPUS) | none yet (`simpus_to_asik.py` planned) | Schema-level mapping only (column existence, not fill rate): of the 168 fields EPUS fills, 110 have a direct SIMPUS column, 23 partial, 35 none; plus a by-meaning pass over EPUS-empty modules (TB, hepatitis, IMS, DM-anak, talasemia, keswa anak) — 21/12/17. Fill rates NOT measured: local DB has ~92k visits + ~6k dental rows but ≤9 rows per skrining table and 44 lab rows; representativeness vs prod unknown. Lab master: 45 params local vs AUTO_INCREMENT=99 in the prod schema dump. Full table: `references/simpus-mapping.md` | 2026-12-14 | 🧪 endpoint `ckgpull/kunjungan` + pull → `simpus_visits`; `simpus_to_asik.py` written + unit-tested (32), NOT verified vs ASIK: skill scripts need `Patient.scraped_simpus_data`, not wired into merge. See simpus-mapping.md "Langkah berikutnya" 4–5 |
 
 ### EPUS — known gaps (EPUS has no source for these; emitted as shells or null)
 

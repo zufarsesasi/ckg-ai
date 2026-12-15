@@ -12,7 +12,7 @@ class Admin(UUIDPKMixin, TimestampMixin, SoftDeleteMixin, Base):
     password_hash: Mapped[str] = mapped_column(nullable=False)
     full_name: Mapped[str] = mapped_column(nullable=False)
     # Login partition: "internal" admins use /admin/auth, "prod" admins use
-    # /prod/auth (the external frontend-dashboard app). Both carry full admin
+    # /prod/auth (the read-only "Pemantau" role). Both carry full admin
     # privileges once authenticated; the split is enforced only at login.
     scope: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default="internal"

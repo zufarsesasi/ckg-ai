@@ -14,16 +14,16 @@ from app.crud import cron_backfill as cron_backfill_crud
 from app.crud import cron_config as crud
 from app.crud import cron_run as cron_run_crud
 from app.models.cron_backfill import CronBackfill, CronBackfillStatus
-from app.models.cron_config import CronConfig
-from app.models.cron_run import CronRun, CronRunStatus, CronStep
+from app.models.cron_config import CronConfig, CronSourceScope
+from app.models.cron_run import CronRun, CronRunStatus
 from app.models.puskesmas import Puskesmas
-from app.tasks.cron import backfill_cancel_key
 from app.schemas.cron_config import (
     CronConfigCreate,
     CronConfigOut,
     CronConfigUpdate,
 )
 from app.schemas.cron_run import CronRunOut, cron_run_to_out
+from app.tasks.cron import _first_step, backfill_cancel_key
 
 router = APIRouter(tags=["cron"])
 
@@ -312,11 +312,12 @@ def run_now(
             "a cron run is already in progress for this puskesmas",
         ) from e
     try:
-        celery_app.send_task("cron.advance", args=[str(run.id), CronStep.EPUS.value])
+        first = _first_step(CronSourceScope.BOTH)
+        celery_app.send_task("cron.advance", args=[str(run.id), first.value])
     except Exception as e:
         from app.crud import cron_run as cr
         cr.mark_failed(
-            db, run, CronStep.EPUS,
+            db, run, first,
             f"broker unreachable: {e}", datetime.now(UTC),
         )
         raise HTTPException(
