@@ -46,6 +46,9 @@ class LaunchClaims(NamedTuple):
     # SIMPUS puskesmas name for auto-provisioning (newer SIDAK-BE only; None
     # when absent — the old "not linked" 403 then applies).
     puskesmas_name: str | None = None
+    # SIMPUS wilayah of the puskesmas, sanitized (see _opt_wilayah_claim); None
+    # when absent or malformed. Feeds the ASIK default-alamat autofill.
+    wilayah: dict[str, Any] | None = None
 
 
 @lru_cache(maxsize=4)
@@ -94,6 +97,34 @@ def _opt_name_claim(claims: dict[str, Any], name: str) -> str | None:
     return v.strip()[:PUSKESMAS_NAME_MAX].strip() or None
 
 
+WILAYAH_LEVELS = ("provinsi", "kabupaten", "kecamatan", "kelurahan")
+_WILAYAH_KODE_RE = re.compile(r"[0-9]{1,16}")
+_WILAYAH_NAMA_MAX = 100
+
+
+def _opt_wilayah_claim(claims: dict[str, Any]) -> dict[str, Any] | None:
+    """Optional `wilayah` claim, parsed LENIENTLY: it never invalidates the
+    token. Each level is {"kode": digits, "nama": str | None} or None (a level
+    with a bad kode is dropped to None, a bad nama to None). Not an object, or
+    no level left → None."""
+    raw = claims.get("wilayah")
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, Any] = {}
+    for key in WILAYAH_LEVELS:
+        lv = raw.get(key)
+        kode = lv.get("kode") if isinstance(lv, dict) else None
+        if isinstance(kode, int) and not isinstance(kode, bool):
+            kode = str(kode)
+        if not isinstance(kode, str) or not _WILAYAH_KODE_RE.fullmatch(kode.strip()):
+            out[key] = None
+            continue
+        nama = lv.get("nama")
+        nama = nama.strip()[:_WILAYAH_NAMA_MAX].strip() if isinstance(nama, str) else ""
+        out[key] = {"kode": kode.strip(), "nama": nama or None}
+    return out if any(out.values()) else None
+
+
 def verify_launch_token(token: str, key: RSAPublicKey) -> LaunchClaims:
     """Signature, alg (RS256 only), iss, aud, exp and claim shapes. Raises
     InvalidLaunchToken. Role and replay are the caller's checks."""
@@ -134,4 +165,5 @@ def verify_launch_token(token: str, key: RSAPublicKey) -> LaunchClaims:
         puskesmas_id=puskesmas_id,
         jti=jti,
         puskesmas_name=_opt_name_claim(claims, "puskesmas_name"),
+        wilayah=_opt_wilayah_claim(claims),
     )

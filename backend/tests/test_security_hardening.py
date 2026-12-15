@@ -509,7 +509,8 @@ def test_prod_surface_is_read_only_or_cache_clear():
 # (start / cancel scrape, merge, sync, ASIK registration; set / clear / decrypt
 # puskesmas credentials) is internal-admin only via get_internal_admin_principal.
 # Deliberate exceptions (_USER_WRITE_EXCEPTIONS), OWN puskesmas only, via /me:
-# set / clear — write-only — the ASIK credential, and set the daily schedule.
+# set / clear — write-only — the ASIK credential, set the daily schedule, and
+# set the ASIK default alamat.
 _USER_DATA_DEPS = {
     deps.get_principal,
     deps.get_principal_from_query,
@@ -550,6 +551,11 @@ _EXPECTED_USER_SURFACE = {
     # Petugas own-puskesmas schedule in plain fields (decided 2026-12-15).
     "GET /me/puskesmas/jadwal",
     "PUT /me/puskesmas/jadwal",
+    # Petugas own-puskesmas ASIK default alamat (decided 2026-12-15, Round 2).
+    "GET /me/puskesmas/alamat-default",
+    "PUT /me/puskesmas/alamat-default",
+    # ASIK's public location cascade (read-only proxy) for the alamat picker.
+    "GET /asik-locations/{level}",
 }
 
 # The ONLY real writes a user token may make (CLAUDE.md §7.15 / §10). User-only
@@ -558,6 +564,7 @@ _USER_WRITE_EXCEPTIONS = {
     "PUT /me/puskesmas/asik-credential",
     "DELETE /me/puskesmas/asik-credential",
     "PUT /me/puskesmas/jadwal",
+    "PUT /me/puskesmas/alamat-default",
 }
 
 

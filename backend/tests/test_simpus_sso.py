@@ -105,6 +105,13 @@ class RaisingRedis:
         raise ConnectionError("redis down")
 
 
+def _pk_row(id=None, deleted_at=None, simpus_wilayah=None, asik_default_alamat=None):
+    return SimpleNamespace(
+        id=id or uuid.uuid4(), deleted_at=deleted_at,
+        simpus_wilayah=simpus_wilayah, asik_default_alamat=asik_default_alamat,
+    )
+
+
 class FakeDB:
     """Just enough Session for the SSO handler: puskesmas lookup by
     simpus_puskesmas_id and user lookup by simpus_user_id (both must bypass the
@@ -114,9 +121,7 @@ class FakeDB:
 
     def __init__(self, puskesmas: dict[int, uuid.UUID], users: list[User] | None = None,
                  race_winner=None):
-        self.puskesmas = {
-            k: SimpleNamespace(id=v, deleted_at=None) for k, v in puskesmas.items()
-        }
+        self.puskesmas = {k: _pk_row(v) for k, v in puskesmas.items()}
         self.users = {u.simpus_user_id: u for u in users or []}
         self.created_puskesmas: list[Puskesmas] = []
         self.cron_configs: list[CronConfig] = []
@@ -124,6 +129,7 @@ class FakeDB:
         self.commits = 0
         self.rollbacks = 0
         self.race_winner = race_winner
+        self.updates: list[tuple[str, dict]] = []  # (compiled SQL, params)
 
     def scalar(self, stmt):
         entity = stmt.column_descriptions[0]["entity"]
@@ -136,6 +142,10 @@ class FakeDB:
 
     def add(self, obj):
         self.pending.append(obj)
+
+    def execute(self, stmt):
+        compiled = stmt.compile()
+        self.updates.append((str(compiled), dict(compiled.params)))
 
     def flush(self):
         for obj in self.pending:
@@ -186,6 +196,14 @@ def rate_limited(monkeypatch):
     monkeypatch.setattr(
         auth_route, "enforce_sso_rate_limit", lambda req: calls.append(req.url.path)
     )
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def enqueued(monkeypatch):
+    """asik_alamat.autofill enqueues (never reaches a real broker)."""
+    calls: list[uuid.UUID] = []
+    monkeypatch.setattr(auth_route, "_enqueue_alamat_autofill", calls.append)
     return calls
 
 
@@ -242,7 +260,7 @@ def test_name_falls_back_to_username(client, db):
 
 def test_existing_user_is_updated(client, db, pk_id):
     new_pk = uuid.uuid4()
-    db.puskesmas[88] = SimpleNamespace(id=new_pk, deleted_at=None)
+    db.puskesmas[88] = _pk_row(new_pk)
     old = User(
         id=uuid.uuid4(), simpus_user_id=SIMPUS_USER, username="old",
         full_name="Old Name", puskesmas_id=pk_id, deleted_at=None,
@@ -383,7 +401,7 @@ def test_revoked_puskesmas_forbidden_and_never_recreated(client, db, pk_id):
 
 
 def test_provision_race_uses_winner_row(client, pk_id):
-    winner = SimpleNamespace(id=uuid.uuid4(), deleted_at=None)
+    winner = _pk_row()
     racing = FakeDB({}, race_winner=winner)
     app.dependency_overrides[get_db] = lambda: racing
     r = _post(client, _mint(puskesmas_id=500, puskesmas_name="Puskesmas Uji"))
@@ -394,7 +412,7 @@ def test_provision_race_uses_winner_row(client, pk_id):
 
 
 def test_provision_race_winner_revoked_is_forbidden(client):
-    racing = FakeDB({}, race_winner=SimpleNamespace(id=uuid.uuid4(), deleted_at=datetime.now(UTC)))
+    racing = FakeDB({}, race_winner=_pk_row(deleted_at=datetime.now(UTC)))
     app.dependency_overrides[get_db] = lambda: racing
     r = _post(client, _mint(puskesmas_id=500, puskesmas_name="Puskesmas Uji"))
     assert r.status_code == 403

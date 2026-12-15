@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -8,7 +8,13 @@ import { PageHeader } from "@/components/common/page-header";
 import { ErrorState } from "@/components/common/error-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -19,9 +25,17 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { AlamatCascade } from "@/components/puskesmas/alamat-cascade";
 import { JadwalIn, type Jadwal, type JadwalInput } from "@/lib/api/jadwal";
+import type { AlamatDefault } from "@/lib/api/alamat-default";
+import type { AsikAlamatLevel, AsikDefaultAlamat } from "@/lib/api/types";
+import { asApiError } from "@/lib/api/client";
 import { applyApiErrorToForm } from "@/lib/api/form-errors";
 import { useMyJadwal, useSetMyJadwal } from "@/lib/hooks/use-jadwal";
+import {
+  useMyAlamatDefault,
+  useSetMyAlamatDefault,
+} from "@/lib/hooks/use-alamat-default";
 
 const NOTES = [
   "Setiap hari pada jam yang dipilih, CKG Bot mengambil data kunjungan CKG hari itu dari SIMPUS.",
@@ -67,6 +81,85 @@ function toForm(j: Jadwal): JadwalInput {
   };
 }
 
+const ALAMAT_LEVELS = ["provinsi", "kota", "kecamatan", "kelurahan"] as const;
+type AlamatPrefix = Partial<Record<(typeof ALAMAT_LEVELS)[number], AsikAlamatLevel>>;
+
+// Saved address, else the leading levels of the SIMPUS-based suggestion
+// (stops at the first level the backend could not match).
+function initialAlamat(d: AlamatDefault): AlamatPrefix {
+  if (d.alamat) return d.alamat;
+  const out: AlamatPrefix = {};
+  for (const level of ALAMAT_LEVELS) {
+    const v = d.saran?.[level];
+    if (!v) break;
+    out[level] = v;
+  }
+  return out;
+}
+
+function isFull(a: AlamatPrefix): a is AsikDefaultAlamat {
+  return ALAMAT_LEVELS.every((l) => a[l]);
+}
+
+function sameAlamat(a: AsikDefaultAlamat | null, b: AsikDefaultAlamat | null) {
+  if (!a || !b) return a === b;
+  return ALAMAT_LEVELS.every((l) => a[l].code === b[l].code);
+}
+
+function AlamatDefaultForm({ data }: { data: AlamatDefault }) {
+  const save = useSetMyAlamatDefault();
+  const [initial] = useState(() => initialAlamat(data));
+  const [value, setValue] = useState<AsikDefaultAlamat | null>(() =>
+    isFull(initial) ? initial : null,
+  );
+  const fromSaran = !data.alamat && Object.keys(initial).length > 0;
+
+  const onSave = async () => {
+    if (!value) return;
+    try {
+      await save.mutateAsync(value);
+      toast.success("Alamat default disimpan");
+    } catch (err) {
+      toast.error(asApiError(err).message);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {fromSaran && (
+        <p className="text-[13px] text-[var(--muted-foreground)]">
+          Isian di bawah adalah saran dari wilayah puskesmas di SIMPUS dan belum
+          disimpan. Periksa, lengkapi bila ada yang kosong, lalu simpan.
+        </p>
+      )}
+      <AlamatCascade initialValue={initial} onChange={setValue} />
+      {!value && (
+        <p className="text-[13px] text-[var(--muted-foreground)]">
+          Pilih keempat tingkat (provinsi sampai kelurahan/desa) untuk bisa menyimpan.
+        </p>
+      )}
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-[13px] text-[var(--muted-foreground)]">
+          {data.diubah_pada
+            ? `Terakhir diubah ${formatWib(data.diubah_pada)}${
+                data.diubah_oleh ? ` oleh ${data.diubah_oleh}` : ""
+              }`
+            : data.alamat
+              ? ""
+              : "Belum pernah disimpan."}
+        </p>
+        <Button
+          type="button"
+          onClick={onSave}
+          disabled={!value || save.isPending || sameAlamat(value, data.alamat)}
+        >
+          {save.isPending ? "Menyimpan…" : "Simpan alamat"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function Banner({
   tone,
   children,
@@ -99,6 +192,7 @@ export default function JadwalOtomatisPage() {
   const jadwal = useMyJadwal();
   const save = useSetMyJadwal();
   const data = jadwal.data;
+  const alamat = useMyAlamatDefault();
 
   const form = useForm<JadwalInput>({
     resolver: zodResolver(JadwalIn),
@@ -172,9 +266,10 @@ export default function JadwalOtomatisPage() {
       {data && isiAsik && daftarkan && !data.alamat_default_terisi && (
         <Banner tone="warning">
           <p>
-            Pendaftaran pasien baru akan dilewati sampai admin CKG Bot mengatur
-            alamat default puskesmas Anda. Pengisian pasien yang sudah ada di
-            ASIK tetap berjalan.
+            Pendaftaran pasien baru akan dilewati sampai alamat default pasien
+            baru diisi — lengkapi di kartu &ldquo;Alamat default pasien
+            baru&rdquo; di bawah. Pengisian pasien yang sudah ada di ASIK tetap
+            berjalan.
           </p>
         </Banner>
       )}
@@ -360,6 +455,34 @@ export default function JadwalOtomatisPage() {
                 </Button>
               </div>
             </form>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="max-w-2xl">
+        <CardHeader>
+          <CardTitle>Alamat default pasien baru</CardTitle>
+          <CardDescription>
+            Dipakai saat CKG Bot mendaftarkan pasien baru ke ASIK. Diisi otomatis
+            dari wilayah puskesmas di SIMPUS bila cocok — periksa dan lengkapi.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {alamat.error ? (
+            <ErrorState error={alamat.error} />
+          ) : alamat.data ? (
+            <AlamatDefaultForm
+              // Re-init the cascade after each save (new audit timestamp).
+              key={alamat.data.diubah_pada ?? "kosong"}
+              data={alamat.data}
+            />
+          ) : (
+            <div className="space-y-2">
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-full" />
+            </div>
           )}
         </CardContent>
       </Card>

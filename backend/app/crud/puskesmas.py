@@ -1,6 +1,9 @@
+import uuid
 from datetime import UTC, datetime
 from typing import Literal
 
+from sqlalchemy import func, or_
+from sqlalchemy import update as sa_update
 from sqlalchemy.orm import Session
 
 from app.core.security import decrypt_cred, encrypt_cred
@@ -15,7 +18,19 @@ CredKind = Literal["epus", "asik"]
 CRED_ATTR: dict[str, str] = {"epus": "epus_cred", "asik": "asik_cred"}
 
 
-def create(db: Session, data: PuskesmasCreate) -> Puskesmas:
+def alamat_unset():
+    """asik_default_alamat is "not set": SQL NULL or a JSON null (an explicit
+    Python None on a JSONB attribute is stored as JSON null)."""
+    col = Puskesmas.asik_default_alamat
+    return or_(col.is_(None), func.jsonb_typeof(col) == "null")
+
+
+def _stamp_alamat_change(obj: Puskesmas, updated_by: str | None) -> None:
+    obj.asik_alamat_updated_at = datetime.now(UTC)
+    obj.asik_alamat_updated_by = updated_by[:255] if updated_by else None
+
+
+def create(db: Session, data: PuskesmasCreate, *, updated_by: str | None = None) -> Puskesmas:
     obj = Puskesmas(
         name=data.name,
         epus_url=data.epus_url,
@@ -24,18 +39,47 @@ def create(db: Session, data: PuskesmasCreate) -> Puskesmas:
             data.asik_default_alamat.model_dump() if data.asik_default_alamat else None
         ),
     )
+    if data.asik_default_alamat:
+        _stamp_alamat_change(obj, updated_by)
     db.add(obj)
     db.commit()
     db.refresh(obj)
     return obj
 
 
-def update(db: Session, obj: Puskesmas, data: PuskesmasUpdate) -> Puskesmas:
+def update(
+    db: Session, obj: Puskesmas, data: PuskesmasUpdate, *, updated_by: str | None = None
+) -> Puskesmas:
+    """`obj` must have asik_default_alamat loaded: a changed alamat is audited."""
     for field, value in data.model_dump(exclude_unset=True).items():
+        if field == "asik_default_alamat" and value != obj.asik_default_alamat:
+            _stamp_alamat_change(obj, updated_by)
         setattr(obj, field, value)
     db.commit()
     db.refresh(obj)
     return obj
+
+
+def set_default_alamat(
+    db: Session, puskesmas_id: uuid.UUID, alamat: dict, *, updated_by: str, only_if_unset: bool = False
+) -> bool:
+    """One UPDATE of asik_default_alamat + its audit on a live puskesmas.
+    only_if_unset: write only while the alamat is still unset (the autofill
+    must never overwrite an admin / petugas value). Commits; True = written."""
+    stmt = (
+        sa_update(Puskesmas)
+        .where(Puskesmas.id == puskesmas_id, Puskesmas.deleted_at.is_(None))
+        .values(
+            asik_default_alamat=alamat,
+            asik_alamat_updated_at=datetime.now(UTC),
+            asik_alamat_updated_by=updated_by[:255],
+        )
+    )
+    if only_if_unset:
+        stmt = stmt.where(alamat_unset())
+    written = db.execute(stmt).rowcount == 1
+    db.commit()
+    return written
 
 
 def soft_delete(db: Session, obj: Puskesmas) -> None:

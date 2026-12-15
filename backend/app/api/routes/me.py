@@ -1,16 +1,19 @@
 """Puskesmas staff (typ "user") self-service: the only writes a petugas may do.
 
-Petugas are read-only everywhere else (CLAUDE.md §7.15). Two deliberate
-exceptions, both on their OWN puskesmas:
+Petugas are read-only everywhere else (CLAUDE.md §7.15). Three deliberate
+exceptions, all on their OWN puskesmas:
 - set / replace / clear the ASIK credential, WRITE-ONLY — no route here ever
   returns the stored value (admins: /puskesmas/{id}/credentials/asik);
 - the daily schedule (cron config) in plain fields — on/off, time, fill ASIK,
   register new patients (admins: /admin/puskesmas/{id}/cron-config, which also
-  owns merge mode / lookback / offset / backfills / run-now / delete).
+  owns merge mode / lookback / offset / backfills / run-now / delete);
+- the ASIK default alamat (the 4-level domicile the create-patient flow uses),
+  pre-filled / suggested from the SIMPUS wilayah (admins: PATCH /puskesmas/{id}).
 The puskesmas comes from the token's user row, never from the URL. Admin tokens
 are refused (403).
 """
 
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -26,8 +29,18 @@ from app.models.cron_config import CronConfig, CronMergeMode, CronSyncMode
 from app.models.puskesmas import Puskesmas
 from app.models.user import User
 from app.schemas.cron_config import CronConfigUpdate, JadwalIn, JadwalOut
-from app.schemas.puskesmas import AsikCredIn, AsikCredStatus, CredIn
+from app.schemas.puskesmas import (
+    AlamatDefaultOut,
+    AsikAlamatSaran,
+    AsikCredIn,
+    AsikCredStatus,
+    AsikDefaultAlamat,
+    CredIn,
+)
 from app.services import asik_login_breaker as breaker
+from app.services.asik_alamat_resolver import resolve as resolve_alamat
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/me", tags=["me"])
 
@@ -191,3 +204,63 @@ def set_my_jadwal(
             create_new=data.daftarkan_pasien_baru,
         ))
     return _jadwal_out(db, puskesmas_id, cfg)
+
+
+# ─────────────────────────── default alamat ──────────────────────────────────
+
+_SARAN_KEYS = ("provinsi", "kota", "kecamatan", "kelurahan")
+
+
+def _saran(puskesmas_id: uuid.UUID, wilayah: dict) -> AsikAlamatSaran | None:
+    try:
+        levels = resolve_alamat(wilayah)
+    except Exception as e:  # noqa: BLE001 - ASIK down / unexpected payload: no suggestion, still 200
+        logger.warning("alamat-default: saran for %s unavailable: %s", puskesmas_id, e)
+        return None
+    return AsikAlamatSaran(**dict(zip(_SARAN_KEYS, levels, strict=False)))
+
+
+def _alamat_out(db: Session, puskesmas_id: uuid.UUID) -> AlamatDefaultOut:
+    row = db.execute(
+        select(
+            Puskesmas.asik_default_alamat,
+            Puskesmas.simpus_wilayah,
+            Puskesmas.asik_alamat_updated_by,
+            Puskesmas.asik_alamat_updated_at,
+        ).where(Puskesmas.id == puskesmas_id)
+    ).one_or_none()
+    if row is None:  # soft-deleted between the two reads
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Akun tidak terhubung ke puskesmas.")
+    alamat, wilayah, updated_by, updated_at = row
+    # Truthiness like the create batch (a JSON null / {} is "not set").
+    alamat_out = AsikDefaultAlamat.model_validate(alamat) if alamat else None
+    return AlamatDefaultOut(
+        alamat=alamat_out,
+        # Live resolver call (ASIK teritorial-service) only while unset.
+        saran=_saran(puskesmas_id, wilayah) if alamat_out is None and wilayah else None,
+        diubah_oleh=updated_by,
+        diubah_pada=updated_at,
+    )
+
+
+@router.get("/puskesmas/alamat-default", response_model=AlamatDefaultOut)
+def get_my_alamat_default(
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+) -> AlamatDefaultOut:
+    puskesmas_id, _ = _staff_puskesmas(db, user_id)
+    return _alamat_out(db, puskesmas_id)
+
+
+@router.put("/puskesmas/alamat-default", response_model=AlamatDefaultOut)
+def set_my_alamat_default(
+    data: AsikDefaultAlamat,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+) -> AlamatDefaultOut:
+    puskesmas_id, label = _staff_puskesmas(db, user_id)
+    if not crud.set_default_alamat(
+        db, puskesmas_id, data.model_dump(), updated_by=f"{label} (petugas)"
+    ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Akun tidak terhubung ke puskesmas.")
+    return _alamat_out(db, puskesmas_id)

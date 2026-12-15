@@ -22,12 +22,14 @@ const ORDER: (keyof Sel)[] = ["provinsi", "kota", "kecamatan", "kelurahan"];
  * full AsikDefaultAlamat only when all four are chosen, else null — a partial
  * address cannot be stored. Manages its own partial state; the parent form
  * remounts it (via `key`) to re-init from a puskesmas on dialog open.
+ * `initialValue` may be a leading prefix (e.g. provinsi→kecamatan only, from a
+ * suggestion); the remaining levels start empty for the user to pick.
  */
 export function AlamatCascade({
   initialValue,
   onChange,
 }: {
-  initialValue: AsikDefaultAlamat | null;
+  initialValue: Sel | null;
   onChange: (v: AsikDefaultAlamat | null) => void;
 }) {
   const [sel, setSel] = useState<Sel>(() => initialValue ?? {});

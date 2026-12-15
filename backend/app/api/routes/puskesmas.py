@@ -66,6 +66,12 @@ def _admin_label(db: Session, principal: Principal, kind: CredKind) -> str | Non
     return db.scalar(select(Admin.email).where(Admin.id == principal.id))
 
 
+def _alamat_label(db: Session, admin_id: uuid.UUID) -> str | None:
+    """asik_default_alamat audit label for an admin change (admin email, like
+    the ASIK credential audit)."""
+    return db.scalar(select(Admin.email).where(Admin.id == admin_id))
+
+
 @router.get("", response_model=Page[PuskesmasOut])
 def list_puskesmas(
     params: PageParams = Depends(page_params),
@@ -90,10 +96,11 @@ def list_puskesmas(
 def create_puskesmas(
     data: PuskesmasCreate,
     db: Session = Depends(get_db),
-    _: uuid.UUID = Depends(get_current_admin_id),
+    admin_id: uuid.UUID = Depends(get_current_admin_id),
 ) -> PuskesmasOut:
+    label = _alamat_label(db, admin_id) if data.asik_default_alamat else None
     try:
-        obj = crud.create(db, data)
+        obj = crud.create(db, data, updated_by=label)
     except IntegrityError as e:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, _SIMPUS_ID_TAKEN) from e
@@ -130,7 +137,7 @@ def update_puskesmas(
     id: uuid.UUID,
     data: PuskesmasUpdate,
     db: Session = Depends(get_db),
-    _: uuid.UUID = Depends(get_current_admin_id),
+    admin_id: uuid.UUID = Depends(get_current_admin_id),
 ) -> PuskesmasDetailOut:
     obj = db.scalar(
         select(Puskesmas)
@@ -139,8 +146,11 @@ def update_puskesmas(
     )
     if obj is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Puskesmas not found")
+    # crud.update audits only an actual alamat change; the label is looked up
+    # only when the alamat is in the payload at all.
+    label = _alamat_label(db, admin_id) if "asik_default_alamat" in data.model_fields_set else None
     try:
-        updated = crud.update(db, obj, data)
+        updated = crud.update(db, obj, data, updated_by=label)
     except IntegrityError as e:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, _SIMPUS_ID_TAKEN) from e

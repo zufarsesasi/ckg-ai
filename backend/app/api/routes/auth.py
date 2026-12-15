@@ -1,8 +1,10 @@
 import logging
 import uuid
+from datetime import datetime
+from typing import Any, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager, load_only
 
@@ -25,6 +27,7 @@ from app.models.puskesmas import Puskesmas
 from app.models.user import User
 from app.schemas.auth import SimpusSsoRequest, TokenResponse
 from app.schemas.user import UserMeOut
+from app.tasks.asik_alamat import autofill as asik_alamat_autofill
 
 logger = logging.getLogger(__name__)
 
@@ -62,26 +65,46 @@ _PROVISIONED_CRON_HOUR = 20
 _PROVISIONED_CRON_MINUTE = 0
 
 
-def _find_sso_puskesmas(db: Session, simpus_puskesmas_id: int) -> Puskesmas | None:
+class _SsoPuskesmas(NamedTuple):
+    id: uuid.UUID
+    deleted_at: datetime | None
+    simpus_wilayah: dict[str, Any] | None
+    has_alamat: bool  # asik_default_alamat set (truthiness, like the create batch)
+
+
+def _find_sso_puskesmas(db: Session, simpus_puskesmas_id: int) -> _SsoPuskesmas | None:
     # include_deleted: a soft-deleted puskesmas means CKG Bot access was revoked;
     # it must block the login, never be silently recreated.
-    return db.scalar(
+    pk = db.scalar(
         select(Puskesmas)
-        .options(load_only(Puskesmas.id, Puskesmas.deleted_at))
+        .options(
+            load_only(
+                Puskesmas.id, Puskesmas.deleted_at, Puskesmas.simpus_wilayah,
+                Puskesmas.asik_default_alamat,
+            )
+        )
         .where(Puskesmas.simpus_puskesmas_id == simpus_puskesmas_id)
         .execution_options(include_deleted=True)
     )
+    if pk is None:
+        return None
+    return _SsoPuskesmas(pk.id, pk.deleted_at, pk.simpus_wilayah, bool(pk.asik_default_alamat))
 
 
-def _provision_puskesmas(db: Session, claims: LaunchClaims) -> Puskesmas:
+def _provision_puskesmas(db: Session, claims: LaunchClaims) -> _SsoPuskesmas:
     """First CKG Bot launch from a SIMPUS puskesmas (SIDAK-BE only mints the
     puskesmas_name claim for allowlisted ones): create the puskesmas + a
     disabled cron config in ONE transaction. A concurrent first launch that won
     the unique simpus_puskesmas_id insert → roll back and use its row."""
-    pk = Puskesmas(name=claims.puskesmas_name, simpus_puskesmas_id=claims.puskesmas_id)
+    pk = Puskesmas(
+        name=claims.puskesmas_name,
+        simpus_puskesmas_id=claims.puskesmas_id,
+        simpus_wilayah=claims.wilayah,
+    )
     db.add(pk)
     try:
         db.flush()
+        pk_id = pk.id
         db.add(CronConfig(
             puskesmas_id=pk.id,
             hour=_PROVISIONED_CRON_HOUR,
@@ -101,12 +124,12 @@ def _provision_puskesmas(db: Session, claims: LaunchClaims) -> Puskesmas:
         return existing
     logger.info(
         "simpus-sso: provisioned puskesmas %s for SIMPUS id_puskesmas=%s",
-        pk.id, claims.puskesmas_id,
+        pk_id, claims.puskesmas_id,
     )
-    return pk
+    return _SsoPuskesmas(pk_id, None, claims.wilayah, False)
 
 
-def _sso_puskesmas_id(db: Session, claims: LaunchClaims) -> uuid.UUID:
+def _sso_puskesmas(db: Session, claims: LaunchClaims) -> _SsoPuskesmas:
     pk = _find_sso_puskesmas(db, claims.puskesmas_id)
     if pk is None and claims.puskesmas_name is not None:
         pk = _provision_puskesmas(db, claims)
@@ -117,7 +140,27 @@ def _sso_puskesmas_id(db: Session, claims: LaunchClaims) -> uuid.UUID:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Akses CKG Bot untuk puskesmas ini telah dicabut."
         )
-    return pk.id
+    return pk
+
+
+def _refresh_wilayah(db: Session, pk: _SsoPuskesmas, wilayah: dict[str, Any] | None) -> None:
+    """Store the launch token's wilayah when it differs. An absent / malformed
+    claim (older SIDAK-BE) keeps the stored value."""
+    if wilayah is None or wilayah == pk.simpus_wilayah:
+        return
+    db.execute(
+        update(Puskesmas)
+        .where(Puskesmas.id == pk.id, Puskesmas.deleted_at.is_(None))
+        .values(simpus_wilayah=wilayah)
+    )
+    db.commit()
+
+
+def _enqueue_alamat_autofill(puskesmas_id: uuid.UUID) -> None:
+    try:
+        asik_alamat_autofill.delay(str(puskesmas_id))
+    except Exception as e:  # noqa: BLE001 - never fail the login on a broker problem; the next SSO retries
+        logger.warning("simpus-sso: cannot enqueue asik_alamat.autofill: %s", e)
 
 
 def _upsert_sso_user(db: Session, claims: LaunchClaims, puskesmas_id: uuid.UUID) -> uuid.UUID:
@@ -192,8 +235,12 @@ def simpus_sso(
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Hanya admin puskesmas yang dapat membuka CKG Bot."
         )
-    puskesmas_id = _sso_puskesmas_id(db, claims)
-    user_id = _upsert_sso_user(db, claims, puskesmas_id)
+    pk = _sso_puskesmas(db, claims)
+    user_id = _upsert_sso_user(db, claims, pk.id)
+    _refresh_wilayah(db, pk, claims.wilayah)
+    # No ASIK call in the request path: the resolver runs in the worker.
+    if not pk.has_alamat and (claims.wilayah or pk.simpus_wilayah):
+        _enqueue_alamat_autofill(pk.id)
     return TokenResponse(
         access_token=create_access_token(
             user_id, "user", ttl_minutes=settings.USER_SESSION_TTL_MINUTES

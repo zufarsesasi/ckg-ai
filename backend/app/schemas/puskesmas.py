@@ -69,6 +69,24 @@ class AsikDefaultAlamat(BaseModel):
     kelurahan: AsikAlamatLevel
 
 
+class AsikAlamatSaran(BaseModel):
+    """Suggested alamat resolved from the SIMPUS wilayah: the resolved prefix,
+    unresolved levels are null."""
+    provinsi: AsikAlamatLevel | None = None
+    kota: AsikAlamatLevel | None = None
+    kecamatan: AsikAlamatLevel | None = None
+    kelurahan: AsikAlamatLevel | None = None
+
+
+class AlamatDefaultOut(BaseModel):
+    """GET / PUT /me/puskesmas/alamat-default. `saran` only while `alamat` is
+    null and the puskesmas has a SIMPUS wilayah (null on resolver errors)."""
+    alamat: AsikDefaultAlamat | None
+    saran: AsikAlamatSaran | None
+    diubah_oleh: str | None
+    diubah_pada: datetime | None
+
+
 # SIMPUS id_puskesmas (puskesmas.simpus_puskesmas_id is a unique INTEGER).
 SimpusPuskesmasId = Annotated[int, Field(gt=0, le=2_147_483_647)]
 

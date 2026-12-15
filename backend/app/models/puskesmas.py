@@ -58,6 +58,16 @@ class Puskesmas(UUIDPKMixin, TimestampMixin, SoftDeleteMixin, Base):
     # names match the cascade exactly) as the fallback. Shape:
     # {"provinsi": {"name","code"}, "kota": {...}, "kecamatan": {...}, "kelurahan": {...}}.
     asik_default_alamat: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # Audit of the last asik_default_alamat change (internal admin, petugas via
+    # /me/puskesmas/alamat-default, or the SIMPUS autofill). Display label.
+    asik_alamat_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    asik_alamat_updated_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # SIMPUS wilayah from the SSO launch token (provinsi / kabupaten / kecamatan
+    # / kelurahan, each {"kode", "nama"} or null), refreshed on every SSO when it
+    # differs. Feeds app/services/asik_alamat_resolver.py.
+    simpus_wilayah: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     # Loop-agent bookkeeping. Stamped ONLY when a run reaches a real verdict
     # (covered / no_data) — never on bad_login/failed, so those retry on the
