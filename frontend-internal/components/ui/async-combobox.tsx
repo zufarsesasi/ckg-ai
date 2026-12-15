@@ -122,7 +122,7 @@ export function AsyncCombobox({
           aria-haspopup="listbox"
           aria-expanded={open}
           className={cn(
-            "flex h-9 w-full items-center justify-between rounded-md border border-[var(--input)] bg-[var(--background)] px-3 py-2 text-sm shadow-xs focus:outline-none focus:ring-2 focus:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-50",
+            "flex h-9 w-full items-center justify-between gap-2 rounded-[10px] border border-[var(--input)] bg-[var(--input-background)] px-3 py-2 text-sm transition-[border-color,box-shadow] duration-150 focus:outline-none focus-visible:border-[var(--primary)] focus-visible:ring-4 focus-visible:ring-[var(--ring)] aria-expanded:border-[var(--primary)] aria-expanded:ring-4 aria-expanded:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-50",
             value == null && !allOptionLabel && "text-[var(--muted-foreground)]",
             className,
           )}
@@ -141,7 +141,7 @@ export function AsyncCombobox({
           inputRef.current?.focus();
         }}
       >
-        <div className="border-b border-[var(--border)] p-2">
+        <div className="border-b border-[var(--hairline)] p-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-[var(--muted-foreground)]" />
             <Input
@@ -157,7 +157,7 @@ export function AsyncCombobox({
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className="max-h-[260px] overflow-y-auto"
+          className="max-h-[260px] overflow-y-auto p-1"
           role="listbox"
         >
           {allOptionLabel && (
@@ -166,10 +166,10 @@ export function AsyncCombobox({
               role="option"
               aria-selected={value == null}
               className={cn(
-                "relative flex w-full cursor-pointer select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm outline-none",
+                "relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-8 pr-2 text-sm outline-none",
                 0 === activeIndex
-                  ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
-                  : "hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]",
+                  ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
+                  : "",
               )}
               onMouseEnter={() => setActiveIndex(0)}
               onClick={() => { onChange(undefined); setOpen(false); }}
@@ -203,10 +203,10 @@ export function AsyncCombobox({
                 role="option"
                 aria-selected={opt.id === value}
                 className={cn(
-                  "relative flex w-full cursor-pointer select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm outline-none",
+                  "relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-8 pr-2 text-sm outline-none",
                   i + allCount === activeIndex
-                    ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
-                    : "hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]",
+                    ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
+                    : "",
                 )}
                 onMouseEnter={() => setActiveIndex(i + allCount)}
                 onClick={() => {

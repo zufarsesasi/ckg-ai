@@ -13,11 +13,11 @@ export function Pagination({
   onPageChange: (p: number) => void;
 }) {
   return (
-    <div className="flex items-center justify-between text-sm text-[var(--muted-foreground)]">
-      <span>{total} total</span>
+    <div className="flex items-center justify-between text-[13px] text-[var(--muted-foreground)] tabular-nums">
+      <span>{total.toLocaleString("id-ID")} data</span>
       <div className="flex items-center gap-2">
         <span>
-          Page {page} of {Math.max(pages, 1)}
+          Halaman {page} dari {Math.max(pages, 1)}
         </span>
         <Button
           variant="outline"
@@ -25,7 +25,7 @@ export function Pagination({
           className="h-8 w-8"
           onClick={() => onPageChange(Math.max(1, page - 1))}
           disabled={page <= 1}
-          aria-label="Previous page"
+          aria-label="Halaman sebelumnya"
         >
           <ChevronLeft className="h-4 w-4" />
         </Button>
@@ -35,7 +35,7 @@ export function Pagination({
           className="h-8 w-8"
           onClick={() => onPageChange(Math.min(pages, page + 1))}
           disabled={page >= pages}
-          aria-label="Next page"
+          aria-label="Halaman berikutnya"
         >
           <ChevronRight className="h-4 w-4" />
         </Button>

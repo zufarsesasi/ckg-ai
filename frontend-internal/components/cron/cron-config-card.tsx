@@ -78,7 +78,7 @@ export function CronConfigCard({ puskesmasId }: { puskesmasId: string }) {
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Jadwal Cron</CardTitle>
+          <CardTitle>Jadwal Cron</CardTitle>
           <CardDescription>Memuat…</CardDescription>
         </CardHeader>
       </Card>
@@ -90,7 +90,7 @@ export function CronConfigCard({ puskesmasId }: { puskesmasId: string }) {
       <>
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Jadwal Cron</CardTitle>
+            <CardTitle>Jadwal Cron</CardTitle>
             <CardDescription>
               Belum ada cron harian untuk puskesmas ini.
             </CardDescription>
@@ -116,9 +116,9 @@ export function CronConfigCard({ puskesmasId }: { puskesmasId: string }) {
     <>
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle className="text-base">Jadwal Cron</CardTitle>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <CardTitle>Jadwal Cron</CardTitle>
               <CardDescription>
                 Harian pukul {pad(cfg.hour)}:{pad(cfg.minute)} (Asia/Jakarta) ·{" "}
                 {offsetLabel(cfg.target_offset_days)} ·{" "}
@@ -146,14 +146,14 @@ export function CronConfigCard({ puskesmasId }: { puskesmasId: string }) {
             </Button>
           </div>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="grid grid-cols-2 gap-2 text-xs text-[var(--muted-foreground)]">
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13px] tabular-nums text-[var(--muted-foreground)]">
             <div>
-              <span className="font-medium">Jalan berikutnya: </span>
+              <span className="font-medium text-[var(--foreground)]">Jalan berikutnya: </span>
               {format(parseISO(cfg.next_run_at), "yyyy-MM-dd HH:mm")}
             </div>
             <div>
-              <span className="font-medium">Terakhir dijalankan: </span>
+              <span className="font-medium text-[var(--foreground)]">Terakhir dijalankan: </span>
               {cfg.last_fired_at
                 ? format(parseISO(cfg.last_fired_at), "yyyy-MM-dd HH:mm")
                 : "—"}
@@ -181,7 +181,7 @@ export function CronConfigCard({ puskesmasId }: { puskesmasId: string }) {
               size="sm"
               onClick={() => setDeleteOpen(true)}
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-4 w-4 text-[var(--destructive)]" />
               Hapus
             </Button>
           </div>

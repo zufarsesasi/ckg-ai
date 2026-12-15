@@ -25,23 +25,23 @@ export function PatientDetail({
   const p = patient.data;
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="ghost" size="sm" asChild className="h-8 -ml-2 px-2">
           <Link to="/patients">
             <ArrowLeft className="h-4 w-4" />
             Kembali
           </Link>
         </Button>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
           {actions}
           {p && puskesmas.data && (
-            <div className="text-xs text-[var(--muted-foreground)]">
+            <div className="text-[13px] text-[var(--muted-foreground)]">
               <span className="font-medium text-[var(--foreground)]">
                 {puskesmas.data.name}
               </span>
               {" • "}
-              <span>{p.filter_date}</span>
+              <span className="tabular-nums">{p.filter_date}</span>
             </div>
           )}
         </div>
@@ -49,7 +49,7 @@ export function PatientDetail({
 
       {!p && (
         <div className="space-y-4">
-          <div className="h-32 rounded-lg border border-[var(--border)] animate-pulse bg-[var(--muted)]" />
+          <div className="h-32 animate-pulse rounded-2xl bg-[var(--muted)]" />
         </div>
       )}
 

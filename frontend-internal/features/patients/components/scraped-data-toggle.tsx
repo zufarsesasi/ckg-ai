@@ -61,9 +61,9 @@ export function ScrapedDataToggle({
 
   if (decrypted.isLoading) {
     return (
-      <div className="space-y-3">
-        <div className="h-32 rounded-lg border border-[var(--border)] animate-pulse bg-[var(--muted)]" />
-        <div className="h-64 rounded-lg border border-[var(--border)] animate-pulse bg-[var(--muted)]" />
+      <div className="space-y-4">
+        <div className="h-32 animate-pulse rounded-2xl bg-[var(--muted)]" />
+        <div className="h-64 animate-pulse rounded-2xl bg-[var(--muted)]" />
       </div>
     );
   }
@@ -75,15 +75,15 @@ export function ScrapedDataToggle({
   if (!decrypted.data) return null;
 
   const toggle = (
-    <div className="inline-flex rounded-lg border border-[var(--border)] p-0.5 bg-[var(--muted)]/40">
+    <div className="inline-flex items-center rounded-[10px] bg-[var(--secondary)]/70 p-0.5">
       {hasMerged && (
         <button
           type="button"
           onClick={() => setPreferredTab("merged")}
           className={
             tab === "merged"
-              ? "px-4 py-1.5 text-xs font-semibold rounded-md bg-violet-600 text-white shadow-sm"
-              : "px-4 py-1.5 text-xs font-semibold rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              ? "inline-flex h-8 items-center whitespace-nowrap rounded-[8px] bg-[var(--card)] px-3 text-[13px] font-medium text-[var(--foreground)] shadow-[0_1px_3px_rgb(0_0_0/0.1),0_0_0_0.5px_rgb(0_0_0/0.04)] transition-all duration-150"
+              : "inline-flex h-8 items-center whitespace-nowrap rounded-[8px] px-3 text-[13px] font-medium text-[var(--muted-foreground)] transition-all duration-150 hover:text-[var(--foreground)]"
           }
         >
           Tergabung
@@ -95,8 +95,8 @@ export function ScrapedDataToggle({
           onClick={() => setPreferredTab("epus-to-asik")}
           className={
             tab === "epus-to-asik"
-              ? "px-4 py-1.5 text-xs font-semibold rounded-md bg-amber-600 text-white shadow-sm"
-              : "px-4 py-1.5 text-xs font-semibold rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              ? "inline-flex h-8 items-center whitespace-nowrap rounded-[8px] bg-[var(--card)] px-3 text-[13px] font-medium text-[var(--foreground)] shadow-[0_1px_3px_rgb(0_0_0/0.1),0_0_0_0.5px_rgb(0_0_0/0.04)] transition-all duration-150"
+              : "inline-flex h-8 items-center whitespace-nowrap rounded-[8px] px-3 text-[13px] font-medium text-[var(--muted-foreground)] transition-all duration-150 hover:text-[var(--foreground)]"
           }
         >
           SIMPUS → ASIK
@@ -108,8 +108,8 @@ export function ScrapedDataToggle({
         disabled={!hasAsik}
         className={
           tab === "asik"
-            ? "px-4 py-1.5 text-xs font-semibold rounded-md bg-blue-600 text-white shadow-sm"
-            : "px-4 py-1.5 text-xs font-semibold rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-40 disabled:cursor-not-allowed"
+            ? "inline-flex h-8 items-center whitespace-nowrap rounded-[8px] bg-[var(--card)] px-3 text-[13px] font-medium text-[var(--foreground)] shadow-[0_1px_3px_rgb(0_0_0/0.1),0_0_0_0.5px_rgb(0_0_0/0.04)] transition-all duration-150"
+            : "inline-flex h-8 items-center whitespace-nowrap rounded-[8px] px-3 text-[13px] font-medium text-[var(--muted-foreground)] transition-all duration-150 hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-40"
         }
       >
         ASIK

@@ -3,10 +3,10 @@ import type { ScrapeStatus } from "@/lib/api/types";
 
 const VARIANT: Record<
   ScrapeStatus,
-  "default" | "secondary" | "destructive" | "success" | "warning"
+  "default" | "secondary" | "destructive" | "success" | "warning" | "info"
 > = {
   pending: "secondary",
-  running: "warning",
+  running: "info",
   success: "success",
   failed: "destructive",
   cancelled: "secondary",

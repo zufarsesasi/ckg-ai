@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { ArrowLeft, Ban } from "lucide-react";
+import { AlertCircle, ArrowLeft, Ban } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/common/page-header";
@@ -68,46 +68,46 @@ export default function ScrapeJobDetailPage() {
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">Status</CardTitle>
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Status</CardTitle>
           </CardHeader>
           <CardContent>
             {job.data ? <ScrapeStatusBadge status={job.data.status} /> : "—"}
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">Scraped</CardTitle>
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Scraped</CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-semibold tabular-nums">
+          <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.scraped_count ?? "—"}
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">Inserted/Updated</CardTitle>
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Inserted/Updated</CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-semibold tabular-nums">
+          <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data
               ? `${job.data.inserted_count ?? 0} / ${job.data.updated_count ?? 0}`
               : "—"}
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">Duration</CardTitle>
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Duration</CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-semibold tabular-nums">
+          <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.duration_seconds != null
               ? `${job.data.duration_seconds.toFixed(1)}s`
               : "—"}
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">CPU avg / peak</CardTitle>
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">CPU avg / peak</CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-semibold tabular-nums">
+          <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.cpu_avg_pct != null
               ? `${job.data.cpu_avg_pct.toFixed(0)}%`
               : "—"}
@@ -119,10 +119,10 @@ export default function ScrapeJobDetailPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">RAM avg / peak</CardTitle>
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">RAM avg / peak</CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-semibold tabular-nums">
+          <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.mem_avg_mb != null
               ? `${job.data.mem_avg_mb.toFixed(0)}`
               : "—"}
@@ -136,9 +136,12 @@ export default function ScrapeJobDetailPage() {
       </div>
 
       {job.data?.error_message && (
-        <div className="rounded-md border border-[var(--destructive)]/40 bg-[var(--destructive)]/10 p-3 text-sm text-[var(--destructive)]">
-          <p className="font-medium">Error</p>
-          <p className="font-mono text-xs">{job.data.error_message}</p>
+        <div className="flex gap-3 rounded-xl bg-[var(--destructive-soft)] px-4 py-3 text-sm">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--destructive)]" />
+          <div className="min-w-0 space-y-1">
+            <p className="font-medium">Error</p>
+            <p className="font-mono text-xs whitespace-pre-wrap break-words">{job.data.error_message}</p>
+          </div>
         </div>
       )}
 
@@ -149,12 +152,14 @@ export default function ScrapeJobDetailPage() {
       ) : null}
 
       {job.data && (
-        <div className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+        <Card className="p-5 sm:p-6">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
           <Meta label="Started" value={fmt(job.data.started_at)} />
           <Meta label="Finished" value={fmt(job.data.finished_at)} />
           <Meta label="Triggered by" value={job.data.triggered_by_type} />
           <Meta label="Celery task" value={job.data.celery_task_id ?? "—"} />
-        </div>
+          </dl>
+        </Card>
       )}
     </div>
   );
@@ -166,9 +171,9 @@ function fmt(iso: string | null) {
 
 function Meta({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <p className="text-xs text-[var(--muted-foreground)]">{label}</p>
-      <p className="truncate font-mono text-xs">{value}</p>
+    <div className="min-w-0">
+      <dt className="text-[13px] text-[var(--muted-foreground)]">{label}</dt>
+      <dd className="mt-0.5 truncate font-mono text-[13px]">{value}</dd>
     </div>
   );
 }

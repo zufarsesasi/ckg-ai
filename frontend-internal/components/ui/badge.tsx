@@ -3,21 +3,17 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium",
+  "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium [&_svg]:h-3 [&_svg]:w-3",
   {
     variants: {
       variant: {
-        default:
-          "border-transparent bg-[var(--primary)] text-[var(--primary-foreground)]",
-        secondary:
-          "border-transparent bg-[var(--secondary)] text-[var(--secondary-foreground)]",
-        destructive:
-          "border-transparent bg-[var(--destructive)] text-[var(--destructive-foreground)]",
-        outline: "text-[var(--foreground)]",
-        success:
-          "border-transparent bg-emerald-600 text-white",
-        warning:
-          "border-transparent bg-amber-500 text-white",
+        default: "bg-[var(--primary-soft)] text-[var(--primary)]",
+        secondary: "bg-[var(--muted)] text-[var(--muted-foreground)]",
+        destructive: "bg-[var(--destructive-soft)] text-[var(--destructive)]",
+        outline: "text-[var(--foreground)] shadow-[inset_0_0_0_1px_var(--border)]",
+        success: "bg-[var(--success-soft)] text-[var(--success)]",
+        warning: "bg-[var(--warning-soft)] text-[var(--warning)]",
+        info: "bg-[var(--info-soft)] text-[var(--info)]",
       },
     },
     defaultVariants: { variant: "default" },

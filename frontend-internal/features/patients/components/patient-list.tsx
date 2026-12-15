@@ -7,6 +7,7 @@ import { ErrorState } from "@/components/common/error-state";
 import { Pagination } from "@/components/common/pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -152,9 +153,9 @@ export function PatientList() {
         description="Telusuri dan cari data pasien."
       />
 
-      <div className="flex flex-wrap gap-4">
-        <div className="w-64 space-y-1">
-          <Label>Cari</Label>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="w-64 space-y-1.5">
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Cari</Label>
           <Input
             placeholder="Nama atau NIK…"
             value={q}
@@ -162,8 +163,8 @@ export function PatientList() {
           />
         </div>
 
-        <div className="w-44 space-y-1">
-          <Label>Tanggal</Label>
+        <div className="w-44 space-y-1.5">
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Tanggal</Label>
           <div className="flex gap-1">
             <Input
               type="date"
@@ -175,7 +176,7 @@ export function PatientList() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="px-2 text-[var(--muted-foreground)]"
+                className="h-9 px-2 text-[var(--muted-foreground)]"
                 onClick={() => setFilterDate("")}
                 title="Hapus filter tanggal"
               >
@@ -185,8 +186,8 @@ export function PatientList() {
           </div>
         </div>
 
-        <div className="w-44 space-y-1">
-          <Label>Status</Label>
+        <div className="w-44 space-y-1.5">
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Status</Label>
           <Select
             value={matchStatus || "all"}
             onValueChange={(v) => setMatchStatus(v === "all" ? "" : v)}
@@ -203,8 +204,8 @@ export function PatientList() {
           </Select>
         </div>
 
-        <div className="w-44 space-y-1">
-          <Label>Penggabungan</Label>
+        <div className="w-44 space-y-1.5">
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Penggabungan</Label>
           <Select
             value={merged}
             onValueChange={(v) =>
@@ -222,8 +223,8 @@ export function PatientList() {
           </Select>
         </div>
 
-        <div className="w-40 space-y-1">
-          <Label>Umur</Label>
+        <div className="w-40 space-y-1.5">
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Umur</Label>
           <div className="flex items-center gap-1">
             <Input
               type="number"
@@ -248,8 +249,8 @@ export function PatientList() {
         </div>
 
         {isAdmin && (
-          <div className="w-64 space-y-1">
-            <Label>Puskesmas</Label>
+          <div className="w-64 space-y-1.5">
+            <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Puskesmas</Label>
             <AsyncCombobox
               value={puskesmasId || undefined}
               onChange={(v) => setPuskesmasId(v ?? "")}
@@ -266,7 +267,7 @@ export function PatientList() {
 
       {patients.data && (
         <>
-          <div className="rounded-lg border border-[var(--border)]">
+          <Card className="overflow-hidden">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -284,9 +285,9 @@ export function PatientList() {
                   const age = fullAge(p.birth_date);
                   return (
                     <TableRow key={p.id}>
-                      <TableCell className="font-mono text-xs">{p.nik}</TableCell>
+                      <TableCell className="font-mono text-[13px] tabular-nums">{p.nik}</TableCell>
                       <TableCell className="font-medium">{p.nama}</TableCell>
-                      <TableCell className="text-xs text-[var(--muted-foreground)]">
+                      <TableCell className="text-[13px] tabular-nums text-[var(--muted-foreground)]">
                         {age === null ? "—" : age}
                       </TableCell>
                       <TableCell>
@@ -299,13 +300,13 @@ export function PatientList() {
                           )}
                         </div>
                       </TableCell>
-                      <TableCell className="text-xs text-[var(--muted-foreground)]">
+                      <TableCell className="whitespace-nowrap text-[13px] tabular-nums text-[var(--muted-foreground)]">
                         {p.filter_date}
                       </TableCell>
-                      <TableCell className="text-xs text-[var(--muted-foreground)]">
+                      <TableCell className="whitespace-nowrap text-[13px] tabular-nums text-[var(--muted-foreground)]">
                         {format(parseISO(p.created_at), "yyyy-MM-dd")}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="text-right">
                         <Button variant="ghost" size="sm" asChild>
                           <Link to={`/patients/${p.id}`}>
                             Buka
@@ -322,7 +323,7 @@ export function PatientList() {
                 <EmptyState title="Tidak ada pasien ditemukan" />
               </div>
             )}
-          </div>
+          </Card>
           <Pagination
             page={patients.data.page}
             pages={patients.data.pages}

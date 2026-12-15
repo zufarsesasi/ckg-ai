@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -138,17 +139,17 @@ export default function LlmConfigsPage() {
 
       {list.error && <ErrorState error={list.error} />}
 
-      <div className="relative max-w-sm">
-        <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[var(--muted-foreground)]" />
+      <div className="relative w-full max-w-sm">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
         <Input
           placeholder="Cari berdasarkan label…"
           value={label}
           onChange={(e) => setLabel(e.target.value)}
-          className="pl-8"
+          className="h-9 pl-9"
         />
       </div>
 
-      <div className="rounded-lg border border-[var(--border)]">
+      <Card className="overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow>
@@ -164,12 +165,12 @@ export default function LlmConfigsPage() {
               <TableRow key={c.id}>
                 <TableCell>
                   <div className="font-medium">{c.label ?? c.model}</div>
-                  <div className="text-xs text-[var(--muted-foreground)]">
+                  <div className="font-mono text-xs text-[var(--muted-foreground)]">
                     {c.model}
                   </div>
                 </TableCell>
                 <TableCell>{c.provider}</TableCell>
-                <TableCell className="text-xs text-[var(--muted-foreground)]">
+                <TableCell className="text-xs tabular-nums text-[var(--muted-foreground)]">
                   masuk: {formatUsd(c.input_price_per_1m)} • keluar: {formatUsd(c.output_price_per_1m)}
                 </TableCell>
                 <TableCell>
@@ -233,7 +234,7 @@ export default function LlmConfigsPage() {
             />
           </div>
         )}
-      </div>
+      </Card>
 
       {list.data && (
         <Pagination

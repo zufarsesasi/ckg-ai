@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
 import { Label } from "@/components/ui/label";
+import { Card } from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -72,11 +73,11 @@ export default function MergeConflictsPage() {
         description="Questions where the merged data shows a real disagreement between SIMPUS and ASIK answers."
       />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {/* Puskesmas staff are scoped to their own puskesmas server-side. */}
         {isAdmin && (
-          <div className="space-y-2">
-            <Label>Puskesmas</Label>
+          <div className="space-y-1.5">
+            <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Puskesmas</Label>
             <AsyncCombobox
               value={puskesmasId}
               onChange={(v) => setPuskesmasId(v)}
@@ -87,8 +88,8 @@ export default function MergeConflictsPage() {
             />
           </div>
         )}
-        <div className="space-y-2">
-          <Label>Top</Label>
+        <div className="space-y-1.5">
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Top</Label>
           <Select
             value={String(top)}
             onValueChange={(v) => setTop(Number(v))}
@@ -108,9 +109,9 @@ export default function MergeConflictsPage() {
       </div>
 
       {data && !computing && data.computed_at && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[var(--muted-foreground)]">
           <span>
-            <span className="font-medium text-[var(--foreground)]">
+            <span className="font-medium tabular-nums text-[var(--foreground)]">
               {data.total_patients.toLocaleString()}
             </span>{" "}
             matched patients (last 12 months)
@@ -131,7 +132,7 @@ export default function MergeConflictsPage() {
               <Button
                 size="sm"
                 variant="outline"
-                className="h-6 gap-1 px-2 text-xs"
+                className="h-7 gap-1 px-2.5 text-xs"
                 onClick={() => clearCache.mutate(puskesmasId)}
                 disabled={clearCache.isPending}
               >
@@ -148,22 +149,22 @@ export default function MergeConflictsPage() {
       {summary.error && <ErrorState error={summary.error} />}
 
       {summaryLoading && (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-[var(--border)] py-16 text-sm text-[var(--muted-foreground)]">
-          <Loader2 className="h-6 w-6 animate-spin" />
+        <Card className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-sm text-[var(--muted-foreground)]">
+          <Loader2 className="h-6 w-6 animate-spin text-[var(--muted-foreground)]" />
           <div className="text-center">
             <div className="font-medium text-[var(--foreground)]">
               Loading conflict analysis…
             </div>
-            <div className="text-xs">
+            <div className="mt-1 max-w-md text-[13px]">
               First-time computation scans every matched patient&apos;s merged
               data for the selected scope. Result is cached for 24 hours.
             </div>
           </div>
-        </div>
+        </Card>
       )}
 
       {!summaryLoading && data && (
-        <div className="rounded-lg border border-[var(--border)]">
+        <Card className="overflow-hidden">
           <Table>
             <TableHeader>
               <TableRow>
@@ -194,7 +195,7 @@ export default function MergeConflictsPage() {
                       <TableCell className="align-top font-medium">
                         {c.section_label}
                       </TableCell>
-                      <TableCell className="align-top">{c.merged_key}</TableCell>
+                      <TableCell className="align-top text-[var(--muted-foreground)]">{c.merged_key}</TableCell>
                       <TableCell className="text-right align-top tabular-nums">
                         {c.conflict_count.toLocaleString()}
                       </TableCell>
@@ -206,21 +207,21 @@ export default function MergeConflictsPage() {
                       <TableRow className="hover:bg-transparent">
                         <TableCell></TableCell>
                         <TableCell colSpan={4} className="py-3">
-                          <div className="overflow-hidden rounded-lg border border-[var(--border)] text-sm">
-                            <div className="grid grid-cols-2 divide-x divide-[var(--border)]">
-                              <div className="bg-blue-50 p-3">
-                                <div className="mb-1 text-xs font-bold uppercase tracking-wide text-blue-700">
+                          <div className="overflow-hidden rounded-xl bg-[var(--muted)]/60 text-sm">
+                            <div className="grid grid-cols-2 divide-x divide-[var(--hairline)]">
+                              <div className="p-3">
+                                <div className="mb-1 text-xs font-semibold text-[var(--info)]">
                                   ASIK
                                 </div>
-                                <div className="break-words text-xs leading-snug text-blue-500">
+                                <div className="break-words text-[13px] leading-snug text-[var(--foreground)]">
                                   {c.asik_question ?? "—"}
                                 </div>
                               </div>
-                              <div className="bg-emerald-50 p-3">
-                                <div className="mb-1 text-xs font-bold uppercase tracking-wide text-emerald-700">
+                              <div className="p-3">
+                                <div className="mb-1 text-xs font-semibold text-[var(--success)]">
                                   SIMPUS
                                 </div>
-                                <div className="break-words text-xs leading-snug text-emerald-600">
+                                <div className="break-words text-[13px] leading-snug text-[var(--foreground)]">
                                   {c.epus_question ?? "—"}
                                 </div>
                               </div>
@@ -246,7 +247,7 @@ export default function MergeConflictsPage() {
               />
             </div>
           )}
-        </div>
+        </Card>
       )}
     </div>
   );

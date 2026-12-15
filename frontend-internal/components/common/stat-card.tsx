@@ -10,17 +10,17 @@ interface StatCardProps {
 export function StatCard({ title, value, subtext, loading }: StatCardProps) {
   return (
     <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm font-medium text-[var(--muted-foreground)]">
+      <CardHeader className="pb-1">
+        <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
           {title}
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <p className="text-3xl font-semibold tabular-nums">
+        <p className="text-[32px] font-semibold leading-none tracking-[-0.03em] tabular-nums">
           {loading ? "—" : (value ?? "—")}
         </p>
         {subtext && (
-          <p className="mt-1 text-xs text-[var(--muted-foreground)]">{subtext}</p>
+          <p className="mt-2 text-xs text-[var(--muted-foreground)]">{subtext}</p>
         )}
       </CardContent>
     </Card>

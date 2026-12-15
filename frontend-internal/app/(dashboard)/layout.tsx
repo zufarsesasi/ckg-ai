@@ -11,8 +11,8 @@ export default function DashboardLayout() {
         <SidebarProvider>
           <div className="flex min-h-screen">
             <AppSidebar />
-            <main className="flex-1 overflow-x-hidden">
-              <div className="mx-auto max-w-7xl p-6"><Outlet /></div>
+            <main className="min-w-0 flex-1 overflow-x-hidden">
+              <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 lg:px-10"><Outlet /></div>
             </main>
           </div>
         </SidebarProvider>

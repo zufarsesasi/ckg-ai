@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Tabs,
   TabsList,
@@ -104,11 +105,11 @@ export function CronBackfillListSection() {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Date-range backfills</h2>
-          <p className="text-sm text-[var(--muted-foreground)]">
+          <h2 className="text-[17px] font-semibold tracking-[-0.022em]">Date-range backfills</h2>
+          <p className="mt-0.5 text-[13px] text-[var(--muted-foreground)]">
             Run the cron pipeline (SIMPUS → ASIK → Merge) forward across a
             range of dates for one puskesmas.
           </p>
@@ -132,7 +133,7 @@ export function CronBackfillListSection() {
 
       {error && <ErrorState error={error} />}
 
-      <div className="rounded-lg border border-[var(--border)] max-h-[60vh] overflow-auto">
+      <Card className="max-h-[60vh] overflow-auto">
         <Table>
           <TableHeader>
             <TableRow>
@@ -153,18 +154,18 @@ export function CronBackfillListSection() {
                   <TableCell className="font-medium">
                     {b.puskesmas_name}
                   </TableCell>
-                  <TableCell className="whitespace-nowrap text-xs">
+                  <TableCell className="whitespace-nowrap text-[13px] tabular-nums">
                     {b.date_from} → {b.date_to}
                   </TableCell>
-                  <TableCell className="whitespace-nowrap text-xs">
+                  <TableCell className="whitespace-nowrap text-[13px] tabular-nums">
                     {b.mandiri_only
                       ? "Mandiri (ASIK)"
                       : SOURCE_SCOPE_LABEL[b.source_scope]}
                   </TableCell>
-                  <TableCell className="text-xs">
+                  <TableCell className="text-[13px] tabular-nums">
                     {b.completed_dates}/{b.total_dates}
                   </TableCell>
-                  <TableCell className="text-xs">
+                  <TableCell className="text-[13px] tabular-nums">
                     {b.cursor_date ?? "—"}
                   </TableCell>
                   <TableCell>
@@ -206,7 +207,7 @@ export function CronBackfillListSection() {
             />
           </div>
         )}
-      </div>
+      </Card>
 
       {tab === "all" && allList.data && (
         <Pagination

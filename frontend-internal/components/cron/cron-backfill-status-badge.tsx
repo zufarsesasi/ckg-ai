@@ -3,10 +3,10 @@ import type { CronBackfillStatus } from "@/lib/api/types";
 
 const VARIANT: Record<
   CronBackfillStatus,
-  "default" | "secondary" | "destructive" | "success" | "warning"
+  "default" | "secondary" | "destructive" | "success" | "warning" | "info"
 > = {
   pending: "secondary",
-  running: "warning",
+  running: "info",
   success: "success",
   failed: "destructive",
   cancelled: "secondary",

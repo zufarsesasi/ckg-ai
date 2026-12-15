@@ -13,7 +13,7 @@ interface Props {
   merge: number;
 }
 
-const COLORS = ["#6366f1", "#f59e0b"];
+const COLORS = ["var(--primary)", "var(--warning)"];
 
 function toFiniteNumber(value: TooltipValueType | undefined) {
   const rawValue = Array.isArray(value) ? value[0] : value;
@@ -45,7 +45,10 @@ export default function CostBreakdown({ scrape, merge }: Props) {
           nameKey="name"
           cx="50%"
           cy="45%"
+          innerRadius={44}
           outerRadius={70}
+          stroke="var(--card)"
+          strokeWidth={2}
           label={({ name, percent }) => {
             const pct = typeof percent === "number" ? percent : 0;
 
@@ -62,9 +65,16 @@ export default function CostBreakdown({ scrape, merge }: Props) {
             `$${toFiniteNumber(value).toFixed(4)}`,
             "bulanan",
           ]}
-          contentStyle={{ fontSize: 12 }}
+          contentStyle={{
+            background: "var(--popover)",
+            color: "var(--popover-foreground)",
+            border: "none",
+            borderRadius: 12,
+            boxShadow: "var(--shadow-raised)",
+            fontSize: 12,
+          }}
         />
-        <Legend iconSize={10} wrapperStyle={{ fontSize: 12 }} />
+        <Legend iconSize={8} iconType="circle" wrapperStyle={{ fontSize: 12 }} />
       </PieChart>
     </ResponsiveContainer>
   );

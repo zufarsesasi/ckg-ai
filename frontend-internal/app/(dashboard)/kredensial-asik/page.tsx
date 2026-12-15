@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/common/page-header";
 import { ErrorState } from "@/components/common/error-state";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -58,11 +59,11 @@ export default function KredensialAsikPage() {
       {data?.paused_at && (
         <div
           role="alert"
-          className="flex gap-3 rounded-lg border border-[var(--destructive)] bg-[var(--destructive)]/10 p-4 text-sm"
+          className="flex max-w-2xl gap-3 rounded-xl bg-[var(--destructive-soft)] px-4 py-3 text-sm text-[var(--foreground)]"
         >
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--destructive)]" />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--destructive)]" />
           <div className="space-y-1">
-            <p className="font-semibold text-[var(--destructive)]">
+            <p className="font-semibold">
               Sinkronisasi ke ASIK dijeda
             </p>
             {data.pause_reason && <p>{data.pause_reason}</p>}
@@ -74,9 +75,9 @@ export default function KredensialAsikPage() {
       {data && !data.paused_at && data.login_failures > 0 && (
         <div
           role="alert"
-          className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-400"
+          className="flex max-w-2xl gap-3 rounded-xl bg-[var(--warning-soft)] px-4 py-3 text-sm text-[var(--foreground)]"
         >
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
           <p>
             Login ASIK terakhir gagal. Periksa kredensial; jika gagal sekali lagi,
             login ASIK akan dijeda.
@@ -87,17 +88,11 @@ export default function KredensialAsikPage() {
       <Card className="max-w-2xl">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <CardTitle className="text-base">Status</CardTitle>
+            <CardTitle>Status</CardTitle>
             {data && (
-              <span
-                className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${
-                  data.has_credential
-                    ? "bg-green-100 text-green-700"
-                    : "bg-[var(--muted)] text-[var(--muted-foreground)]"
-                }`}
-              >
+              <Badge variant={data.has_credential ? "success" : "secondary"}>
                 {data.has_credential ? "Tersimpan" : "Belum diisi"}
-              </span>
+              </Badge>
             )}
           </div>
         </CardHeader>
@@ -112,7 +107,7 @@ export default function KredensialAsikPage() {
               </p>
             )
           )}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button onClick={() => setEditOpen(true)} disabled={!data}>
               <KeyRound className="h-4 w-4" />
               {data?.has_credential ? "Ganti kredensial" : "Isi kredensial"}
@@ -133,10 +128,10 @@ export default function KredensialAsikPage() {
 
       <Card className="max-w-2xl">
         <CardHeader>
-          <CardTitle className="text-base">Perlu diperhatikan</CardTitle>
+          <CardTitle>Perlu diperhatikan</CardTitle>
         </CardHeader>
         <CardContent>
-          <ul className="list-disc space-y-2 pl-5 text-sm">
+          <ul className="list-disc space-y-2.5 pl-5 text-sm leading-relaxed marker:text-[var(--muted-foreground)]">
             {NOTES.map((n) => (
               <li key={n}>{n}</li>
             ))}

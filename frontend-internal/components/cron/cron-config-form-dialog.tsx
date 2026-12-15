@@ -218,6 +218,7 @@ export function CronConfigFormDialog({
             <input
               id="cron-enabled"
               type="checkbox"
+              className="h-4 w-4 accent-[var(--primary)]"
               {...form.register("enabled")}
             />
             <Label htmlFor="cron-enabled" className="cursor-pointer">
@@ -266,6 +267,7 @@ export function CronConfigFormDialog({
                 <input
                   id="cron-create-missing"
                   type="checkbox"
+                  className="h-4 w-4 accent-[var(--primary)]"
                   checked={form.watch("sync_mode") !== "off"}
                   onChange={(e) => {
                     if (e.target.checked) {
@@ -291,6 +293,7 @@ export function CronConfigFormDialog({
                   <input
                     id="cron-sync-force"
                     type="checkbox"
+                    className="h-4 w-4 accent-[var(--primary)]"
                     checked={form.watch("sync_mode") === "force_resync"}
                     onChange={(e) =>
                       form.setValue(
@@ -315,6 +318,7 @@ export function CronConfigFormDialog({
                 <input
                   id="cron-create-new"
                   type="checkbox"
+                  className="h-4 w-4 accent-[var(--primary)]"
                   disabled={form.watch("sync_mode") === "off"}
                   {...form.register("create_new")}
                 />

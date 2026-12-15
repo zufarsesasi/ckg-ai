@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useForm } from "react-hook-form";
+import { AlertTriangle } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { AsikCredIn, type AsikCredInput } from "@/lib/api/types";
@@ -61,10 +62,13 @@ export function AsikCredentialDialog({
             Masukkan akun ASIK milik puskesmas Anda.
           </DialogDescription>
         </DialogHeader>
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-400">
-          Pastikan username dan password benar. Kredensial tidak bisa dicek
-          sekarang; login gagal berulang dapat mengunci akun ASIK, dan CKG Bot
-          menjeda login setelah 2 kali gagal.
+        <div className="flex gap-3 rounded-xl bg-[var(--warning-soft)] px-4 py-3 text-[13px] leading-relaxed text-[var(--foreground)]">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
+          <p>
+            Pastikan username dan password benar. Kredensial tidak bisa dicek
+            sekarang; login gagal berulang dapat mengunci akun ASIK, dan CKG Bot
+            menjeda login setelah 2 kali gagal.
+          </p>
         </div>
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-2">

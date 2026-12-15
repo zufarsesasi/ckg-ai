@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
   formatMergedValue,
@@ -11,20 +12,25 @@ import {
   type MergedItemStatus,
 } from "@/features/patients/merged-patient";
 
+// Calm rows: a thin semantic accent bar on the left instead of a full-row
+// fill, so a long form stays scannable without a wall of colour.
 const ROW_BG: Record<MergedItemStatus, string> = {
-  match: "bg-green-100 hover:bg-green-200/70",
-  same_answer: "bg-green-100 hover:bg-green-200/70",
-  both_empty: "bg-[var(--card)] hover:bg-[var(--muted)]/40",
-  one_source: "bg-yellow-100 hover:bg-yellow-200/70",
-  conflict: "bg-red-100 hover:bg-red-200/70",
+  match: "shadow-[inset_3px_0_0_var(--success)] hover:bg-[var(--muted)]/60",
+  same_answer: "shadow-[inset_3px_0_0_var(--success)] hover:bg-[var(--muted)]/60",
+  both_empty: "hover:bg-[var(--muted)]/60",
+  one_source: "shadow-[inset_3px_0_0_var(--warning)] hover:bg-[var(--muted)]/60",
+  conflict: "bg-[var(--destructive-soft)]/60 shadow-[inset_3px_0_0_var(--destructive)] hover:bg-[var(--destructive-soft)]",
 };
 
-const STATUS_BADGE: Record<MergedItemStatus, string> = {
-  match: "bg-green-100 text-green-800",
-  same_answer: "bg-green-100 text-green-800",
-  both_empty: "bg-gray-100 text-gray-600",
-  one_source: "bg-yellow-100 text-yellow-800",
-  conflict: "bg-red-100 text-red-800",
+const STATUS_BADGE: Record<
+  MergedItemStatus,
+  "success" | "secondary" | "warning" | "destructive"
+> = {
+  match: "success",
+  same_answer: "success",
+  both_empty: "secondary",
+  one_source: "warning",
+  conflict: "destructive",
 };
 
 export function MergedDataRow({
@@ -40,13 +46,13 @@ export function MergedDataRow({
   const value = formatMergedValue(item.merged_value);
 
   return (
-    <div className={cn(!isLast && "border-b border-[var(--border)]/50")}>
+    <div className={cn(!isLast && "border-b border-[var(--hairline)]")}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         className={cn("w-full text-left transition", ROW_BG[status])}
       >
-        <div className="flex items-start gap-2 px-5 py-3 cursor-pointer select-none">
+        <div className="flex cursor-pointer select-none items-start gap-2 px-5 py-3 sm:px-6">
           <div className="flex-1 min-w-0 text-sm leading-snug">
             <div>
               <span className="text-[var(--muted-foreground)]">
@@ -54,7 +60,7 @@ export function MergedDataRow({
               </span>
               <span className="text-[var(--muted-foreground)]/40 mx-1">:</span>
               {value === null ? (
-                <em className="font-normal text-[var(--muted-foreground)] text-sm">
+                <em className="text-sm font-normal not-italic text-[var(--muted-foreground)]">
                   tidak ada data
                 </em>
               ) : (
@@ -64,7 +70,7 @@ export function MergedDataRow({
               )}
             </div>
             {isSameMeaning && (
-              <div className="mt-1 text-xs font-medium text-green-800">
+              <div className="mt-1 text-xs font-medium text-[var(--success)]">
                 Jawaban berbeda, makna sama.
               </div>
             )}
@@ -79,15 +85,15 @@ export function MergedDataRow({
       </button>
 
       {open && (
-        <div className="px-5 pb-3 pt-1">
-          <div className="rounded-lg border border-[var(--border)] overflow-hidden text-sm">
-            <div className="grid grid-cols-2 divide-x divide-[var(--border)]">
-              <div className="p-3 bg-blue-50">
-                <div className="text-xs font-bold text-blue-700 uppercase tracking-wide mb-1">
+        <div className="px-5 pb-4 pt-1 sm:px-6">
+          <div className="overflow-hidden rounded-xl bg-[var(--muted)]/60 text-sm">
+            <div className="grid grid-cols-2 divide-x divide-[var(--hairline)]">
+              <div className="p-3">
+                <div className="mb-1 text-xs font-semibold text-[var(--info)]">
                   ASIK
                 </div>
                 {item.asik_question && (
-                  <div className="text-xs text-blue-500 mb-2 leading-snug break-words">
+                  <div className="mb-2 break-words text-xs leading-snug text-[var(--muted-foreground)]">
                     {item.asik_question}
                   </div>
                 )}
@@ -95,19 +101,19 @@ export function MergedDataRow({
                   className={cn(
                     "break-words",
                     isEmptyValue(item.asik_value)
-                      ? "text-[var(--muted-foreground)] italic"
+                      ? "text-[var(--muted-foreground)]"
                       : "text-[var(--foreground)]",
                   )}
                 >
                   {formatRawValue(item.asik_value)}
                 </div>
               </div>
-              <div className="p-3 bg-emerald-50">
-                <div className="text-xs font-bold text-emerald-700 uppercase tracking-wide mb-1">
+              <div className="p-3">
+                <div className="mb-1 text-xs font-semibold text-[var(--success)]">
                   SIMPUS
                 </div>
                 {item.epus_question && (
-                  <div className="text-xs text-emerald-600 mb-2 leading-snug break-words">
+                  <div className="mb-2 break-words text-xs leading-snug text-[var(--muted-foreground)]">
                     {item.epus_question}
                   </div>
                 )}
@@ -115,7 +121,7 @@ export function MergedDataRow({
                   className={cn(
                     "break-words",
                     isEmptyValue(item.epus_value)
-                      ? "text-[var(--muted-foreground)] italic"
+                      ? "text-[var(--muted-foreground)]"
                       : "text-[var(--foreground)]",
                   )}
                 >
@@ -123,17 +129,12 @@ export function MergedDataRow({
                 </div>
               </div>
             </div>
-            <div className="border-t border-[var(--border)] p-3 flex items-start gap-2 flex-wrap bg-[var(--card)]">
-              <span
-                className={cn(
-                  "shrink-0 text-xs font-medium rounded px-2 py-0.5",
-                  STATUS_BADGE[status],
-                )}
-              >
+            <div className="flex flex-wrap items-start gap-2 border-t border-[var(--hairline)] p-3">
+              <Badge variant={STATUS_BADGE[status]} className="shrink-0">
                 {STATUS_LABEL[status]}
-              </span>
+              </Badge>
               {isSameMeaning && (
-                <span className="text-xs text-green-800">
+                <span className="text-xs text-[var(--success)]">
                   ASIK dan SIMPUS berisi jawaban berbeda, tetapi maknanya sama.
                 </span>
               )}

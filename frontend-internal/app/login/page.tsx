@@ -4,7 +4,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { BrandMark } from "@/components/common/brand-mark";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { homeFor, useAuth, useLogin } from "@/lib/hooks/use-auth";
@@ -52,19 +53,22 @@ export default function LoginPage() {
   const selected = KINDS.find((k) => k.kind === kind);
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
+    <div className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
+      <div className="mb-8 flex flex-col items-center text-center">
+        <BrandMark size="lg" />
+        <h1 className="mt-5 text-[32px] font-semibold leading-tight tracking-[-0.03em]">CKG Bot</h1>
+        <p className="mt-1 text-[15px] text-[var(--muted-foreground)]">
+          Masuk untuk memantau pengisian CKG ke ASIK.
+        </p>
+      </div>
       <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>CKG</CardTitle>
-          <CardDescription>Masuk untuk melanjutkan.</CardDescription>
-        </CardHeader>
-        <CardContent>
+        <CardContent className="pt-6 sm:pt-7">
           <form onSubmit={onSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <div
                 role="radiogroup"
                 aria-label="Jenis akun"
-                className="grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--muted)]/40 p-0.5"
+                className="grid h-9 grid-cols-2 rounded-[10px] bg-[var(--secondary)]/70 p-0.5"
               >
                 {KINDS.map((k) => (
                   <button
@@ -75,15 +79,15 @@ export default function LoginPage() {
                     onClick={() => setKind(k.kind)}
                     className={
                       kind === k.kind
-                        ? "rounded-md bg-[var(--card)] px-2 py-1.5 text-xs font-semibold shadow-sm"
-                        : "rounded-md px-2 py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                        ? "rounded-[8px] bg-[var(--card)] px-2 text-[13px] font-medium shadow-[0_1px_3px_rgb(0_0_0/0.1),0_0_0_0.5px_rgb(0_0_0/0.04)]"
+                        : "rounded-[8px] px-2 text-[13px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
                     }
                   >
                     {k.label}
                   </button>
                 ))}
               </div>
-              <p className="text-xs text-[var(--muted-foreground)]">{selected?.helper}</p>
+              <p className="pt-1 text-xs text-[var(--muted-foreground)]">{selected?.helper}</p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
@@ -100,7 +104,7 @@ export default function LoginPage() {
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password">Kata sandi</Label>
               <Input
                 id="password"
                 type="password"
@@ -113,15 +117,15 @@ export default function LoginPage() {
                 </p>
               )}
             </div>
-            <Button type="submit" className="w-full" disabled={login.isPending}>
-              {login.isPending ? "Signing in..." : "Sign in"}
+            <Button type="submit" size="lg" className="w-full" disabled={login.isPending}>
+              {login.isPending ? "Memproses…" : "Masuk"}
             </Button>
           </form>
-          <p className="mt-4 text-xs text-[var(--muted-foreground)]">
-            Petugas puskesmas masuk dari SIMPUS lewat menu CKG Bot.
-          </p>
         </CardContent>
       </Card>
+      <p className="mt-6 max-w-sm text-center text-[13px] text-[var(--muted-foreground)]">
+        Petugas puskesmas masuk dari SIMPUS lewat menu CKG Bot.
+      </p>
     </div>
   );
 }

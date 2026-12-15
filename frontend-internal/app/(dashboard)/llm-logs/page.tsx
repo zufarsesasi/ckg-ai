@@ -195,8 +195,8 @@ export default function LlmLogsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Penggunaan</CardTitle>
-          <CardDescription>
+          <CardTitle>Penggunaan</CardTitle>
+          <CardDescription className="tabular-nums">
             {totals
               ? `${totals.calls.toLocaleString()} panggilan • ${totals.tokens.toLocaleString()} token • $${totals.cost.toFixed(4)}`
               : "—"}
@@ -204,8 +204,8 @@ export default function LlmLogsPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-1">
-              <Label htmlFor="since">Dari</Label>
+            <div className="space-y-1.5">
+              <Label htmlFor="since" className="text-[13px] font-normal text-[var(--muted-foreground)]">Dari</Label>
               <Input
                 id="since"
                 type="date"
@@ -213,8 +213,8 @@ export default function LlmLogsPage() {
                 onChange={(e) => setSince(e.target.value)}
               />
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="until">Sampai</Label>
+            <div className="space-y-1.5">
+              <Label htmlFor="until" className="text-[13px] font-normal text-[var(--muted-foreground)]">Sampai</Label>
               <Input
                 id="until"
                 type="date"
@@ -222,8 +222,8 @@ export default function LlmLogsPage() {
                 onChange={(e) => setUntil(e.target.value)}
               />
             </div>
-            <div className="space-y-1">
-              <Label>Kelompokkan per</Label>
+            <div className="space-y-1.5">
+              <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Kelompokkan per</Label>
               <Select value={groupBy} onValueChange={(v) => setGroupBy(v as "day" | "month")}>
                 <SelectTrigger className="w-32">
                   <SelectValue />
@@ -247,11 +247,11 @@ export default function LlmLogsPage() {
         </CardContent>
       </Card>
 
-      <div className="space-y-3">
-        <h2 className="text-lg font-semibold">Panggilan terbaru</h2>
+      <div className="space-y-4">
+        <h2 className="text-[20px] font-semibold tracking-[-0.022em]">Panggilan terbaru</h2>
         <div className="flex flex-wrap items-end gap-3">
-          <div className="space-y-1">
-            <Label>Puskesmas</Label>
+          <div className="space-y-1.5">
+            <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Puskesmas</Label>
             <AsyncCombobox
               value={puskesmasId}
               onChange={(id) => {
@@ -266,8 +266,8 @@ export default function LlmLogsPage() {
               className="w-64"
             />
           </div>
-          <div className="space-y-1">
-            <Label>Status</Label>
+          <div className="space-y-1.5">
+            <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Status</Label>
             <Select
               value={status}
               onValueChange={(v) => {
@@ -292,8 +292,8 @@ export default function LlmLogsPage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1">
-            <Label>Sumber</Label>
+          <div className="space-y-1.5">
+            <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Sumber</Label>
             <Select
               value={source}
               onValueChange={(v) => {
@@ -315,9 +315,9 @@ export default function LlmLogsPage() {
           </div>
         </div>
         {selectedIds.size > 0 && (
-          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--muted)]/40 px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--primary-soft)] px-4 py-2">
             <div className="text-sm">
-              <span className="font-semibold">{selectedIds.size}</span> log merge
+              <span className="font-semibold tabular-nums">{selectedIds.size}</span> log merge
               gagal dipilih
             </div>
             <div className="flex items-center gap-2">
@@ -336,7 +336,7 @@ export default function LlmLogsPage() {
           </div>
         )}
         {logs.error && <ErrorState error={logs.error} />}
-        <div className="rounded-lg border border-[var(--border)]">
+        <Card className="overflow-hidden">
           <Table>
             <TableHeader>
               <TableRow>
@@ -395,11 +395,11 @@ export default function LlmLogsPage() {
                           )
                         ) : null}
                       </TableCell>
-                      <TableCell className="text-xs text-[var(--muted-foreground)]">
+                      <TableCell className="whitespace-nowrap text-xs tabular-nums text-[var(--muted-foreground)]">
                         {format(parseISO(l.created_at), "yyyy-MM-dd HH:mm:ss")}
                       </TableCell>
                       <TableCell className="font-medium">{l.model}</TableCell>
-                      <TableCell>{l.source}</TableCell>
+                      <TableCell className="font-mono text-[13px]">{l.source}</TableCell>
                       <TableCell className="tabular-nums">
                         {(l.input_tokens ?? 0).toLocaleString()} /{" "}
                         {(l.output_tokens ?? 0).toLocaleString()}
@@ -409,7 +409,7 @@ export default function LlmLogsPage() {
                           ? `$${Number(l.total_cost).toFixed(4)}`
                           : "—"}
                       </TableCell>
-                      <TableCell className="text-xs text-[var(--muted-foreground)]">
+                      <TableCell className="text-xs tabular-nums text-[var(--muted-foreground)]">
                         {l.latency_ms ? `${l.latency_ms}ms` : "—"}
                       </TableCell>
                       <TableCell>
@@ -435,9 +435,9 @@ export default function LlmLogsPage() {
                         <TableCell></TableCell>
                         <TableCell></TableCell>
                         <TableCell colSpan={7} className="py-3">
-                          <div className="rounded-lg border border-red-200 bg-red-50 p-3">
+                          <div className="rounded-xl bg-[var(--destructive-soft)] px-4 py-3">
                             <div className="mb-2 flex items-center justify-between gap-3">
-                              <div className="text-xs font-bold uppercase tracking-wide text-red-700">
+                              <div className="text-[13px] font-semibold text-[var(--destructive)]">
                                 Error
                               </div>
                               {l.source === "merge_patient_data" &&
@@ -446,7 +446,7 @@ export default function LlmLogsPage() {
                                   <RetryMergeButton patientId={l.patient_id} />
                                 )}
                             </div>
-                            <pre className="whitespace-pre-wrap break-words text-xs leading-snug text-red-700">
+                            <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-[var(--foreground)]">
                               {l.error}
                             </pre>
                           </div>
@@ -463,7 +463,7 @@ export default function LlmLogsPage() {
               <EmptyState title="Tidak ada entri log" />
             </div>
           )}
-        </div>
+        </Card>
         {logs.data && logs.data.items.length > 0 && (
           <Pagination
             page={logs.data.page}

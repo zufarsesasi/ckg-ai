@@ -5,6 +5,7 @@ import { format, parseISO } from "date-fns";
 import { PageHeader } from "@/components/common/page-header";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -61,8 +62,8 @@ export default function ScrapeJobsPage() {
       />
 
       <div className="flex flex-wrap items-end gap-3">
-        <div className="w-full max-w-sm space-y-2">
-          <Label>Puskesmas</Label>
+        <div className="w-full max-w-sm space-y-1.5">
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Puskesmas</Label>
           <AsyncCombobox
             value={puskesmasId || undefined}
             onChange={(v) => setPuskesmasId(v ?? "")}
@@ -72,13 +73,13 @@ export default function ScrapeJobsPage() {
             allOptionLabel="Semua puskesmas"
           />
         </div>
-        <div className="w-48 space-y-2">
-          <Label>Jenis</Label>
+        <div className="w-48 space-y-1.5">
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Jenis</Label>
           <Select
             value={kind}
             onValueChange={(v) => setKind(v as ScrapeKindFilter)}
           >
-            <SelectTrigger>
+            <SelectTrigger className="h-9">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -87,13 +88,13 @@ export default function ScrapeJobsPage() {
             </SelectContent>
           </Select>
         </div>
-        <div className="w-48 space-y-2">
-          <Label>Scope</Label>
+        <div className="w-48 space-y-1.5">
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Scope</Label>
           <Select
             value={scope}
             onValueChange={(v) => setScope(v as ScrapeJobScope)}
           >
-            <SelectTrigger>
+            <SelectTrigger className="h-9">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -109,7 +110,7 @@ export default function ScrapeJobsPage() {
 
       {jobs.data && (
         <>
-          <div className="rounded-lg border border-[var(--border)]">
+          <Card className="overflow-hidden">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -128,7 +129,7 @@ export default function ScrapeJobsPage() {
                 {jobs.data.items.map((j) => (
                   <TableRow key={j.id}>
                     <TableCell className="font-medium">{j.puskesmas_name}</TableCell>
-                    <TableCell className="font-mono text-xs">
+                    <TableCell className="font-mono text-[13px]">
                       {j.patient_nik ?? "—"}
                     </TableCell>
                     <TableCell>{j.date_filter ?? "—"}</TableCell>
@@ -136,17 +137,17 @@ export default function ScrapeJobsPage() {
                     <TableCell>
                       <ScrapeStatusBadge status={j.status} />
                     </TableCell>
-                    <TableCell className="text-xs text-[var(--muted-foreground)]">
+                    <TableCell className="whitespace-nowrap text-[13px] tabular-nums text-[var(--muted-foreground)]">
                       {j.scraped_count != null
                         ? `${j.scraped_count} • ${j.inserted_count ?? 0}+ / ${j.updated_count ?? 0}~`
                         : "—"}
                     </TableCell>
-                    <TableCell className="text-xs text-[var(--muted-foreground)]">
+                    <TableCell className="whitespace-nowrap text-[13px] tabular-nums text-[var(--muted-foreground)]">
                       {j.started_at
                         ? format(parseISO(j.started_at), "yyyy-MM-dd HH:mm")
                         : "—"}
                     </TableCell>
-                    <TableCell className="text-xs text-[var(--muted-foreground)]">
+                    <TableCell className="whitespace-nowrap text-[13px] tabular-nums text-[var(--muted-foreground)]">
                       {j.duration_seconds != null
                         ? `${j.duration_seconds.toFixed(1)}s`
                         : "—"}
@@ -167,7 +168,7 @@ export default function ScrapeJobsPage() {
                 <EmptyState title="Belum ada scrape job" />
               </div>
             )}
-          </div>
+          </Card>
           <Pagination
             page={jobs.data.page}
             pages={jobs.data.pages}

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from "react";
-import { Info } from "lucide-react";
+import { AlertTriangle, Info } from "lucide-react";
+import { PageHeader } from "@/components/common/page-header";
 import { StatCard } from "@/components/common/stat-card";
 import { EmptyState } from "@/components/common/empty-state";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,8 +30,8 @@ function NumberInput({
   hint?: string;
 }) {
   return (
-    <div className="space-y-1">
-      <label className="block text-xs font-medium text-[var(--muted-foreground)]">{label}</label>
+    <div className="space-y-1.5">
+      <label className="block text-[13px] text-[var(--muted-foreground)]">{label}</label>
       <input
         type="number"
         min={0}
@@ -46,10 +47,10 @@ function NumberInput({
           const v = Number(e.target.value);
           if (isNaN(v) || v < min) onChange(min);
         }}
-        className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-1.5 text-sm tabular-nums focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
+        className="flex h-9 w-full rounded-[10px] border border-[var(--input)] bg-[var(--input-background)] px-3 py-1 text-sm tabular-nums transition-[border-color,box-shadow] duration-150 focus-visible:border-[var(--primary)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--ring)]"
       />
       {hint ? (
-        <p className="text-[11px] leading-snug text-[var(--muted-foreground)]/80">{hint}</p>
+        <p className="text-xs leading-snug text-[var(--muted-foreground)]">{hint}</p>
       ) : null}
     </div>
   );
@@ -87,40 +88,38 @@ export default function CalculatorPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Kalkulator Kapasitas</h1>
-          <p className="text-sm text-[var(--muted-foreground)]">
-            Perkirakan spesifikasi server dan biaya bulanan untuk deployment kamu.
-          </p>
-        </div>
-        <div className="flex flex-col items-end gap-1">
-          <div className="flex gap-1">
-            {WINDOWS.map((w) => (
-              <button
-                key={w}
-                onClick={() => setWindowDays(w)}
-                className={`rounded px-2 py-0.5 text-xs transition-colors ${
-                  windowDays === w
-                    ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-                    : "text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
-                }`}
-              >
-                {w}d
-              </button>
-            ))}
+      <PageHeader
+        title="Kalkulator Kapasitas"
+        description="Perkirakan spesifikasi server dan biaya bulanan untuk deployment kamu."
+        actions={
+          <div className="flex flex-col items-end gap-1.5">
+            <div className="inline-flex h-9 items-center rounded-[10px] bg-[var(--secondary)]/70 p-0.5">
+              {WINDOWS.map((w) => (
+                <button
+                  key={w}
+                  onClick={() => setWindowDays(w)}
+                  className={`inline-flex h-full items-center rounded-[8px] px-3 text-[13px] font-medium tabular-nums transition-all duration-150 ${
+                    windowDays === w
+                      ? "bg-[var(--card)] text-[var(--foreground)] shadow-[0_1px_3px_rgb(0_0_0/0.1),0_0_0_0.5px_rgb(0_0_0/0.04)]"
+                      : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  {w}d
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-[var(--muted-foreground)]">
+              Jendela lookback telemetri
+            </p>
           </div>
-          <p className="text-[11px] text-[var(--muted-foreground)]/80">
-            Jendela lookback telemetri
-          </p>
-        </div>
-      </div>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_1fr]">
         {/* ── Inputs ─────────────────────────────────────────────────── */}
         <Card className="h-fit lg:sticky lg:top-6">
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm">Input</CardTitle>
+            <CardTitle>Input</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <NumberInput
@@ -157,8 +156,8 @@ export default function CalculatorPage() {
             />
 
             {stats.data && (
-              <p className="flex items-center gap-1 text-xs text-[var(--muted-foreground)]">
-                <Info className="h-3 w-3 shrink-0" />
+              <p className="flex items-start gap-1.5 rounded-xl bg-[var(--muted)]/60 px-3 py-2 text-xs text-[var(--muted-foreground)]">
+                <Info className="mt-px h-3.5 w-3.5 shrink-0" />
                 Berdasarkan {stats.data.scrape.sample_size} job scrape &{" "}
                 {stats.data.merge.sample_size} job merge dalam {windowDays}d terakhir.
               </p>
@@ -177,17 +176,20 @@ export default function CalculatorPage() {
             <>
               {(result?.scrapeDataMissing && inputs.dailyPatientsPerPuskesmas > 0) ||
               (result?.mergeDataMissing && inputs.dailyMatchesPerPuskesmas > 0) ? (
-                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400">
-                  {result.scrapeDataMissing && inputs.dailyPatientsPerPuskesmas > 0 && (
-                    <p>Tidak ada telemetri scrape pada jendela ini — perhitungan scrape dilaporkan 0. Jalankan job scrape untuk mengisi.</p>
-                  )}
-                  {result.mergeDataMissing && inputs.dailyMatchesPerPuskesmas > 0 && (
-                    <p>Tidak ada telemetri merge pada jendela ini — perhitungan merge dilaporkan 0. Jalankan job merge untuk mengisi.</p>
-                  )}
+                <div className="flex gap-3 rounded-xl bg-[var(--warning-soft)] px-4 py-3 text-sm text-[var(--foreground)]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
+                  <div className="space-y-1">
+                    {result.scrapeDataMissing && inputs.dailyPatientsPerPuskesmas > 0 && (
+                      <p>Tidak ada telemetri scrape pada jendela ini — perhitungan scrape dilaporkan 0. Jalankan job scrape untuk mengisi.</p>
+                    )}
+                    {result.mergeDataMissing && inputs.dailyMatchesPerPuskesmas > 0 && (
+                      <p>Tidak ada telemetri merge pada jendela ini — perhitungan merge dilaporkan 0. Jalankan job merge untuk mengisi.</p>
+                    )}
+                  </div>
                 </div>
               ) : null}
 
-              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <StatCard
                   title="Pasien harian"
                   value={result?.dailyPatients.toLocaleString()}
@@ -218,7 +220,7 @@ export default function CalculatorPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <StatCard
                   title="Biaya LLM harian"
                   value={result ? `$${result.dailyLlmCostUsd.toFixed(2)}` : undefined}
@@ -236,7 +238,7 @@ export default function CalculatorPage() {
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <Card>
                       <CardHeader className="pb-2">
-                        <CardTitle className="text-sm">vCPU dibutuhkan vs paralel</CardTitle>
+                        <CardTitle>vCPU dibutuhkan vs paralel</CardTitle>
                       </CardHeader>
                       <CardContent>
                         <Suspense fallback={null}>
@@ -245,7 +247,7 @@ export default function CalculatorPage() {
                               label: `×${d.concurrency}`,
                               value: d.cores,
                             }))}
-                            color="#6366f1"
+                            color="var(--primary)"
                             unit="core"
                           />
                         </Suspense>
@@ -253,7 +255,7 @@ export default function CalculatorPage() {
                     </Card>
                     <Card>
                       <CardHeader className="pb-2">
-                        <CardTitle className="text-sm">RAM puncak vs paralel</CardTitle>
+                        <CardTitle>RAM puncak vs paralel</CardTitle>
                       </CardHeader>
                       <CardContent>
                         <Suspense fallback={null}>
@@ -262,7 +264,7 @@ export default function CalculatorPage() {
                               label: `×${d.concurrency}`,
                               value: Math.ceil(d.ramMb / 1024),
                             }))}
-                            color="#f59e0b"
+                            color="var(--warning)"
                             unit="GB"
                           />
                         </Suspense>
@@ -272,7 +274,7 @@ export default function CalculatorPage() {
 
                   <Card>
                     <CardHeader className="pb-2">
-                      <CardTitle className="text-sm">Rincian biaya LLM bulanan</CardTitle>
+                      <CardTitle>Rincian biaya LLM bulanan</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <Suspense fallback={null}>
@@ -287,8 +289,8 @@ export default function CalculatorPage() {
                   {recs.length > 0 && (
                     <Card>
                       <CardHeader className="pb-3">
-                        <CardTitle className="text-sm">Rekomendasi tier server</CardTitle>
-                        <p className="text-xs text-[var(--muted-foreground)]">
+                        <CardTitle>Rekomendasi tier server</CardTitle>
+                        <p className="text-[13px] text-[var(--muted-foreground)]">
                           Tier termurah yang cukup per provider. Harga perkiraan — verifikasi sebelum membeli.
                         </p>
                       </CardHeader>
@@ -296,22 +298,22 @@ export default function CalculatorPage() {
                         <div className="overflow-x-auto">
                           <table className="w-full text-sm">
                             <thead>
-                              <tr className="border-b text-left text-xs text-[var(--muted-foreground)]">
-                                <th className="pb-2 pr-4">Provider</th>
-                                <th className="pb-2 pr-4">SKU</th>
-                                <th className="pb-2 pr-4">vCPU</th>
-                                <th className="pb-2 pr-4">RAM</th>
-                                <th className="pb-2">~$/bulan</th>
+                              <tr className="border-b border-[var(--hairline)] text-left text-xs text-[var(--muted-foreground)]">
+                                <th className="pb-2 pr-4 font-medium">Provider</th>
+                                <th className="pb-2 pr-4 font-medium">SKU</th>
+                                <th className="pb-2 pr-4 font-medium">vCPU</th>
+                                <th className="pb-2 pr-4 font-medium">RAM</th>
+                                <th className="pb-2 font-medium">~$/bulan</th>
                               </tr>
                             </thead>
                             <tbody>
                               {recs.map((r) => (
-                                <tr key={r.provider} className="border-b last:border-0">
-                                  <td className="py-2 pr-4 font-medium">{r.provider}</td>
-                                  <td className="py-2 pr-4 font-mono text-xs">{r.name}</td>
-                                  <td className="py-2 pr-4">{r.vcpu}</td>
-                                  <td className="py-2 pr-4">{r.ramGB} GB</td>
-                                  <td className="py-2">${r.monthlyUsd}</td>
+                                <tr key={r.provider} className="border-b border-[var(--hairline)] last:border-0">
+                                  <td className="py-2.5 pr-4 font-medium">{r.provider}</td>
+                                  <td className="py-2.5 pr-4 font-mono text-[13px]">{r.name}</td>
+                                  <td className="py-2.5 pr-4 tabular-nums">{r.vcpu}</td>
+                                  <td className="py-2.5 pr-4 tabular-nums">{r.ramGB} GB</td>
+                                  <td className="py-2.5 tabular-nums">${r.monthlyUsd}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -323,10 +325,10 @@ export default function CalculatorPage() {
 
                   {recs.length === 0 && (result.requiredCores > 0 || result.peakRamMb > 0) && (
                     <Card>
-                      <CardContent className="py-4 text-sm text-[var(--muted-foreground)]">
+                      <CardContent className="pt-5 text-sm text-[var(--muted-foreground)] sm:pt-6">
                         Kebutuhan melebihi tier yang terdaftar. Kamu butuh minimal{" "}
-                        <strong>{result.requiredCores} vCPU</strong> dan{" "}
-                        <strong>{(result.peakRamMb / 1024).toFixed(1)} GB RAM</strong>.
+                        <strong className="font-semibold text-[var(--foreground)]">{result.requiredCores} vCPU</strong> dan{" "}
+                        <strong className="font-semibold text-[var(--foreground)]">{(result.peakRamMb / 1024).toFixed(1)} GB RAM</strong>.
                         Pertimbangkan bare-metal atau instance kustom.
                       </CardContent>
                     </Card>

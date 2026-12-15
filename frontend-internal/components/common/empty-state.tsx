@@ -6,10 +6,10 @@ export function EmptyState({
   description?: string;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-md border border-dashed border-[var(--border)] py-12 text-center">
-      <p className="text-sm font-medium">{title}</p>
+    <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+      <p className="text-[15px] font-medium">{title}</p>
       {description && (
-        <p className="mt-1 max-w-sm text-xs text-[var(--muted-foreground)]">
+        <p className="mt-1 max-w-sm text-[13px] text-[var(--muted-foreground)]">
           {description}
         </p>
       )}

@@ -25,6 +25,7 @@ import { useAccountKind, useLogout, useMe } from "@/lib/hooks/use-auth";
 import { canOpen } from "@/lib/auth/roles";
 import type { AccountKind } from "@/lib/auth/storage";
 import { useSidebar } from "./sidebar-context";
+import { BrandMark } from "@/components/common/brand-mark";
 import type { LucideIcon } from "lucide-react";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -86,6 +87,12 @@ const NAV: NavEntry[] = [
   { href: "/kredensial-asik", label: "Kredensial ASIK", icon: KeyRound },
 ];
 
+function initials(name: string | null | undefined): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+}
+
 /** NAV narrowed to what `kind` may open (per `canOpen`); empty groups drop out. */
 function navFor(kind: AccountKind): NavEntry[] {
   const out: NavEntry[] = [];
@@ -120,27 +127,33 @@ export function AppSidebar() {
   return (
     <aside
       className={cn(
-        "sticky top-0 flex h-screen flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] text-[var(--sidebar-foreground)] transition-[width] duration-150",
-        collapsed ? "w-14" : "w-60",
+        "sticky top-0 z-30 flex h-screen shrink-0 flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] text-[var(--sidebar-foreground)] backdrop-blur-xl backdrop-saturate-150 transition-[width] duration-200",
+        collapsed ? "w-16" : "w-64",
       )}
     >
       <div
         className={cn(
-          "flex h-14 items-center border-b border-[var(--sidebar-border)]",
-          collapsed ? "justify-center px-2" : "justify-between px-4",
+          "flex h-16 items-center",
+          collapsed ? "justify-center px-2" : "justify-between pl-5 pr-3",
         )}
       >
         {!collapsed && (
-          <span className="text-sm font-semibold tracking-tight">
-            {kind === "internal" ? "CKG Admin" : "CKG"}
-          </span>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BrandMark />
+            <div className="min-w-0 leading-tight">
+              <p className="truncate text-[15px] font-semibold tracking-[-0.02em]">CKG Bot</p>
+              <p className="truncate text-[11px] text-[var(--muted-foreground)]">
+                {kind === "internal" ? "Admin" : kind === "prod" ? "Pemantau" : "Petugas Puskesmas"}
+              </p>
+            </div>
+          </div>
         )}
         <Button
           variant="ghost"
           size="icon"
           onClick={toggle}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="h-8 w-8"
+          aria-label={collapsed ? "Lebarkan sidebar" : "Ciutkan sidebar"}
+          className="h-8 w-8 text-[var(--muted-foreground)]"
         >
           {collapsed ? (
             <ChevronsRight className="h-4 w-4" />
@@ -150,7 +163,7 @@ export function AppSidebar() {
         </Button>
       </div>
 
-      <nav className="flex-1 space-y-1 p-2">
+      <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
         {nav.map((entry) => {
           if (isGroup(entry)) {
             const Icon = entry.icon;
@@ -164,10 +177,10 @@ export function AppSidebar() {
                   to={entry.children[0].href}
                   title={entry.group}
                   className={cn(
-                    "flex items-center justify-center rounded-md px-2 py-2 text-sm transition-colors",
+                    "flex h-9 items-center justify-center rounded-lg text-sm transition-colors",
                     anyChildActive
-                      ? "bg-[var(--sidebar-accent)] text-[var(--sidebar-accent-foreground)] font-medium"
-                      : "text-[var(--sidebar-foreground)] hover:bg-[var(--sidebar-accent)]/60",
+                      ? "bg-[var(--sidebar-accent)] text-[var(--sidebar-accent-foreground)] font-medium [&>svg]:text-[var(--primary)]"
+                      : "text-[var(--sidebar-foreground)]/85 hover:bg-[var(--sidebar-accent)]/70 [&>svg]:text-[var(--muted-foreground)]",
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
@@ -183,10 +196,10 @@ export function AppSidebar() {
                     setOpenGroups((o) => ({ ...o, [entry.group]: !o[entry.group] }))
                   }
                   className={cn(
-                    "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
+                    "flex h-9 w-full items-center gap-3 rounded-lg px-3 text-[13px] transition-colors",
                     anyChildActive
-                      ? "bg-[var(--sidebar-accent)] text-[var(--sidebar-accent-foreground)] font-medium"
-                      : "text-[var(--sidebar-foreground)] hover:bg-[var(--sidebar-accent)]/60",
+                      ? "bg-[var(--sidebar-accent)] text-[var(--sidebar-accent-foreground)] font-medium [&>svg]:text-[var(--primary)]"
+                      : "text-[var(--sidebar-foreground)]/85 hover:bg-[var(--sidebar-accent)]/70 [&>svg]:text-[var(--muted-foreground)]",
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
@@ -199,7 +212,7 @@ export function AppSidebar() {
                   />
                 </button>
                 {isOpen && (
-                  <div className="mt-1 space-y-1 pl-4">
+                  <div className="mt-0.5 space-y-0.5 pl-4">
                     {entry.children.map((child) => {
                       const ChildIcon = child.icon;
                       const active = child.href === activeHref;
@@ -208,10 +221,10 @@ export function AppSidebar() {
                           key={child.href}
                           to={child.href}
                           className={cn(
-                            "flex items-center gap-3 rounded-md px-3 py-1.5 text-sm transition-colors",
+                            "flex h-8 items-center gap-3 rounded-lg px-3 text-[13px] transition-colors",
                             active
-                              ? "bg-[var(--sidebar-accent)] text-[var(--sidebar-accent-foreground)] font-medium"
-                              : "text-[var(--sidebar-foreground)] hover:bg-[var(--sidebar-accent)]/60",
+                              ? "bg-[var(--sidebar-accent)] text-[var(--sidebar-accent-foreground)] font-medium [&>svg]:text-[var(--primary)]"
+                              : "text-[var(--sidebar-foreground)]/85 hover:bg-[var(--sidebar-accent)]/70 [&>svg]:text-[var(--muted-foreground)]",
                           )}
                         >
                           <ChildIcon className="h-3.5 w-3.5 shrink-0" />
@@ -233,11 +246,11 @@ export function AppSidebar() {
               key={entry.href}
               to={entry.href}
               className={cn(
-                "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
+                "flex h-9 items-center gap-3 rounded-lg px-3 text-[13px] transition-colors",
                 active
-                  ? "bg-[var(--sidebar-accent)] text-[var(--sidebar-accent-foreground)] font-medium"
-                  : "text-[var(--sidebar-foreground)] hover:bg-[var(--sidebar-accent)]/60",
-                collapsed && "justify-center px-2",
+                  ? "bg-[var(--sidebar-accent)] text-[var(--sidebar-accent-foreground)] font-medium [&>svg]:text-[var(--primary)]"
+                  : "text-[var(--sidebar-foreground)]/85 hover:bg-[var(--sidebar-accent)]/70 [&>svg]:text-[var(--muted-foreground)]",
+                collapsed && "justify-center px-0",
               )}
               title={collapsed ? entry.label : undefined}
             >
@@ -251,13 +264,19 @@ export function AppSidebar() {
       <div
         className={cn(
           "border-t border-[var(--sidebar-border)] p-3",
-          collapsed && "p-2",
+          collapsed && "px-2",
         )}
       >
         {!collapsed ? (
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--secondary)] text-xs font-semibold text-[var(--muted-foreground)]"
+            >
+              {initials(me.data?.full_name)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-medium">
                 {me.data?.full_name ?? "—"}
               </p>
               <p className="truncate text-xs text-[var(--muted-foreground)]">
@@ -273,8 +292,9 @@ export function AppSidebar() {
               variant="ghost"
               size="icon"
               onClick={logout}
-              aria-label="Sign out"
-              className="h-8 w-8"
+              aria-label="Keluar"
+              title="Keluar"
+              className="h-8 w-8 text-[var(--muted-foreground)]"
             >
               <LogOut className="h-4 w-4" />
             </Button>
@@ -284,7 +304,7 @@ export function AppSidebar() {
             variant="ghost"
             size="icon"
             onClick={logout}
-            aria-label="Sign out"
+            aria-label="Keluar"
             className="mx-auto flex h-8 w-8"
           >
             <LogOut className="h-4 w-4" />

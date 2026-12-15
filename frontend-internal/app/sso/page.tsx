@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { jwtDecode } from "jwt-decode";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { BrandMark } from "@/components/common/brand-mark";
 import { simpusSso } from "@/lib/api/auth";
 import { asApiError } from "@/lib/api/client";
 import { writeAuth, type StoredAuth } from "@/lib/auth/storage";
@@ -49,14 +50,16 @@ export default function SsoPage() {
 
   if (!error) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-[var(--muted-foreground)]">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 text-[15px] text-[var(--muted-foreground)]">
+        <BrandMark size="lg" className="animate-pulse" />
         Masuk dari SIMPUS…
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-6 px-4">
+      <BrandMark size="lg" />
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Gagal masuk dari SIMPUS</CardTitle>
@@ -64,7 +67,7 @@ export default function SsoPage() {
         </CardHeader>
         <CardContent>
           {/* Plain <a>: SIMPUS is outside this app (and its basePath). */}
-          <Button asChild className="w-full">
+          <Button asChild size="lg" className="w-full">
             <a href={SIMPUS_URL}>Kembali ke SIMPUS</a>
           </Button>
         </CardContent>

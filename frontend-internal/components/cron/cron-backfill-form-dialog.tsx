@@ -174,7 +174,7 @@ export function CronBackfillFormDialog({
             </div>
           </div>
 
-          <div className="flex items-start justify-between gap-4 rounded-md border border-[var(--border)] p-3">
+          <div className="flex items-start justify-between gap-4 rounded-xl bg-[var(--muted)]/60 p-4">
             <div className="space-y-1">
               <Label htmlFor="bf-mandiri">Pemeriksaan Mandiri saja</Label>
               <p className="text-xs text-[var(--muted-foreground)]">
@@ -281,7 +281,7 @@ export function CronBackfillFormDialog({
               Source = None (sync-only) makes sync mandatory, so "fill exam"
               is forced on there. Force sub-option maps
               normal↔force_resync. */}
-          <div className="space-y-2 rounded-md border border-[var(--border)] p-3">
+          <div className="space-y-2 rounded-xl bg-[var(--muted)]/60 p-4">
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
                 <Label htmlFor="bf-create-missing">
@@ -315,6 +315,7 @@ export function CronBackfillFormDialog({
                 <input
                   id="bf-sync-force"
                   type="checkbox"
+                  className="h-4 w-4 accent-[var(--primary)]"
                   checked={syncMode === "force_resync"}
                   onChange={(e) =>
                     form.setValue(
@@ -334,7 +335,7 @@ export function CronBackfillFormDialog({
             )}
           </div>
 
-          <div className="flex items-start justify-between gap-4 rounded-md border border-[var(--border)] p-3">
+          <div className="flex items-start justify-between gap-4 rounded-xl bg-[var(--muted)]/60 p-4">
             <div className="space-y-1">
               <Label htmlFor="bf-create-new">
                 Also create new patients in ASIK

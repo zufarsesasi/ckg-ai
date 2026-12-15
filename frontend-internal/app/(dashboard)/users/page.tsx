@@ -3,6 +3,7 @@ import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -76,13 +77,13 @@ export default function UsersPage() {
       />
 
       <div className="flex flex-wrap gap-3">
-        <div className="relative max-w-sm flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[var(--muted-foreground)]" />
+        <div className="relative min-w-[220px] max-w-sm flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
           <Input
             placeholder="Search by name…"
             value={nameRaw}
             onChange={(e) => setName(e.target.value)}
-            className="pl-8"
+            className="h-9 pl-9"
           />
         </div>
         <div className="w-[220px]">
@@ -98,7 +99,7 @@ export default function UsersPage() {
 
       {list.error && <ErrorState error={list.error} />}
 
-      <div className="rounded-lg border border-[var(--border)]">
+      <Card className="overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow>
@@ -152,7 +153,7 @@ export default function UsersPage() {
             />
           </div>
         )}
-      </div>
+      </Card>
 
       {list.data && (
         <Pagination

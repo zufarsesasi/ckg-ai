@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { format, parseISO } from "date-fns";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import {
@@ -31,8 +32,8 @@ export function MergedDataDetail({
 
   if (!merged) {
     return (
-      <Card className="shadow-sm">
-        <CardContent className="py-8 text-center text-sm text-[var(--muted-foreground)]">
+      <Card>
+        <CardContent className="py-8 text-center sm:py-8 text-sm text-[var(--muted-foreground)]">
           Merged data tidak tersedia atau format tidak dikenali.
         </CardContent>
       </Card>
@@ -50,42 +51,42 @@ export function MergedDataDetail({
     : null;
 
   return (
-    <div className="space-y-5">
-      <Card className="shadow-sm">
-        <CardContent className="pt-5">
+    <div className="space-y-6">
+      <Card>
+        <CardContent className="pt-5 sm:pt-6">
           <div className="flex items-start justify-between flex-wrap gap-4">
             <div>
               <div className="flex items-center gap-2 mb-1 flex-wrap">
-                <h2 className="text-xl font-bold text-[var(--foreground)]">
+                <h2 className="text-[22px] font-semibold tracking-[-0.022em] text-[var(--foreground)]">
                   {name}
                 </h2>
-                <span className="text-xs font-medium rounded-full px-2.5 py-0.5 bg-violet-100 text-violet-800">
+                <Badge variant="default">
                   ASIK + SIMPUS
-                </span>
+                </Badge>
               </div>
               {nik && (
-                <div className="text-sm font-medium text-[var(--foreground)] mt-1">
+                <div className="mt-1 font-mono text-[13px] tabular-nums text-[var(--muted-foreground)]">
                   NIK: {nik}
                 </div>
               )}
               {dob && (
-                <div className="text-sm font-medium text-[var(--foreground)]">
+                <div className="text-[13px] tabular-nums text-[var(--muted-foreground)]">
                   Tgl Lahir: {dob}
                 </div>
               )}
               {age && (
-                <div className="text-sm font-medium text-[var(--foreground)]">
+                <div className="text-[13px] tabular-nums text-[var(--muted-foreground)]">
                   Umur: {age}
                 </div>
               )}
-              <div className="mt-2 space-y-0.5">
+              <div className="mt-3 space-y-0.5">
                 {filterDate && (
-                  <div className="text-xs text-[var(--muted-foreground)]">
+                  <div className="text-xs tabular-nums text-[var(--muted-foreground)]">
                     Scrape: {filterDate}
                   </div>
                 )}
                 {mergedAtDisplay && (
-                  <div className="text-xs text-[var(--muted-foreground)]">
+                  <div className="text-xs tabular-nums text-[var(--muted-foreground)]">
                     Merged: {mergedAtDisplay}
                   </div>
                 )}
@@ -106,8 +107,8 @@ export function MergedDataDetail({
       </Card>
 
       {merged.sections.length === 0 && (
-        <Card className="shadow-sm">
-          <CardContent className="py-8 text-center text-sm text-[var(--muted-foreground)]">
+        <Card>
+          <CardContent className="py-8 text-center sm:py-8 text-sm text-[var(--muted-foreground)]">
             Tidak ada section pada data merged.
           </CardContent>
         </Card>
@@ -132,10 +133,10 @@ function SectionCard({ section }: { section: MergedSection }) {
       section.subSections[0].key !== "identitas_pasien");
 
   return (
-    <Card className="shadow-sm overflow-hidden p-0 gap-0">
-      <CardHeader className="py-3 px-5 bg-[var(--muted)]/50 border-b border-[var(--border)]">
+    <Card className="overflow-hidden">
+      <CardHeader className="border-b border-[var(--hairline)] px-5 py-4 sm:px-6">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h3 className="font-semibold text-[var(--foreground)] text-sm">
+          <h3 className="text-[15px] font-semibold text-[var(--foreground)]">
             {section.label}
           </h3>
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -184,9 +185,9 @@ function SubSectionBlock({
     (i) => i.merged_value !== null && i.merged_value !== "" && i.merged_value !== "-",
   ).length;
   return (
-    <div className="border-b border-[var(--border)] last:border-b-0">
-      <div className="py-2 px-5 bg-[var(--muted)]/20 flex items-center justify-between gap-2 flex-wrap">
-        <h4 className="font-medium text-[var(--foreground)] text-xs uppercase tracking-wide">
+    <div className="border-b border-[var(--hairline)] last:border-b-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--muted)]/60 px-5 py-2 sm:px-6">
+        <h4 className="text-[13px] font-semibold text-[var(--foreground)]">
           {sub.label}
         </h4>
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -216,10 +217,13 @@ function SubSectionBlock({
   );
 }
 
-const PILL_TONE: Record<"green" | "yellow" | "red", string> = {
-  green: "bg-green-100 text-green-800",
-  yellow: "bg-yellow-100 text-yellow-800",
-  red: "bg-red-100 text-red-800",
+const PILL_TONE: Record<
+  "green" | "yellow" | "red",
+  "success" | "warning" | "destructive"
+> = {
+  green: "success",
+  yellow: "warning",
+  red: "destructive",
 };
 
 function Pill({
@@ -230,21 +234,16 @@ function Pill({
   tone: "green" | "yellow" | "red";
 }) {
   return (
-    <span
-      className={cn(
-        "text-xs font-medium rounded px-2 py-0.5",
-        PILL_TONE[tone],
-      )}
-    >
+    <Badge variant={PILL_TONE[tone]} className="tabular-nums">
       {label}
-    </span>
+    </Badge>
   );
 }
 
 const STAT_PILL_TONE: Record<"green" | "yellow" | "red", string> = {
-  green: "bg-green-100 text-green-800",
-  yellow: "bg-yellow-100 text-yellow-800",
-  red: "bg-red-100 text-red-800",
+  green: "bg-[var(--success-soft)] text-[var(--success)]",
+  yellow: "bg-[var(--warning-soft)] text-[var(--warning)]",
+  red: "bg-[var(--destructive-soft)] text-[var(--destructive)]",
 };
 
 function StatPill({
@@ -259,12 +258,12 @@ function StatPill({
   return (
     <div
       className={cn(
-        "min-w-[64px] rounded-md px-3 py-1.5 text-center",
+        "min-w-[64px] rounded-xl px-3 py-1.5 text-center",
         STAT_PILL_TONE[tone],
       )}
     >
-      <div className="text-base font-bold leading-tight">{value}</div>
-      <div className="text-[10px] uppercase tracking-wide font-medium leading-tight">
+      <div className="text-base font-semibold leading-tight tabular-nums">{value}</div>
+      <div className="text-[11px] font-medium leading-tight">
         {label}
       </div>
     </div>

@@ -1,3 +1,5 @@
+import { AlertTriangle } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { formatValue, type FieldRow } from "./form-card";
@@ -72,47 +74,50 @@ export function TatalaksanaCard({ data }: { data: unknown }) {
   const doneCount = rows.filter((r) => r.isDone).length;
 
   return (
-    <Card className="shadow-sm overflow-hidden p-0 gap-0 border-teal-200">
-      <CardHeader className="py-3 px-5 bg-teal-50 border-b border-teal-200">
+    <Card className="overflow-hidden">
+      <CardHeader className="border-b border-[var(--hairline)] px-5 py-4 sm:px-6">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="font-semibold text-sm text-[var(--foreground)]">
+            <h3 className="text-[15px] font-semibold text-[var(--foreground)]">
               Tatalaksana
             </h3>
             {klaster && (
-              <span className="text-xs text-[var(--muted-foreground)]">
+              <span className="text-[13px] text-[var(--muted-foreground)]">
                 {klaster}
               </span>
             )}
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {screeningDate && (
-              <span className="text-xs text-[var(--muted-foreground)]">
+              <span className="text-[13px] tabular-nums text-[var(--muted-foreground)]">
                 {screeningDate}
               </span>
             )}
             {rows.length > 0 && (
-              <span className="text-xs font-medium rounded px-2 py-0.5 bg-teal-100 text-teal-800">
+              <Badge variant="info" className="tabular-nums">
                 {doneCount} / {rows.length} tertatalaksana
-              </span>
+              </Badge>
             )}
           </div>
         </div>
       </CardHeader>
 
-      <CardContent className="p-0 divide-y divide-[var(--border)]">
+      <CardContent className="divide-y divide-[var(--hairline)] p-0 sm:p-0">
         {error && (
-          <div className="px-5 py-3 text-xs text-red-700 bg-red-50">
-            Gagal memuat tatalaksana: {error}
+          <div className="px-5 py-3 sm:px-6">
+            <div className="flex items-start gap-2 rounded-xl bg-[var(--destructive-soft)] px-4 py-3 text-sm text-[var(--foreground)]">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--destructive)]" />
+              <span>Gagal memuat tatalaksana: {error}</span>
+            </div>
           </div>
         )}
 
         {rows.map((row, idx) => (
-          <div key={`${row.name ?? "row"}-${idx}`} className="px-5 py-3 space-y-2">
+          <div key={`${row.name ?? "row"}-${idx}`} className="space-y-3 px-5 py-4 sm:px-6">
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div>
                 {row.kelompok && (
-                  <div className="text-[11px] uppercase tracking-wide text-[var(--muted-foreground)]">
+                  <div className="text-xs text-[var(--muted-foreground)]">
                     {row.kelompok}
                   </div>
                 )}
@@ -120,44 +125,41 @@ export function TatalaksanaCard({ data }: { data: unknown }) {
                   {row.name ?? "—"}
                 </div>
                 {row.hasil && (
-                  <div className="text-xs text-[var(--muted-foreground)]">
+                  <div className="text-[13px] text-[var(--muted-foreground)]">
                     {row.hasil}
                   </div>
                 )}
               </div>
-              <span
-                className={cn(
-                  "text-xs font-medium rounded-full px-2.5 py-0.5 shrink-0",
-                  row.isDone
-                    ? "bg-green-100 text-green-800"
-                    : "bg-red-100 text-red-700",
-                )}
+              <Badge
+                variant={row.isDone ? "success" : "destructive"}
+                className="shrink-0"
               >
                 {row.statusText}
-              </span>
+              </Badge>
             </div>
 
             {row.formError && (
-              <div className="text-xs text-amber-700 bg-amber-50 rounded px-2 py-1">
-                Form gagal dibaca: {row.formError}
+              <div className="flex items-start gap-2 rounded-xl bg-[var(--warning-soft)] px-4 py-3 text-sm text-[var(--foreground)]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
+                <span>Form gagal dibaca: {row.formError}</span>
               </div>
             )}
 
             {row.fields.length > 0 ? (
-              <div className="rounded-md border border-[var(--border)] divide-y divide-[var(--border)] bg-[var(--muted)]/20">
+              <div className="divide-y divide-[var(--hairline)] rounded-xl bg-[var(--muted)]/60">
                 {row.fields.map((f, i) => (
                   <div
                     key={`${f.label}-${i}`}
-                    className="grid grid-cols-[2fr_1fr] gap-4 px-3 py-2 items-start"
+                    className="grid grid-cols-[2fr_1fr] items-start gap-4 px-4 py-2.5"
                   >
-                    <span className="text-xs text-[var(--muted-foreground)]">
+                    <span className="text-[13px] text-[var(--muted-foreground)]">
                       {f.label}
                     </span>
                     <span
                       className={cn(
                         "text-sm",
                         f.value === null
-                          ? "text-[var(--muted-foreground)] italic"
+                          ? "text-[var(--muted-foreground)]"
                           : "font-medium text-[var(--foreground)]",
                       )}
                     >
@@ -168,7 +170,7 @@ export function TatalaksanaCard({ data }: { data: unknown }) {
               </div>
             ) : (
               !row.formError && (
-                <div className="text-xs text-[var(--muted-foreground)] italic">
+                <div className="text-[13px] text-[var(--muted-foreground)]">
                   {row.isDone
                     ? "Tidak ada detail form."
                     : "Belum tatalaksana — belum ada tindak lanjut yang dicatat."}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PageHeader } from "@/components/common/page-header";
 import { StatCard } from "@/components/common/stat-card";
 import { useMe } from "@/lib/hooks/use-auth";
 import { usePuskesmasList } from "@/lib/hooks/use-puskesmas";
@@ -27,14 +28,12 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Dashboard</h1>
-        <p className="text-sm text-[var(--muted-foreground)]">
-          Selamat datang kembali{me.data ? `, ${me.data.full_name}` : ""}.
-        </p>
-      </div>
+      <PageHeader
+        title="Dashboard"
+        description={`Selamat datang kembali${me.data ? `, ${me.data.full_name}` : ""}.`}
+      />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           title="Puskesmas"
           value={puskesmas.isLoading ? undefined : puskesmas.data?.total ?? 0}
@@ -52,19 +51,19 @@ export default function DashboardPage() {
         />
       </div>
 
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-[var(--muted-foreground)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <h2 className="text-[20px] font-semibold tracking-[-0.022em]">
           Rata-rata Sumber Daya
         </h2>
-        <div className="flex gap-1">
+        <div className="inline-flex h-9 items-center rounded-[10px] bg-[var(--secondary)]/70 p-0.5">
           {WINDOWS.map((w) => (
             <button
               key={w}
               onClick={() => setWindowDays(w)}
-              className={`rounded px-2 py-0.5 text-xs transition-colors ${
+              className={`inline-flex h-full items-center rounded-[8px] px-3 text-[13px] font-medium tabular-nums transition-all duration-150 ${
                 windowDays === w
-                  ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-                  : "text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
+                  ? "bg-[var(--card)] text-[var(--foreground)] shadow-[0_1px_3px_rgb(0_0_0/0.1),0_0_0_0.5px_rgb(0_0_0/0.04)]"
+                  : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
               }`}
             >
               {w}d
@@ -73,11 +72,11 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div className="space-y-2">
-        <h3 className="text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]/80">
+      <div className="space-y-3">
+        <h3 className="text-[13px] font-medium text-[var(--muted-foreground)]">
           Job Scrape
         </h3>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <StatCard
             title="Rata-rata CPU per scrape"
             value={scrape?.cpu_avg_pct != null ? `${fmt(scrape.cpu_avg_pct, 1)}%` : undefined}
@@ -115,11 +114,11 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div className="space-y-2">
-        <h3 className="text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]/80">
+      <div className="space-y-3">
+        <h3 className="text-[13px] font-medium text-[var(--muted-foreground)]">
           Job Merge
         </h3>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <StatCard
             title="Rata-rata CPU & RAM per merge"
             value={

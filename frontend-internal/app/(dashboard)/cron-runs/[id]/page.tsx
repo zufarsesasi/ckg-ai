@@ -142,8 +142,8 @@ export default function CronRunDetailPage() {
 
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base">Overview</CardTitle>
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle>Overview</CardTitle>
             <CronRunStatusBadge status={r.status} />
           </div>
           <CardDescription>
@@ -154,23 +154,23 @@ export default function CronRunDetailPage() {
                 : ""}
           </CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-2 gap-2 text-xs text-[var(--muted-foreground)]">
+        <CardContent className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13px] tabular-nums text-[var(--muted-foreground)]">
           <div>
-            <span className="font-medium">Started: </span>
+            <span className="font-medium text-[var(--foreground)]">Started: </span>
             {r.started_at
               ? format(parseISO(r.started_at), "yyyy-MM-dd HH:mm")
               : "—"}
           </div>
           <div>
-            <span className="font-medium">Finished: </span>
+            <span className="font-medium text-[var(--foreground)]">Finished: </span>
             {r.finished_at
               ? format(parseISO(r.finished_at), "yyyy-MM-dd HH:mm")
               : "—"}
           </div>
           {r.error_message && (
             <div className="col-span-2 mt-2">
-              <span className="font-medium">Error: </span>
-              <pre className="mt-1 whitespace-pre-wrap rounded bg-[var(--muted)] p-2 text-[var(--foreground)]">
+              <span className="font-medium text-[var(--foreground)]">Error: </span>
+              <pre className="mt-2 whitespace-pre-wrap break-words rounded-xl bg-[var(--muted)] p-4 font-mono text-xs leading-relaxed text-[var(--foreground)]">
                 {r.error_message}
               </pre>
             </div>
@@ -179,12 +179,12 @@ export default function CronRunDetailPage() {
       </Card>
 
       <div className="space-y-3">
-        <h2 className="text-lg font-semibold">Child jobs</h2>
-        <div className="space-y-2">
+        <h2 className="text-[17px] font-semibold tracking-[-0.022em]">Child jobs</h2>
+        <Card className="divide-y divide-[var(--hairline)] overflow-hidden">
           <ChildScrapeJobRow label="ASIK Scrape" jobId={r.asik_scrape_job_id} />
           <ChildMergeJobRow label="Merge" jobId={r.merge_job_id} />
           <SyncStepRow runId={r.id} />
-        </div>
+        </Card>
       </div>
 
       <ConfirmDialog
@@ -210,10 +210,10 @@ function SyncStepRow({ runId }: { runId: string }) {
   const s = summary.data;
   const done = s ? s.success + s.failed + s.cancelled : 0;
   return (
-    <div className="flex items-center justify-between rounded-md border border-[var(--border)] p-3">
+    <div className="flex items-center justify-between gap-3 px-5 py-4">
       <div className="min-w-0">
         <p className="text-sm font-medium">ASIK Sync</p>
-        <p className="truncate text-xs text-[var(--muted-foreground)]">
+        <p className="mt-0.5 truncate text-[13px] tabular-nums text-[var(--muted-foreground)]">
           {s && s.total !== null
             ? `${done}/${s.total} patients${s.failed ? ` · ${s.failed} failed` : ""}${
                 s.running ? ` · ${s.running} running` : ""
@@ -223,7 +223,7 @@ function SyncStepRow({ runId }: { runId: string }) {
       </div>
       {/* No "Open" link: the sync-jobs list has no cron_run_id filter, so it
           would land on an unfiltered list rather than this run's jobs. */}
-      <span className="text-xs text-[var(--muted-foreground)]">
+      <span className="text-[13px] text-[var(--muted-foreground)]">
         {s && s.total !== null && done >= s.total ? "Done" : "—"}
       </span>
     </div>
@@ -239,13 +239,13 @@ function ChildScrapeJobRow({
 }) {
   const job = useScrapeJob(jobId ?? undefined);
   return (
-    <div className="flex items-center justify-between rounded-md border border-[var(--border)] p-3">
+    <div className="flex items-center justify-between gap-3 px-5 py-4">
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           <p className="text-sm font-medium">{label}</p>
           {job.data ? <ScrapeStatusBadge status={job.data.status} /> : null}
         </div>
-        <p className="truncate text-xs text-[var(--muted-foreground)]">
+        <p className="mt-0.5 truncate font-mono text-xs text-[var(--muted-foreground)]">
           {jobId ?? "Not started"}
         </p>
       </div>
@@ -256,7 +256,7 @@ function ChildScrapeJobRow({
           </Link>
         </Button>
       ) : (
-        <span className="text-xs text-[var(--muted-foreground)]">—</span>
+        <span className="text-[13px] text-[var(--muted-foreground)]">—</span>
       )}
     </div>
   );
@@ -271,13 +271,13 @@ function ChildMergeJobRow({
 }) {
   const job = useMergeJob(jobId ?? undefined);
   return (
-    <div className="flex items-center justify-between rounded-md border border-[var(--border)] p-3">
+    <div className="flex items-center justify-between gap-3 px-5 py-4">
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           <p className="text-sm font-medium">{label}</p>
           {job.data ? <MergeStatusBadge status={job.data.status} /> : null}
         </div>
-        <p className="truncate text-xs text-[var(--muted-foreground)]">
+        <p className="mt-0.5 truncate font-mono text-xs text-[var(--muted-foreground)]">
           {jobId ?? "Not started"}
         </p>
       </div>
@@ -288,7 +288,7 @@ function ChildMergeJobRow({
           </Link>
         </Button>
       ) : (
-        <span className="text-xs text-[var(--muted-foreground)]">—</span>
+        <span className="text-[13px] text-[var(--muted-foreground)]">—</span>
       )}
     </div>
   );

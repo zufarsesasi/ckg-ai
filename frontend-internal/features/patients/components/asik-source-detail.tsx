@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   FormCard,
@@ -158,36 +159,36 @@ export function AsikSourceDetail({
     typeof asRecord(tatalaksana).error === "string";
 
   return (
-    <div className="space-y-5">
-      <Card className="shadow-sm">
-        <CardContent className="pt-5">
+    <div className="space-y-6">
+      <Card>
+        <CardContent className="pt-5 sm:pt-6">
           <div className="flex items-start justify-between flex-wrap gap-4">
             <div>
               <div className="flex items-center gap-2 mb-1 flex-wrap">
-                <h2 className="text-xl font-bold text-[var(--foreground)]">
+                <h2 className="text-[22px] font-semibold tracking-[-0.022em] text-[var(--foreground)]">
                   {name}
                 </h2>
-                <span className="text-xs font-medium rounded-full px-2.5 py-0.5 bg-blue-100 text-blue-800">
+                <Badge variant="info">
                   ASIK
-                </span>
+                </Badge>
               </div>
               {nik && (
-                <div className="text-sm font-medium text-[var(--foreground)] mt-1">
+                <div className="mt-1 font-mono text-[13px] tabular-nums text-[var(--muted-foreground)]">
                   NIK: {nik}
                 </div>
               )}
               {dob && (
-                <div className="text-sm font-medium text-[var(--foreground)]">
+                <div className="text-[13px] tabular-nums text-[var(--muted-foreground)]">
                   Tgl Lahir: {dob}
                 </div>
               )}
               {age && (
-                <div className="text-sm font-medium text-[var(--foreground)]">
+                <div className="text-[13px] tabular-nums text-[var(--muted-foreground)]">
                   Umur: {age}
                 </div>
               )}
               {filterDate && (
-                <div className="mt-2 text-xs text-[var(--muted-foreground)]">
+                <div className="mt-3 text-xs tabular-nums text-[var(--muted-foreground)]">
                   Scrape: {filterDate}
                 </div>
               )}
@@ -212,8 +213,8 @@ export function AsikSourceDetail({
       </Card>
 
       {totalBlockCount === 0 && !hasTatalaksana && (
-        <Card className="shadow-sm">
-          <CardContent className="py-8 text-center text-sm text-[var(--muted-foreground)]">
+        <Card>
+          <CardContent className="py-8 text-center sm:py-8 text-sm text-[var(--muted-foreground)]">
             No data available for ASIK.
           </CardContent>
         </Card>
@@ -228,7 +229,7 @@ export function AsikSourceDetail({
       {groups.map(
         (group) =>
           group.blocks.length > 0 && (
-            <div key={group.key} className="space-y-3">
+            <div key={group.key} className="space-y-4">
               <GroupHeading label={group.label} count={group.blocks.length} />
               {group.blocks.map((block, idx) => (
                 <FormCard key={`${group.key}-${block.name}-${idx}`} block={block} />
@@ -242,11 +243,11 @@ export function AsikSourceDetail({
 
 function GroupHeading({ label, count }: { label: string; count: number }) {
   return (
-    <div className="flex items-center gap-2 pt-1">
-      <h3 className="text-sm font-semibold text-[var(--foreground)] uppercase tracking-wide">
+    <div className="flex items-baseline gap-2 px-1 pt-2">
+      <h3 className="text-[17px] font-semibold tracking-[-0.022em] text-[var(--foreground)]">
         {label}
       </h3>
-      <span className="text-xs text-[var(--muted-foreground)]">
+      <span className="text-[13px] tabular-nums text-[var(--muted-foreground)]">
         ({count} formulir)
       </span>
     </div>

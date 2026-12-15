@@ -1,15 +1,16 @@
 import { useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
 import { useSyncStream, type StreamStatus } from "@/lib/hooks/use-sync-stream";
 import { useSyncJobLog } from "@/lib/hooks/use-sync";
 
 const STATUS_VARIANT: Record<
   StreamStatus,
-  "default" | "secondary" | "destructive" | "success" | "warning" | "outline"
+  "default" | "secondary" | "destructive" | "success" | "warning" | "info" | "outline"
 > = {
-  idle: "outline",
+  idle: "secondary",
   connecting: "secondary",
-  streaming: "warning",
+  streaming: "info",
   done: "success",
   failed: "destructive",
   cancelled: "secondary",
@@ -34,10 +35,10 @@ function LogBox({
   return (
     <div
       ref={scrollRef}
-      className="h-96 overflow-auto rounded-md border border-[var(--border)] bg-black p-3 font-mono text-xs text-emerald-300"
+      className="h-96 overflow-auto rounded-xl bg-[var(--muted)] p-4 font-mono text-xs leading-relaxed text-[var(--foreground)]"
     >
       {lines.length === 0 ? (
-        <p className="text-zinc-500">{emptyText}</p>
+        <p className="text-[var(--muted-foreground)]">{emptyText}</p>
       ) : (
         lines.map((l, i) => (
           <div
@@ -62,13 +63,13 @@ export function SyncLogStream({
 }) {
   const { lines, status } = useSyncStream(jobId, enabled);
   return (
-    <div className="space-y-2">
+    <Card className="space-y-4 p-5 sm:p-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">Live log</h2>
+        <h2 className="text-[17px] font-semibold tracking-[-0.022em]">Live log</h2>
         <Badge variant={STATUS_VARIANT[status]}>{status}</Badge>
       </div>
       <LogBox lines={lines} emptyText="Waiting for output…" autoScroll />
-    </div>
+    </Card>
   );
 }
 
@@ -76,10 +77,10 @@ export function SyncLogHistory({ jobId }: { jobId: string }) {
   const q = useSyncJobLog(jobId);
   const lines = q.data?.lines ?? [];
   return (
-    <div className="space-y-2">
+    <Card className="space-y-4 p-5 sm:p-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">Log</h2>
-        <Badge variant="outline">
+        <h2 className="text-[17px] font-semibold tracking-[-0.022em]">Log</h2>
+        <Badge variant="secondary">
           {q.isLoading ? "loading" : `${lines.length} lines`}
         </Badge>
       </div>
@@ -88,6 +89,6 @@ export function SyncLogHistory({ jobId }: { jobId: string }) {
         emptyText={q.isLoading ? "Loading…" : "No log lines"}
         autoScroll={false}
       />
-    </div>
+    </Card>
   );
 }

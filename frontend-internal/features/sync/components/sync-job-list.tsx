@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
 import { Pagination } from "@/components/common/pagination";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -81,10 +82,10 @@ export function SyncJobList({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-4">
+      <div className="flex flex-wrap items-end gap-3">
         {isAdmin && (
-          <div className="w-full space-y-2 md:w-72">
-            <Label>Puskesmas</Label>
+          <div className="w-full space-y-1.5 md:w-72">
+            <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Puskesmas</Label>
             <AsyncCombobox
               value={puskesmasId || undefined}
               onChange={(v) => setPuskesmasId(v ?? "")}
@@ -95,15 +96,15 @@ export function SyncJobList({
             />
           </div>
         )}
-        <div className="w-full space-y-2 md:w-48">
-          <Label>Status</Label>
+        <div className="w-full space-y-1.5 md:w-48">
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Status</Label>
           <Select
             value={status || "all"}
             onValueChange={(v) =>
               setStatus(v === "all" ? "" : SyncStatus.parse(v))
             }
           >
-            <SelectTrigger>
+            <SelectTrigger className="h-9">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -119,6 +120,8 @@ export function SyncJobList({
         {/* User-initiated refresh (no polling, per the app's data rules). */}
         <Button
           variant="outline"
+          size="sm"
+          className="h-9"
           onClick={() => jobs.refetch()}
           disabled={jobs.isFetching}
         >
@@ -131,7 +134,7 @@ export function SyncJobList({
 
       {jobs.data && (
         <>
-          <div className="rounded-lg border border-[var(--border)]">
+          <Card className="overflow-hidden">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -151,7 +154,7 @@ export function SyncJobList({
                   <TableRow key={j.id}>
                     <TableCell>
                       <div className="font-medium">{j.patient_name}</div>
-                      <div className="font-mono text-xs text-[var(--muted-foreground)]">
+                      <div className="font-mono text-[13px] text-[var(--muted-foreground)]">
                         NIK {j.patient_nik}
                       </div>
                     </TableCell>
@@ -159,7 +162,7 @@ export function SyncJobList({
                     <TableCell>
                       <SyncStatusBadge status={j.status} />
                     </TableCell>
-                    <TableCell className="max-w-xs text-xs">
+                    <TableCell className="max-w-xs text-[13px]">
                       <FailureReason reason={j.failure_reason} isStaff={isStaff} />
                     </TableCell>
                     <TableCell className="tabular-nums">
@@ -171,10 +174,10 @@ export function SyncJobList({
                       )}
                     </TableCell>
                     <TableCell>{TRIGGER_LABEL[j.triggered_by_type]}</TableCell>
-                    <TableCell className="text-xs text-[var(--muted-foreground)]">
+                    <TableCell className="whitespace-nowrap text-[13px] tabular-nums text-[var(--muted-foreground)]">
                       {fmt(j.started_at)}
                     </TableCell>
-                    <TableCell className="tabular-nums text-xs">
+                    <TableCell className="tabular-nums text-[13px] text-[var(--muted-foreground)]">
                       {fmtDuration(j.duration_seconds)}
                     </TableCell>
                     {rowAction && <TableCell>{rowAction(j)}</TableCell>}
@@ -187,7 +190,7 @@ export function SyncJobList({
                 <EmptyState title="Belum ada sync" />
               </div>
             )}
-          </div>
+          </Card>
           <Pagination
             page={jobs.data.page}
             pages={jobs.data.pages}
@@ -204,10 +207,10 @@ export function SyncJobList({
 function FailureReason({ reason, isStaff }: { reason?: string | null; isStaff: boolean }) {
   if (!reason) return <span className="text-[var(--muted-foreground)]">—</span>;
   return (
-    <div className="text-[var(--destructive)]">
+    <div className="text-[var(--muted-foreground)]">
       {reason}
       {isStaff && reason.includes("Kredensial ASIK") && (
-        <Link to="/kredensial-asik" className="ml-1 underline underline-offset-2">
+        <Link to="/kredensial-asik" className="ml-1 font-medium text-[var(--primary)] hover:underline">
           Buka
         </Link>
       )}

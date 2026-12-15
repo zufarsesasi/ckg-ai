@@ -73,7 +73,7 @@ export function LlmRoleDialog({
           {roles.map((role) => (
             <div
               key={role.key}
-              className="flex items-center justify-between gap-3 rounded-md border border-[var(--border)] p-3"
+              className="flex items-center justify-between gap-3 rounded-xl bg-[var(--muted)]/60 px-4 py-3"
             >
               <div className="min-w-0">
                 <p className="text-sm font-medium">{role.label}</p>

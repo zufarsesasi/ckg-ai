@@ -4,6 +4,7 @@ import { format, parseISO } from "date-fns";
 import { PageHeader } from "@/components/common/page-header";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -67,9 +68,9 @@ export default function CronRunsPage() {
 
       <CronBackfillListSection />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="space-y-2">
-          <Label>Puskesmas</Label>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Puskesmas</Label>
           <AsyncCombobox
             value={puskesmasId || undefined}
             onChange={(v) => setPuskesmasId(v ?? "")}
@@ -79,15 +80,15 @@ export default function CronRunsPage() {
             allOptionLabel="Semua puskesmas"
           />
         </div>
-        <div className="space-y-2">
-          <Label>Status</Label>
+        <div className="space-y-1.5">
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Status</Label>
           <Select
             value={status || "all"}
             onValueChange={(v) =>
               setStatus(v === "all" ? "" : (v as CronRunStatus))
             }
           >
-            <SelectTrigger>
+            <SelectTrigger className="h-9">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -106,7 +107,7 @@ export default function CronRunsPage() {
 
       {runs.data && (
         <>
-          <div className="rounded-lg border border-[var(--border)]">
+          <Card className="overflow-hidden">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -128,14 +129,14 @@ export default function CronRunsPage() {
                     <TableCell>
                       <CronRunStatusBadge status={r.status} />
                     </TableCell>
-                    <TableCell className="text-xs text-[var(--muted-foreground)] uppercase">
+                    <TableCell className="text-[13px] text-[var(--muted-foreground)] uppercase">
                       {r.status === "failed" && r.failed_step
                         ? `${r.failed_step} (failed)`
                         : r.current_step
                           ? `${r.current_step} (try ${r.current_step_attempt})`
                           : "—"}
                     </TableCell>
-                    <TableCell className="text-xs text-[var(--muted-foreground)]">
+                    <TableCell className="whitespace-nowrap text-[13px] tabular-nums text-[var(--muted-foreground)]">
                       {r.started_at
                         ? format(parseISO(r.started_at), "yyyy-MM-dd HH:mm")
                         : "—"}
@@ -156,7 +157,7 @@ export default function CronRunsPage() {
                 <EmptyState title="No cron runs" />
               </div>
             )}
-          </div>
+          </Card>
           <Pagination
             page={runs.data.page}
             pages={runs.data.pages}

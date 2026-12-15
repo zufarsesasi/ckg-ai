@@ -104,7 +104,7 @@ export function CronBackfillDetailDialog({
               {backfill.create_new && <span>Create new</span>}
             </div>
             {backfill.error_message && (
-              <div className="rounded border border-[var(--border)] bg-[var(--muted)] p-2 text-xs">
+              <div className="whitespace-pre-wrap break-words rounded-xl bg-[var(--destructive-soft)] px-4 py-3 font-mono text-xs leading-relaxed text-[var(--foreground)]">
                 {backfill.error_message}
               </div>
             )}
@@ -115,7 +115,7 @@ export function CronBackfillDetailDialog({
 
         {runs.data && (
           <>
-            <div className="rounded-lg border border-[var(--border)]">
+            <div className="overflow-hidden rounded-xl bg-[var(--muted)]/40">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -133,14 +133,14 @@ export function CronBackfillDetailDialog({
                       <TableCell>
                         <CronRunStatusBadge status={r.status} />
                       </TableCell>
-                      <TableCell className="text-xs uppercase text-[var(--muted-foreground)]">
+                      <TableCell className="text-[13px] uppercase text-[var(--muted-foreground)]">
                         {r.status === "failed" && r.failed_step
                           ? `${r.failed_step} (failed)`
                           : r.current_step
                             ? `${r.current_step} (try ${r.current_step_attempt})`
                             : "—"}
                       </TableCell>
-                      <TableCell className="text-xs text-[var(--muted-foreground)]">
+                      <TableCell className="whitespace-nowrap text-[13px] tabular-nums text-[var(--muted-foreground)]">
                         {r.started_at
                           ? format(parseISO(r.started_at), "yyyy-MM-dd HH:mm")
                           : "—"}
@@ -159,7 +159,7 @@ export function CronBackfillDetailDialog({
                 </TableBody>
               </Table>
               {runs.data.items.length === 0 && (
-                <div className="p-6">
+                <div className="p-4">
                   <EmptyState title="No runs yet" />
                 </div>
               )}

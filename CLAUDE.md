@@ -365,6 +365,24 @@ login page (see "Petugas sign in only via SIMPUS" below).
   build-time, default `"/"` = SIMPUS root on simpus.app) on 401 and on logout —
   never to `/login`.
 
+### 7.16 Design language (Apple-style minimalist, since 2026-12-15)
+
+Tokens live in `app/globals.css`; primitives in `components/ui/` and
+`components/common/` already apply them. Pages compose those — they don't restyle.
+
+- Grey canvas (`--background`), white `Card` surfaces (rounded-2xl, soft shadow,
+  **no border**). Group with cards, not bordered/dashed boxes; a nested area is
+  `bg-[var(--muted)]/60 rounded-xl`. Tables sit directly in `<Card className="overflow-hidden">`.
+- One accent, `--primary` (Apple blue). Status uses the semantic tokens
+  `--success / --warning / --destructive / --info` (+ `*-soft` fills) via
+  `Badge` variants or the banner pattern (`rounded-xl bg-[var(--warning-soft)] px-4 py-3`
+  + icon in `--warning`). **Never** raw Tailwind palette colours (`bg-green-100`,
+  `text-red-700`, …) or hex in components — they break dark mode and drift.
+- System font stack; titles via `PageHeader` (28px); section titles `CardTitle`;
+  secondary text `text-[13px] text-[var(--muted-foreground)]`; IDs/NIK `font-mono`,
+  numbers `tabular-nums`.
+- No gradients, glow, emoji, uppercase-tracked labels, or heavy shadows outside dialogs.
+
 ## 8. Never write N+1 queries
 
 An **N+1** is any code path where one logical operation issues `1 + N` round-trips that scale with input size: a parent fetch (1) plus a per-child fetch (N). The same shape shows up in background tasks that poll a database row each iteration of a long loop. Treat these as bugs, not optimizations — fix them at write time.

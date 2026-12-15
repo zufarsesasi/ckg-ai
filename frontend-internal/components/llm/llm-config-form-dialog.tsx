@@ -295,10 +295,10 @@ export function LlmConfigFormDialog({
 
           {testResult && (
             <div
-              className={`col-span-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded border p-2 text-xs ${
+              className={`col-span-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-xl px-4 py-3 font-mono text-xs leading-relaxed ${
                 testResult.ok
-                  ? "border-green-600 text-green-700"
-                  : "border-[var(--destructive)] text-[var(--destructive)]"
+                  ? "bg-[var(--success-soft)] text-[var(--success)]"
+                  : "bg-[var(--destructive-soft)] text-[var(--destructive)]"
               }`}
             >
               {testResult.ok

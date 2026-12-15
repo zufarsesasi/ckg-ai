@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorState } from "@/components/common/error-state";
 import { useAsikPreview } from "@/features/patients/use-patients";
@@ -51,9 +52,9 @@ export function EpusToAsikDetail({
 
   if (isLoading) {
     return (
-      <div className="space-y-3">
-        <div className="h-32 rounded-lg border border-[var(--border)] animate-pulse bg-[var(--muted)]" />
-        <div className="h-64 rounded-lg border border-[var(--border)] animate-pulse bg-[var(--muted)]" />
+      <div className="space-y-4">
+        <div className="h-32 animate-pulse rounded-2xl bg-[var(--muted)]" />
+        <div className="h-64 animate-pulse rounded-2xl bg-[var(--muted)]" />
       </div>
     );
   }
@@ -62,25 +63,25 @@ export function EpusToAsikDetail({
   if (!data) return null;
 
   return (
-    <div className="space-y-5">
-      <Card className="shadow-sm">
-        <CardContent className="pt-5">
+    <div className="space-y-6">
+      <Card>
+        <CardContent className="pt-5 sm:pt-6">
           <div className="flex items-start justify-between flex-wrap gap-4">
             <div>
               <div className="flex items-center gap-2 mb-1 flex-wrap">
-                <h2 className="text-xl font-bold text-[var(--foreground)]">
+                <h2 className="text-[22px] font-semibold tracking-[-0.022em] text-[var(--foreground)]">
                   {fallbackName || "(Tanpa Nama)"}
                 </h2>
-                <span className="text-xs font-medium rounded-full px-2.5 py-0.5 bg-amber-100 text-amber-800">
+                <Badge variant="warning">
                   Hasil Konversi Otomatis
-                </span>
+                </Badge>
               </div>
               {fallbackNik && (
-                <div className="text-sm font-medium text-[var(--foreground)] mt-1">
+                <div className="mt-1 font-mono text-[13px] tabular-nums text-[var(--muted-foreground)]">
                   NIK: {fallbackNik}
                 </div>
               )}
-              <p className="mt-2 text-xs text-[var(--muted-foreground)] max-w-prose">
+              <p className="mt-3 max-w-prose text-[13px] leading-relaxed text-[var(--muted-foreground)]">
                 Hasil pengisian formulir ASIK secara otomatis dari data
                 SIMPUS. Field tanpa sumber di SIMPUS dibiarkan kosong untuk
                 diisi manual.
@@ -106,8 +107,8 @@ export function EpusToAsikDetail({
       </Card>
 
       {blocks.length === 0 && (
-        <Card className="shadow-sm">
-          <CardContent className="py-8 text-center text-sm text-[var(--muted-foreground)]">
+        <Card>
+          <CardContent className="py-8 text-center sm:py-8 text-sm text-[var(--muted-foreground)]">
             Tidak ada form yang dapat dikonversi dari data SIMPUS.
           </CardContent>
         </Card>

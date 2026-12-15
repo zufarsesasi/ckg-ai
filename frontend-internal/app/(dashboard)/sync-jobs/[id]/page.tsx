@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { ArrowLeft, Ban } from "lucide-react";
+import { AlertCircle, ArrowLeft, Ban } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/common/page-header";
@@ -72,8 +72,8 @@ export default function SyncJobDetailPage() {
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
               Status
             </CardTitle>
           </CardHeader>
@@ -82,52 +82,52 @@ export default function SyncJobDetailPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
               Forms total
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-semibold tabular-nums">
+          <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.forms_total ?? "—"}
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
               Submitted
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-semibold tabular-nums text-emerald-700">
+          <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums text-[var(--success)]">
             {job.data?.forms_succeeded ?? "—"}
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
               Failed
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-semibold tabular-nums text-rose-700">
+          <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums text-[var(--destructive)]">
             {job.data?.forms_failed ?? "—"}
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
               Skipped
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-semibold tabular-nums">
+          <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.forms_skipped ?? "—"}
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
               Duration
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xl font-semibold tabular-nums">
+          <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.duration_seconds != null
               ? `${job.data.duration_seconds.toFixed(1)}s`
               : "—"}
@@ -136,23 +136,26 @@ export default function SyncJobDetailPage() {
       </div>
 
       {job.data?.error_message && (
-        <div className="rounded-md border border-[var(--destructive)]/40 bg-[var(--destructive)]/10 p-3 text-sm text-[var(--destructive)]">
-          <p className="font-medium">Error</p>
-          <p className="font-mono text-xs whitespace-pre-wrap">
-            {job.data.error_message}
-          </p>
+        <div className="flex gap-3 rounded-xl bg-[var(--destructive-soft)] px-4 py-3 text-sm">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--destructive)]" />
+          <div className="min-w-0 space-y-1">
+            <p className="font-medium">Error</p>
+            <p className="font-mono text-xs whitespace-pre-wrap break-words">
+              {job.data.error_message}
+            </p>
+          </div>
         </div>
       )}
 
       {job.data?.notes && (
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-[var(--muted-foreground)]">
+          <CardHeader className="pb-1">
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
               Form-by-form result
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <pre className="font-mono text-xs whitespace-pre-wrap">
+            <pre className="rounded-xl bg-[var(--muted)] p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap">
               {job.data.notes}
             </pre>
           </CardContent>
@@ -166,12 +169,14 @@ export default function SyncJobDetailPage() {
       ) : null}
 
       {job.data && (
-        <div className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+        <Card className="p-5 sm:p-6">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
           <Meta label="Started" value={fmt(job.data.started_at)} />
           <Meta label="Finished" value={fmt(job.data.finished_at)} />
           <Meta label="Triggered by" value={job.data.triggered_by_type} />
           <Meta label="Celery task" value={job.data.celery_task_id ?? "—"} />
-        </div>
+          </dl>
+        </Card>
       )}
     </div>
   );
@@ -183,9 +188,9 @@ function fmt(iso: string | null) {
 
 function Meta({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <p className="text-xs text-[var(--muted-foreground)]">{label}</p>
-      <p className="truncate font-mono text-xs">{value}</p>
+    <div className="min-w-0">
+      <dt className="text-[13px] text-[var(--muted-foreground)]">{label}</dt>
+      <dd className="mt-0.5 truncate font-mono text-[13px]">{value}</dd>
     </div>
   );
 }
