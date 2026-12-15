@@ -14,7 +14,7 @@ import { applyApiErrorToForm } from "@/lib/api/form-errors";
 import type { AccountKind } from "@/lib/auth/storage";
 
 const KINDS: { kind: AccountKind; label: string; helper: string }[] = [
-  { kind: "user", label: "Petugas Puskesmas", helper: "Melihat data puskesmas Anda sendiri." },
+  { kind: "user", label: "Petugas", helper: "Petugas puskesmas: melihat data puskesmas Anda sendiri." },
   { kind: "prod", label: "Pemantau", helper: "Melihat data semua puskesmas (hanya baca)." },
   { kind: "internal", label: "Admin", helper: "Mengelola platform." },
 ];

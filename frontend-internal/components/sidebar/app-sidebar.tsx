@@ -79,7 +79,7 @@ const NAV: NavEntry[] = [
     icon: PlayCircle,
     children: [
       { href: "/scrape-jobs", label: "Scrape Jobs", icon: PlayCircle },
-      { href: "/sync-jobs", label: "Sync Jobs", icon: RefreshCw },
+      { href: "/sync-jobs", label: "Progress Sync", icon: RefreshCw },
       { href: "/merge-with-ai", label: "Merge With AI", icon: Sparkles },
     ],
   },

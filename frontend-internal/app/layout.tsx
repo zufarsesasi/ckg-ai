@@ -3,8 +3,8 @@ import "./globals.css";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
-  title: "CKG Admin",
-  description: "Admin dashboard for CKG",
+  title: "CKG",
+  description: "Pemantauan dan pengisian otomatis CKG ASIK dari SIMPUS",
 };
 
 export default function RootLayout({
