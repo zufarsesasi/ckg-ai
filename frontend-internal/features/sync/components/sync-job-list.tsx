@@ -49,9 +49,9 @@ function fmtDuration(s: number | null): string {
 }
 
 /**
- * Sync-job history (ASIK form-fill), newest first. Shared by both apps; the
- * internal app passes `rowAction` to link each row to its detail page — the
- * client dashboard has no detail route and passes nothing.
+ * Sync-job history (ASIK form-fill), newest first. The page passes `rowAction`
+ * (a link to the detail page) only for internal admins — the detail endpoint
+ * rejects the read-only roles.
  */
 export function SyncJobList({
   rowAction,

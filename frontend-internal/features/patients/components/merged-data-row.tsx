@@ -11,7 +11,7 @@ import {
   STATUS_LABEL,
   type MergedItem,
   type MergedItemStatus,
-} from "@shared/patients/merged-patient";
+} from "@/features/patients/merged-patient";
 
 const ROW_BG: Record<MergedItemStatus, string> = {
   match: "bg-green-100 hover:bg-green-200/70",

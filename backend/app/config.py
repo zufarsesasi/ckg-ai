@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str
     ADMIN_PASSWORD: str
     ADMIN_FULL_NAME: str = "Root Admin"
-    # Separate "prod" admin for the external frontend-dashboard app (scope="prod").
+    # Separate "prod" admin for the read-only "Pemantau" role (scope="prod").
     # Optional: if unset, the seed migration adds the scope column but skips
     # creating the prod admin (no insecure default account).
     PROD_ADMIN_EMAIL: str | None = None

@@ -1,9 +1,9 @@
 import { http } from "@/lib/api/client";
-import { PageSchema, type Page } from "@shared/patients/types";
+import { PageSchema, type Page } from "@/features/patients/types";
 import { SyncJobOut, type SyncJob, type SyncStatus } from "./types";
 
-// Read-only surface only. Starting / cancelling a sync is internal-only and
-// stays in frontend-internal so the client bundle ships no way to trigger it.
+// Read-only surface only. Starting / cancelling a sync is internal-admin only
+// and lives in lib/api/sync.ts (the backend enforces it).
 export type SyncJobListQuery = {
   page: number;
   size: number;

@@ -30,9 +30,9 @@ import { AsyncCombobox } from "@/components/ui/async-combobox";
 import { usePuskesmas, usePuskesmasOptions } from "@/lib/hooks/use-puskesmas";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useIsAdmin } from "@/lib/hooks/use-is-admin";
-import { usePatientsList } from "@shared/patients/use-patients";
-import { usePatientsListStore } from "@shared/patients/patients-list-store";
-import type { MatchStatus } from "@shared/patients/types";
+import { usePatientsList } from "@/features/patients/use-patients";
+import { usePatientsListStore } from "@/features/patients/patients-list-store";
+import type { MatchStatus } from "@/features/patients/types";
 
 const MATCH_STATUS_LABEL: Record<MatchStatus, string> = {
   asik_only: "Hanya ASIK",

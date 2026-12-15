@@ -153,7 +153,7 @@ def test_internal_token_rejected_at_prod_me(admins):
 # ── Scope enforcement on the shared DATA layer (default-deny for prod) ────────
 # A prod token is a valid admin token (typ="admin"), so the partition must hold
 # beyond /login: management + PII endpoints reject it; only the read-only
-# dashboards frontend-dashboard is allowlisted for accept it.
+# endpoints read-only roles are allowlisted for accept it.
 
 
 def _auth(tok: str) -> dict:
@@ -169,7 +169,7 @@ def test_prod_token_rejected_on_management_endpoint(admins):
 
 
 # Patient READS were moved to the dashboard allowlist (get_dashboard_principal)
-# so frontend-dashboard can show patient list + detail. Reads accept prod; every
+# so read-only roles can see patient list + detail. Reads accept prod; every
 # patient MUTATION stays internal-only (default-deny) — the IDOR guarantee.
 
 

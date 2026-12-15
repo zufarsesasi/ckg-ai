@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-// Re-declared here (not imported from an app's @/lib/api/types) so the shared
-// patients feature is self-contained across both apps.
+// Re-declared here (not imported from @/lib/api/types) so the patients feature
+// is self-contained.
 export type Page<T> = {
   items: T[];
   total: number;

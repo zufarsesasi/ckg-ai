@@ -9,9 +9,6 @@ WORKDIR /app
 RUN npm install -g corepack@latest && corepack enable && corepack prepare pnpm@10.33.0 --activate
 COPY --from=deps /app/node_modules ./node_modules
 COPY frontend-internal/ ./
-# Repo-root shared feature code; the build script syncs it into ./_shared
-# (node ../frontend-shared/sync.mjs ./_shared). WORKDIR is /app, so ../frontend-shared = /frontend-shared.
-COPY frontend-shared/ /frontend-shared/
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 # Default /admin: an empty value would build the app at the root instead.

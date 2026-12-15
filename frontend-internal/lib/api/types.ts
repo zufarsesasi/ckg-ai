@@ -301,7 +301,7 @@ export const ScrapeJobLogOut = z.object({
   lines: z.array(z.string()),
 });
 
-// Patient types live in the shared feature module now: @shared/patients/types
+// Patient types live in the shared feature module now: @/features/patients/types
 
 // Merge
 export type MergeStatus =

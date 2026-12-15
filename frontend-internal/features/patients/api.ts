@@ -10,9 +10,8 @@ import {
   type Page,
 } from "./types";
 
-// Read-only surface only. Mutations (scrape/merge/sync/delete) deliberately do
-// NOT live here — they are internal-only and stay in frontend-internal so the
-// client dashboard bundle ships no way to trigger them.
+// Read-only surface only. Mutations (scrape/merge/sync/delete) live in
+// lib/api/* and are internal-admin only (the backend enforces it).
 export type PatientListQuery = {
   page: number;
   size: number;

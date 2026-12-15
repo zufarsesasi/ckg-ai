@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
-import { SyncJobList } from "@shared/sync/components/sync-job-list";
-import type { SyncJob } from "@shared/sync/types";
+import { SyncJobList } from "@/features/sync/components/sync-job-list";
+import type { SyncJob } from "@/features/sync/types";
 import { useCanManage } from "@/lib/hooks/use-is-admin";
 
 function OpenJob(job: SyncJob) {

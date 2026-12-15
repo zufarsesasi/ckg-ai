@@ -11,7 +11,7 @@ import {
   parseMergedPatient,
   type MergedSection,
   type MergedSubSection,
-} from "@shared/patients/merged-patient";
+} from "@/features/patients/merged-patient";
 import { MergedDataRow } from "./merged-data-row";
 
 export function MergedDataDetail({

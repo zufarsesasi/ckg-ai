@@ -147,7 +147,7 @@ onSuccess: (created) => {
 
 ### 7.2 Lazy data fetching
 - Queries live inside the page component that needs them — never in `(dashboard)/layout.tsx` or above.
-- The dashboard layout fires only `GET /admin/auth/me` (cached `staleTime: Infinity`).
+- The dashboard layout fires only the `me` endpoint of the session's pool (`useMe()`, cached `staleTime: Infinity`).
 - Sidebar `<Link>` uses `prefetch={false}` — navigation is the only fetch trigger.
 - For lists rendered on demand (form selects, etc.), pass `enabled` to gate the query on the open state.
 - No polling. Status comes from SSE; one final invalidate on terminal event.
@@ -162,7 +162,7 @@ List queries take `{ page, size }` in their key and use `placeholderData: keepPr
 react-hook-form + zod resolver. Schemas live in `lib/api/types.ts` next to the API type so one definition drives both runtime validation and TypeScript inference (`z.infer<typeof X>`). Reset form on dialog open via `useEffect`, not on render.
 
 ### 7.6 Auth & API client
-- JWT stored in `localStorage["ckg.auth"]` as `{ token, exp }`. Read via `useAuth()` from the zustand store hydrated by `useAuthHydration()` in the providers.
+- JWT stored in `localStorage["ckg.auth"]` as `{ token, exp, kind }` (see §7.15). Read via `useAuth()` from the zustand store hydrated by `useAuthHydration()` in the providers.
 - Single axios instance in `lib/api/client.ts` attaches `Authorization: Bearer <token>`. On 401 it clears auth and redirects to `/login`.
 - Per-resource API modules in `lib/api/*.ts` parse responses through zod. Never call `axios` directly from a component.
 
@@ -272,6 +272,40 @@ When a selected id may not be in the loaded pages (edit forms, persisted filters
 />
 ```
 
+### 7.15 Roles in the one app
+
+One app, three login pools. The login page has a role selector — no fallback
+chain across pools, because all pools share one login rate-limit key (email+IP).
+
+| Role | Pool | Can do |
+|---|---|---|
+| `internal` admin | `/admin/auth/*` | full management; lands on `/dashboard` |
+| `prod` admin ("Pemantau") | `/prod/auth/*` | read-only, all puskesmas |
+| `user` ("Petugas Puskesmas") | `/auth/*` | read-only, own puskesmas only (backend scopes every read) |
+
+- JWT `typ` cannot tell internal from prod (both `"admin"`), so
+  `lib/auth/storage.ts` stores `kind` alongside the token. A stored session
+  without `kind` = logged out.
+- `canOpen(kind, pathname)` in `lib/auth/roles.ts` is the **one** list of routes
+  read-only roles may open (`/patients`, `/merge-conflicts`, the `/sync-jobs`
+  list — not `/sync-jobs/[id]`). It drives both the sidebar and
+  `components/auth/role-guard.tsx` (redirects to `homeFor(kind)`). New page for
+  read-only roles → add it there, nowhere else.
+- `useIsAdmin()` (`lib/hooks/use-is-admin.ts`) = sees all puskesmas
+  (internal | prod); drives puskesmas filters. `useCanManage()` = internal only;
+  gate **every** action button (scrape / merge / sync / ASIK create / manage) on it.
+- UI gating is cosmetic; the backend is the real guard. Action endpoints use
+  `get_internal_admin_principal`. Read endpoints a user may hit use
+  `get_principal` / `get_dashboard_principal` and scope to own puskesmas.
+  `tests/test_security_hardening.py` pins `_EXPECTED_PROD_SURFACE`,
+  `_EXPECTED_USER_SURFACE` and `test_action_endpoints_require_internal_admin` —
+  a new endpoint reachable by prod/user must be added there deliberately.
+- Base path is build-time: `NEXT_PUBLIC_BASE_PATH` (default `/admin`, set once in
+  `next.config.ts`; `BASE_PATH` in `lib/env.ts`). Target deploy
+  `https://simpus.app/ckg-bot` builds with `/ckg-bot`. Never hardcode `/admin` in
+  client code (`window.location` etc.); `next/link` and the router apply
+  basePath automatically.
+
 ## 8. Never write N+1 queries
 
 An **N+1** is any code path where one logical operation issues `1 + N` round-trips that scale with input size: a parent fetch (1) plus a per-child fetch (N). The same shape shows up in background tasks that poll a database row each iteration of a long loop. Treat these as bugs, not optimizations — fix them at write time.
@@ -374,102 +408,31 @@ visit summary and the mapping-reference page. Their DB tables / columns were
 deliberately left in place (dropping them destroys data); the code no longer
 reads them.
 
-The client app (frontend-dashboard) shows only: patient monitoring, Conflict
-Analysis, and sync progress.
+Read-only roles (Petugas Puskesmas / Pemantau, §7.15) see only: patient
+monitoring, Conflict Analysis, and sync progress. The internal admin sees
+everything.
 
 ---
 
-## 11. `frontend-shared/` — two apps, ONE source (read before touching any UI)
+## 11. One frontend (frontend-dashboard and frontend-shared were removed)
 
-There are two Next.js apps: **frontend-internal** (admin) and **frontend-dashboard**
-(client). Most of what they show is the same. `frontend-shared/` exists so that
-sameness is written **once**. Full mechanism + host contract:
-**`frontend-shared/README.md` — read it before your first edit here.**
+Since 2026-12-15 there is **one** Next.js app: `frontend-internal/`, serving all
+three roles (§7.15). `frontend-dashboard/` (the client app) and `frontend-shared/`
+(synced into each app as `_shared/` via `sync-shared`, imported as `@shared/*`)
+are gone. What they shared now lives in `frontend-internal/features/patients/`
+and `frontend-internal/features/sync/`, imported as `@/features/...`. Deploy
+builds one frontend image; the `frontend-dashboard` compose service is gone.
 
-### 11.1 The rule
+- **Do not reintroduce a second app** or any sync/copy/symlink mechanism
+  between frontends. One screen, one file.
+- **Role differences are handled by `canOpen` / `useCanManage`** (§7.15), not
+  by forking a page or component per role. If a role needs a different view,
+  branch inside the one component or inject a slot; never copy it.
 
-> **If both apps show it, it lives in `frontend-shared/`. No exceptions.**
-
-Before you write or edit a component, hook, store, api module, type, or a
-user-visible string in either app, answer one question:
-
-> *Does the other app show this too?*
-
-- **Yes** → write it in `frontend-shared/`, import it from both apps. Even if
-  only one app needs it *today* and the other is "a follow-up".
-- **No** → it stays in that app.
-- **Unsure** → it goes in `frontend-shared/`. Pulling something back out to one
-  app later is cheap; hunting two drifted copies later is not.
-
-### 11.2 The tell: you are about to make the same edit twice
-
-**If you catch yourself applying the same change to both
-`frontend-dashboard/…` and `frontend-internal/…`, STOP.** That is not "keeping
-them in sync" — that is the bug this directory exists to prevent. Go move the
-code to `frontend-shared/` and make the edit once.
-
-A block that is byte-identical in both apps is a **defect**, not a coincidence.
-It does not matter that the copies agree right now. They agree until the next
-edit, and then one ships a change the other silently doesn't — the client app
-and the admin app show different numbers for the same metric, and nobody finds
-out until a client asks.
-
-### 11.3 Extracting the leaf is NOT single-sourcing
-
-The thing that drifts is the **call site**, not the leaf component. If you lift a
-small presentational helper into `frontend-shared/` but leave the code that
-*configures* it — the titles, colours, nouns, denominators, thresholds, copy —
-copy-pasted in both apps, you have moved 12 lines and left the 110 lines that
-actually drift. **Share the whole rendered unit** (the card, the grid, the
-section), so that a title or a denominator exists in exactly one file.
-
-Corollary: **do not leave a copy behind.** Once something is in
-`frontend-shared/`, the per-app copy is stale code — delete it in the same
-change, along with any import/helper your deletion orphaned.
-
-### 11.4 What legitimately stays per-app
-
-Only these. Anything else is duplication looking for an excuse:
-
-- **Host-contract primitives** — `@/components/ui/*`, `@/components/common/*`,
-  `@/lib/api/client`, `@/lib/utils`, the hooks listed in the README. Both apps
-  keep their own at identical paths; shared code imports them via `@/`.
-- **App-specific chrome and behavior** — the internal action bar / Show-browser /
-  Sync buttons / clear-cache control, the internal Diagnose tab, each app's page
-  header and picker wiring. Per README rule 2 these must **never** be reachable
-  from `frontend-shared/`; inject them as a `ReactNode` slot prop instead, so an
-  internal-only mutation can never render in the client bundle.
-- **Mutation API modules and their hooks** where only one app is allowed the
-  mutation (e.g. internal's `clearHipertensiChartsCache`).
-
-### 11.5 `_shared/` is a build artifact — never edit it, never commit it
-
-`frontend-dashboard/_shared/` and `frontend-internal/_shared/` are **generated
-copies** of `frontend-shared/`, gitignored, wiped and regenerated on every sync.
-Editing a file under `_shared/` is editing a build artifact: your change is
-destroyed on the next `sync-shared` and cannot be committed. If a file you want
-to change is under `_shared/`, the real file is the same path under
-`frontend-shared/`.
-
-`next dev` syncs once at startup. If you edit `frontend-shared/` while a dev
-server is running, re-run `npm run sync-shared` (dashboard) / `pnpm sync-shared`
-(internal) or restart dev, or you will debug a stale copy.
-
-### 11.6 Checklist for any change under `frontend-shared/`
-
-1. **Both apps typecheck.** `frontend-shared/` has no build of its own — a break
-   only shows up in a consumer. Run **both**, every time:
-   `cd frontend-dashboard && npm run typecheck` **and**
-   `cd frontend-internal && pnpm typecheck`. Passing one proves nothing about
-   the other.
-2. **Imports obey the host contract.** Only `@/` paths the README lists, plus
-   the bare deps in README rule 3 (same major in both `package.json`).
-3. **Charts stay lazy.** Heavy recharts widgets load via `next/dynamic` with
-   `ssr: false` (README rule 4) — recharts v3 renders nothing server-side, so
-   SSR only costs bundle weight.
-4. **Deploy rebuilds both frontends** when anything under `frontend-shared/`
-   changes (`.claude/skills/ckg-deploy/preflight.sh` detects this). Never ship
-   one app against a changed shared tree.
+Why: the two-app split drifted — the client app and the admin app showed
+different numbers for the same metric, and nobody noticed until a client asked.
+The whole `frontend-shared/` + sync machinery existed only to fight that drift.
+One app removes the problem instead of policing it.
 
 ## 12. Don't let a bug survive the push
 
@@ -481,9 +444,9 @@ done, not after review.
 
 | You touched | You must run |
 |---|---|
-| `frontend-shared/**` | **both** apps' typecheck (§11.6) + lint |
-| either `frontend-*/**` | that app's `typecheck` + `lint` |
+| `frontend-internal/**` | `pnpm typecheck` + `pnpm lint`; for role-related changes (routes, gating, auth), log in as **each of the three roles** in a browser |
 | `backend/app/**` | `pytest` for the affected area + **restart the Celery worker** |
+| backend auth / RBAC / a new endpoint | the above, and `tests/test_security_hardening.py` must stay green (prod/user surface allowlists, §7.15) |
 | a `<source>_to_asik` converter | the `ckg-form-research` tooling + re-merge with `force_remerge` (§9) |
 
 "It typechecks" is not "it works". Typecheck and lint prove the code compiles —

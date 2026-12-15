@@ -5,8 +5,8 @@ import { ErrorState } from "@/components/common/error-state";
 import { AsikSourceDetail } from "./asik-source-detail";
 import { MergedDataDetail } from "./merged-data-detail";
 import { EpusToAsikDetail } from "./epus-to-asik-detail";
-import { useDecryptedPatient } from "@shared/patients/use-patients";
-import type { RawSource } from "@shared/patients/raw-patient";
+import { useDecryptedPatient } from "@/features/patients/use-patients";
+import type { RawSource } from "@/features/patients/raw-patient";
 
 type Tab = "merged" | "epus-to-asik" | RawSource;
 

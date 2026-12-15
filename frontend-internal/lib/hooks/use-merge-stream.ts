@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { API_URL } from "@/lib/env";
 import { readAuth } from "@/lib/auth/storage";
 import { mergeKeys } from "./use-merge";
-import { patientsKeys } from "@shared/patients/use-patients";
+import { patientsKeys } from "@/features/patients/use-patients";
 
 export type StreamStatus =
   | "idle"

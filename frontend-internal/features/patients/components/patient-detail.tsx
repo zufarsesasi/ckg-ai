@@ -6,13 +6,12 @@ import { ArrowLeft } from "lucide-react";
 import { ErrorState } from "@/components/common/error-state";
 import { Button } from "@/components/ui/button";
 import { usePuskesmas } from "@/lib/hooks/use-puskesmas";
-import { usePatient } from "@shared/patients/use-patients";
+import { usePatient } from "@/features/patients/use-patients";
 import { ScrapedDataToggle } from "./scraped-data-toggle";
 
-// Shared patient detail shell. `actions` is the top-bar slot: frontend-internal
-// passes the Rescrape/Merge action bar + Sync button; frontend-dashboard passes
-// nothing, so the client view is read-only and the mutation controls never enter
-// its bundle.
+// Patient detail shell. `actions` is the top-bar slot: the page passes the
+// Rescrape/Merge action bar + Sync button only for internal admins
+// (useCanManage); read-only roles get nothing.
 export function PatientDetail({
   id,
   actions,

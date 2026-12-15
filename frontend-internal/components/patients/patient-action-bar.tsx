@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { asApiError } from "@/lib/api/client";
 import { useStartPatientMerge } from "@/lib/hooks/use-merge";
 import { useStartPatientScrape } from "@/lib/hooks/use-scrape";
-import type { Patient } from "@shared/patients/types";
+import type { Patient } from "@/features/patients/types";
 
 export function PatientActionBar({ patient }: { patient: Patient }) {
   const router = useRouter();

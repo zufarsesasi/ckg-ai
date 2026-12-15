@@ -12,9 +12,9 @@ import {
   startCreateAsik,
   startSyncAsik,
 } from "@/lib/api/sync";
-import type { Page } from "@shared/patients/types";
-import type { SyncJob } from "@shared/sync/types";
-import { syncKeys } from "@shared/sync/use-sync-jobs";
+import type { Page } from "@/features/patients/types";
+import type { SyncJob } from "@/features/sync/types";
+import { syncKeys } from "@/features/sync/use-sync-jobs";
 
 export function useSyncJobLog(
   jobId: string | undefined,

@@ -401,7 +401,7 @@ def test_production_invalid_fernet_rejected():
         _settings(CRED_ENCRYPTION_KEY="not-a-valid-fernet-key")
 
 
-# ───── frontend-dashboard least privilege: prod token's reachable surface ──────────
+# ───── read-only roles least privilege: prod token's reachable surface ──────────
 
 from fastapi import HTTPException  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402

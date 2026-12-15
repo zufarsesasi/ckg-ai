@@ -1,5 +1,5 @@
 import { http } from "./client";
-import { SyncJobOut, type SyncJob } from "@shared/sync/types";
+import { SyncJobOut, type SyncJob } from "@/features/sync/types";
 import { SyncJobLogOut } from "./types";
 
 export async function startSyncAsik(

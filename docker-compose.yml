@@ -135,22 +135,6 @@ services:
         condition: service_started
     restart: unless-stopped
 
-  # External-team dashboard (reduced sidebar, separate /prod/auth login).
-  # Same backend; add its origin to backend CORS_ORIGINS.
-  frontend-dashboard:
-    image: ckg-frontend-dashboard:latest
-    build:
-      context: .
-      dockerfile: frontend-dashboard/Dockerfile
-      args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL required}
-    ports:
-      - "127.0.0.1:3001:3000"
-    depends_on:
-      backend:
-        condition: service_started
-    restart: unless-stopped
-
 volumes:
   ckg_pg_data:
   ckg_redis_data:

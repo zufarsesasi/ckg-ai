@@ -46,7 +46,12 @@ migrations apply themselves when the backend container restarts.
 - Remotes: server pulls `origin` = `Juxtalabs/ckg-ai`. (Dev's `akbarakma/ckg-ai`
   is a GitHub *redirect* to the same repo, so a dev push to either lands here.)
 - Compose services: `postgres`, `redis`, `backend`, `celery_worker`,
-  `celery_beat`, `frontend-internal` (:3000), `frontend-dashboard` (:3001).
+  `celery_beat`, `frontend-internal` (127.0.0.1:3000). There is ONE frontend:
+  `frontend-internal` serves all three roles — internal admin, prod admin
+  ("Pemantau") and puskesmas staff — via a login-type selector on the same
+  login page. (The old `frontend-dashboard` client app on :3001 and
+  `frontend-shared/` were removed; their code now lives in
+  `frontend-internal/features/`. See "One-time migration" below.)
   - `backend` build → image `ckg-backend:latest`, **also used by `celery_worker`
     and `celery_beat`** (they have no build section). Rebuilding `backend`
     updates the image; the celery services just need recreating to pick it up.
@@ -60,13 +65,21 @@ migrations apply themselves when the backend container restarts.
     (Learned the hard way on the 2026-06-22 hipertensi deploy.)
   - `backend` command: `sh -c "alembic upgrade head && uvicorn ... --workers 4"`
     → **migrations run on container start.**
-  - `frontend-internal` / `frontend-dashboard` each build their own image; the
-    build needs `NEXT_PUBLIC_API_URL` (from the root `.env`).
+  - `frontend-internal` build needs `NEXT_PUBLIC_API_URL` and
+    `NEXT_PUBLIC_BASE_PATH` (build args from the root `.env`). `NEXT_PUBLIC_BASE_PATH`
+    defaults to `/admin` in compose (`${NEXT_PUBLIC_BASE_PATH:-/admin}`), which
+    keeps the current prod URLs; it may be absent from the live `.env` — that is
+    fine (if preflight lists it as an env gap, adding `NEXT_PUBLIC_BASE_PATH=/admin`
+    is the only safe value). **Never change it in a routine deploy** — it is baked
+    into the image at build time and moves every frontend URL (see "Base-path
+    migration" below).
 - DB container: `ckg-ai-postgres-1`, user/db both `ckg_ai`
   (`docker exec ckg-ai-postgres-1 psql -U ckg_ai -d ckg_ai ...`).
 - nginx (host, port 80, `server_name _`) reverse-proxies:
-  `/` → `127.0.0.1:3000` (frontend-internal), the dashboard host → `:3001`,
-  `/api`-style → `127.0.0.1:8000` (backend). Public TLS is upstream (Cloudflare);
+  `/` → `127.0.0.1:3000` (frontend-internal),
+  `/api`-style → `127.0.0.1:8000` (backend). (A server block for the former
+  dashboard host used to proxy to `:3001`; after the one-time migration below it
+  must point at `:3000` or be retired.) Public TLS is upstream (Cloudflare);
   the origin only listens on :80. nginx config is under `/etc/nginx/` (use
   `sudo -n nginx -T` — passwordless sudo works for nginx).
 - Admin API for kill/resume: base `http://127.0.0.1:8000`. Login
@@ -107,11 +120,11 @@ the known untracked `.env.bak*`) → STOP and report; do not force.
 ### Step 3 — Build only what changed
 From the preflight rebuild set:
 ```
-ssh simpus-app-prd 'cd ~/ckg-ai && docker compose build <backend?> <frontend-internal?> <frontend-dashboard?>'
+ssh simpus-app-prd 'cd ~/ckg-ai && docker compose build <backend?> <frontend-internal?>'
 ```
-Build failures are safe (running containers untouched). Skip a frontend whose
-dir didn't change. If nothing under `backend/` `frontend-*/` changed (e.g. docs
-only), no build/recreate is needed — say so and stop.
+Build failures are safe (running containers untouched). Skip `frontend-internal`
+if its dir didn't change. If nothing under `backend/` or `frontend-internal/`
+changed (e.g. docs only), no build/recreate is needed — say so and stop.
 
 ### Step 4 — Kill in-flight work (ONLY if user approved in Step 1/5)
 Get a token; **first GET the backfill to snapshot its exact resume params**, then
@@ -146,7 +159,7 @@ Verify migrations + boot: logs show each `Running upgrade ...` and `Application
 startup complete`, no errors. Then:
 ```
 ssh simpus-app-prd 'cd ~/ckg-ai && docker compose exec -T backend alembic current'   # == head
-ssh simpus-app-prd 'cd ~/ckg-ai && docker compose up -d --no-deps celery_worker celery_beat <frontend-internal?> <frontend-dashboard?>'
+ssh simpus-app-prd 'cd ~/ckg-ai && docker compose up -d --no-deps celery_worker celery_beat <frontend-internal?>'
 ```
 **Always bring `celery_worker`/`celery_beat` back on the new image** — report
 scans run there (see Environment facts), so leaving them on the old image serves
@@ -181,13 +194,13 @@ Two deploy-time consequences:
 ssh simpus-app-prd 'cd ~/ckg-ai && docker compose ps --format "{{.Name}}\t{{.Status}}" && \
   curl -so /dev/null -w "backend %{http_code}\n" http://127.0.0.1:8000/ ; \
   curl -so /dev/null -w "internal %{http_code}\n" http://127.0.0.1:3000/admin/login ; \
-  curl -so /dev/null -w "dashboard %{http_code}\n" http://127.0.0.1:3001/ ; \
   docker compose logs celery_worker --tail 20 | grep -iE "ready|error" ; \
   sudo -n nginx -t 2>&1 | tail -1'
 ```
 Healthy = all app containers `Up`; **`postgres` uptime UNCHANGED**; backend `/`
 → 404 (no root route — that's fine, it is serving); internal `/admin/login` →
-200; dashboard `/` → 200; celery worker `... ready`; `nginx -t` ok.
+200 (the path follows `NEXT_PUBLIC_BASE_PATH`: `<base_path>/login`; `/admin` is
+the default); celery worker `... ready`; `nginx -t` ok.
 
 If a sync backfill was resumed, also check memory headroom once it is actually
 syncing (see Step 5.5) — this is the one health signal the container status does
@@ -262,6 +275,45 @@ Confirm each resume started, then report the new job/backfill ids.
 Summarize: HEAD before→after, images rebuilt, migrations applied (alembic head),
 health table, postgres-untouched confirmation, any report caches rebuilt + verified
 (Step 6.5), and any work killed + resumed (with new ids).
+
+## One-time migration: frontend-dashboard removed (FIRST deploy after the merge)
+
+The first deploy that pulls the commit deleting `frontend-dashboard/` is NOT a
+plain rebuild — the compose file changed (a service was removed), so preflight
+shows `WARN: compose/Dockerfile changed`; confirm per HARD RULE 2. Preflight's
+`===LEGACY frontend-dashboard===` section shows whether this is still pending.
+
+1. Deploy as normal (rebuild + recreate `frontend-internal`). Health check
+   `<base_path>/login` → 200 on :3000; puskesmas staff and Pemantau now log in
+   there (login-type selector), same app as internal admins.
+2. The old container `ckg-ai-frontend-dashboard-1` is no longer in compose but
+   keeps running on the old image. **Ask the user first**, then stop and
+   remove THAT container BY NAME only:
+   ```
+   ssh simpus-app-prd 'docker ps -a --filter name=^ckg-ai-frontend-dashboard-1$'   # confirm it is the only match
+   ssh simpus-app-prd 'docker stop ckg-ai-frontend-dashboard-1 && docker rm ckg-ai-frontend-dashboard-1'
+   ```
+   **Never** `docker compose up --remove-orphans`, `docker compose down`, or any
+   `prune` to get rid of it (repo CLAUDE.md §13/§14). Leave its image alone
+   unless the user explicitly asks for that one image by name.
+3. Once it is stopped, the nginx server block for the former dashboard host
+   (→ `127.0.0.1:3001`) will 502. Tell the user it must be **repointed to
+   `127.0.0.1:3000`** (users then reach the unified login) **or retired** — and
+   let them choose. nginx config lives on the server under `/etc/nginx/`
+   (`sudo -n nginx -T | grep -n 3001` finds it). Any edit is a confirm-first
+   change: show the diff, `sudo -n nginx -t`, then reload only on approval.
+
+## Base-path migration (separate, confirm-first — NOT part of a normal deploy)
+
+Planned future target: serve the app at `https://simpus.app/ckg-bot` instead of
+`/admin`. That is its own change, done only on the user's explicit go:
+- set `NEXT_PUBLIC_BASE_PATH=/ckg-bot` in the root `.env` (an `.env` change —
+  confirm) and rebuild `frontend-internal` (the value is baked at build time);
+- nginx must proxy `/ckg-bot/` → `127.0.0.1:3000` **keeping** the prefix, and the
+  API (e.g. `/ckg-bot/api/`) → `127.0.0.1:8000` **stripping** it;
+  `NEXT_PUBLIC_API_URL` must match the new API path;
+- `TRUSTED_PROXY_COUNT` in `backend/.env` must be recounted for the extra proxy
+  hop (wrong count = wrong client IPs for rate-limit / audit).
 
 ## Notes
 - gpt-oss LLM outages: with the fail-loud merge fix live, cron `merge` steps FAIL
