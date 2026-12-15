@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 
 from app.api.deps import Principal, get_principal
-from app.integrations.asik_teritorial import LEVELS, TeritorialUnavailable, fetch_locations
+from app.integrations.asik_teritorial import LEVELS, TeritorialUnavailable, list_locations
 
 router = APIRouter(prefix="/asik-locations", tags=["asik-locations"])
 
@@ -39,7 +39,7 @@ def list_asik_locations(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "parent_code must be numeric")
 
     try:
-        items = fetch_locations(level, search, parent_code)
+        items = list_locations(level, search, parent_code)
     except TeritorialUnavailable as exc:
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "ASIK location service unavailable"

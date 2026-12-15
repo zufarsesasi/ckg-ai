@@ -11,6 +11,7 @@ The ``*_db`` tests repeat the write paths against a real, migrated Postgres
 (rolled-back transaction) and self-skip when none is reachable.
 """
 
+import json
 import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -257,8 +258,58 @@ def principal_override():
     app.dependency_overrides.pop(deps.get_principal, None)
 
 
+class _IndexRedis:
+    """In-memory stand-in for the Redis calls of the teritorial level index."""
+
+    def __init__(self) -> None:
+        self.hashes: dict[str, dict[str, str]] = {}
+        self.kv: dict[str, str] = {}
+
+    def exists(self, key):
+        return int(key in self.hashes)
+
+    def hget(self, key, field):
+        return self.hashes.get(key, {}).get(field)
+
+    def set(self, key, value, nx=False, ex=None):
+        if nx and key in self.kv:
+            return None
+        self.kv[key] = value
+        return True
+
+    def delete(self, *keys):
+        for k in keys:
+            self.kv.pop(k, None)
+            self.hashes.pop(k, None)
+
+    def pipeline(self):
+        rc = self
+
+        class _Pipe:
+            def delete(self, key):
+                rc.hashes.pop(key, None)
+
+            def hset(self, key, mapping):
+                rc.hashes.setdefault(key, {}).update(mapping)
+
+            def expire(self, key, ttl):
+                pass
+
+            def execute(self):
+                pass
+
+        return _Pipe()
+
+
+@pytest.fixture
+def index_redis(monkeypatch):
+    rc = _IndexRedis()
+    monkeypatch.setattr(asik_teritorial, "redis_client", lambda: rc)
+    return rc
+
+
 @pytest.mark.parametrize("typ", ["user", "admin"])
-def test_asik_locations_route_for_user_and_admin(monkeypatch, principal_override, typ):
+def test_asik_locations_route_for_user_and_admin(monkeypatch, principal_override, index_redis, typ):
     principal_override(typ)
     _mock_httpx(monkeypatch, lambda request: httpx.Response(
         200, json={"data": [{"name": "Kab. Demak", "code": "3321", "parent_code": "33"}]}
@@ -268,7 +319,52 @@ def test_asik_locations_route_for_user_and_admin(monkeypatch, principal_override
     assert r.json() == [{"name": "Kab. Demak", "code": "3321"}]
 
 
-def test_asik_locations_route_502_when_asik_down(monkeypatch, principal_override):
+def test_asik_locations_lists_children_without_search_from_one_download(
+    monkeypatch, principal_override, index_redis,
+):
+    """No parent filter upstream: the whole level is paged in once, grouped by
+    parent and cached — an empty search then lists the parent's children."""
+    principal_override("user")
+    pages = {
+        1: [{"name": "Sumberejo", "code": "3321012003", "parent_code": "332101"},
+            {"name": "X", "code": "1101010001", "parent_code": "110101"}],
+        2: [{"name": "Banyumeneng", "code": "3321012001", "parent_code": "332101"}],
+    }
+    calls: list[dict] = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        return httpx.Response(200, json={
+            "data": pages[body["page"]],
+            "pagination": {"page": body["page"], "total_records": 3, "total_pages": 2},
+        })
+
+    _mock_httpx(monkeypatch, handler)
+    c = TestClient(app)
+    r = c.get("/asik-locations/subdistrict", params={"parent_code": "332101"})
+    assert r.status_code == 200, r.text
+    assert r.json() == [
+        {"name": "Banyumeneng", "code": "3321012001"},
+        {"name": "Sumberejo", "code": "3321012003"},
+    ]
+    r = c.get("/asik-locations/subdistrict", params={"parent_code": "332101", "search": "sumb"})
+    assert r.json() == [{"name": "Sumberejo", "code": "3321012003"}]
+    assert len(calls) == 2  # second request served from the cache
+
+
+def test_asik_locations_incomplete_download_is_not_cached(monkeypatch, principal_override, index_redis):
+    principal_override("user")
+    _mock_httpx(monkeypatch, lambda request: httpx.Response(200, json={
+        "data": [{"name": "Mranggen", "code": "332101", "parent_code": "3321"}],
+        "pagination": {"page": 1, "total_records": 5, "total_pages": 1},
+    }))
+    r = TestClient(app).get("/asik-locations/district", params={"parent_code": "3321"})
+    assert r.status_code == 502
+    assert index_redis.hashes == {}
+
+
+def test_asik_locations_route_502_when_asik_down(monkeypatch, principal_override, index_redis):
     principal_override("user")
     _mock_httpx(monkeypatch, lambda request: httpx.Response(503))
     r = TestClient(app).get("/asik-locations/province")
