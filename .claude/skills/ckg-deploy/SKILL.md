@@ -364,7 +364,12 @@ recreating anything:
    menu. The private `.pem` must be readable by SIMPUS's PHP-FPM user
    (e.g. `chown root:www-data` + `chmod 640`) — an unreadable key makes
    `ckgbot/launch` answer 503 "CKG Bot belum dikonfigurasi" (hit locally
-   2026-12-15: key was 600, FPM runs as www-data). Order does not matter for safety, but staff cannot sign in until both
+   2026-12-15: key was 600, FPM runs as www-data).
+   On the SIMPUS servers (deployed by `simpus-app/deploy.sh`, a fresh `git clone`
+   per release) these gitignored files live once in `${APP_SHARED_DIR}/ckg/`
+   (`ckg_sso.php`, `ckg_sso_private.pem`, `ckg_pull_users.php`) and are mounted
+   read-only by SIDAK-BE's `docker-compose.{production,staging}.yml`; `deploy.sh`
+   refuses to deploy if one is missing and test-reads the key as `www-data`. Order does not matter for safety, but staff cannot sign in until both
    sides are live.
 5. **Recreate `celery_worker`** (normal Step 5) so SIMPUS pulls record
    `puskesmas.simpus_puskesmas_id`. A puskesmas whose staff gets 403 "Puskesmas
