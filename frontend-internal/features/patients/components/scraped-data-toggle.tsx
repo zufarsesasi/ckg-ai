@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { ErrorState } from "@/components/common/error-state";
 import { AsikSourceDetail } from "./asik-source-detail";

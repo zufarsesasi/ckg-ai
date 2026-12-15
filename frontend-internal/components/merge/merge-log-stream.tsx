@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { useMergeStream, type StreamStatus } from "@/lib/hooks/use-merge-stream";

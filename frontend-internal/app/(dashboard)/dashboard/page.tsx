@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { StatCard } from "@/components/common/stat-card";
 import { useMe } from "@/lib/hooks/use-auth";

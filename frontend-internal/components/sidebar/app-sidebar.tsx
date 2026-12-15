@@ -1,7 +1,4 @@
-"use client";
-
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link, useLocation } from "react-router";
 import {
   BookOpen,
   Calculator,
@@ -105,7 +102,7 @@ function navFor(kind: AccountKind): NavEntry[] {
 
 export function AppSidebar() {
   const { collapsed, toggle } = useSidebar();
-  const pathname = usePathname();
+  const { pathname } = useLocation();
   const me = useMe();
   const kind = useAccountKind();
   const logout = useLogout();
@@ -164,8 +161,7 @@ export function AppSidebar() {
               return (
                 <Link
                   key={entry.group}
-                  href={entry.children[0].href}
-                  prefetch={false}
+                  to={entry.children[0].href}
                   title={entry.group}
                   className={cn(
                     "flex items-center justify-center rounded-md px-2 py-2 text-sm transition-colors",
@@ -210,8 +206,7 @@ export function AppSidebar() {
                       return (
                         <Link
                           key={child.href}
-                          href={child.href}
-                          prefetch={false}
+                          to={child.href}
                           className={cn(
                             "flex items-center gap-3 rounded-md px-3 py-1.5 text-sm transition-colors",
                             active
@@ -236,8 +231,7 @@ export function AppSidebar() {
           return (
             <Link
               key={entry.href}
-              href={entry.href}
-              prefetch={false}
+              to={entry.href}
               className={cn(
                 "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
                 active

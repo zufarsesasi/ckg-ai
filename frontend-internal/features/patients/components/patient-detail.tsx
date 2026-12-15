@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router";
 import type { ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { ErrorState } from "@/components/common/error-state";
@@ -30,7 +28,7 @@ export function PatientDetail({
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <Button variant="ghost" size="sm" asChild className="h-8 -ml-2 px-2">
-          <Link href="/patients" prefetch={false}>
+          <Link to="/patients">
             <ArrowLeft className="h-4 w-4" />
             Kembali
           </Link>

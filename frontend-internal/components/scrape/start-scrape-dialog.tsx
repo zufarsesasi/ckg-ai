@@ -1,7 +1,5 @@
-"use client";
-
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,7 +35,7 @@ export function StartScrapeDialog({
   onOpenChange: (v: boolean) => void;
   puskesmasId: string;
 }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [kind, setKind] = useState<ScrapeKind>("asik");
   const [date, setDate] = useState(todayJakarta);
   const start = useStartScrape(puskesmasId);
@@ -57,7 +55,7 @@ export function StartScrapeDialog({
       });
       toast.success("Scrape started");
       onOpenChange(false);
-      router.push(`/scrape-jobs/${job.id}`);
+      navigate(`/scrape-jobs/${job.id}`);
     } catch (err) {
       toast.error(asApiError(err).message);
     }

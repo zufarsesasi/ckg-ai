@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router";
 import { useMemo } from "react";
 import { format, parseISO } from "date-fns";
 import { PageHeader } from "@/components/common/page-header";
@@ -309,7 +307,7 @@ export function PatientList() {
                       </TableCell>
                       <TableCell>
                         <Button variant="ghost" size="sm" asChild>
-                          <Link href={`/patients/${p.id}`} prefetch={false}>
+                          <Link to={`/patients/${p.id}`}>
                             Buka
                           </Link>
                         </Button>

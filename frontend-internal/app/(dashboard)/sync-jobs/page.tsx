@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router";
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import { SyncJobList } from "@/features/sync/components/sync-job-list";
@@ -10,7 +8,7 @@ import { useCanManage } from "@/lib/hooks/use-is-admin";
 function OpenJob(job: SyncJob) {
   return (
     <Button variant="ghost" size="sm" asChild>
-      <Link href={`/sync-jobs/${job.id}`} prefetch={false}>
+      <Link to={`/sync-jobs/${job.id}`}>
         Open
       </Link>
     </Button>

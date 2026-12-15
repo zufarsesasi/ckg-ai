@@ -1,6 +1,8 @@
+# NOTE: compose builds with the repo root as context, so the ROOT .dockerignore
+# is the one that applies. This file only matters for a build run with
+# frontend-internal/ as the context.
 node_modules
-.next
-.turbo
+dist
 .env
 .env.local
 .env*.local

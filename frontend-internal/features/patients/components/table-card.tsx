@@ -1,5 +1,3 @@
-"use client";
-
 import { Card, CardHeader } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { PatientTable } from "@/features/patients/raw-patient";

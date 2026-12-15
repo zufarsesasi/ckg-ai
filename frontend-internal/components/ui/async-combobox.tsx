@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Loader2, Search } from "lucide-react";
 import { cn } from "@/lib/utils";

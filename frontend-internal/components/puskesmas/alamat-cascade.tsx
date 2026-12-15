@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { AsyncCombobox } from "@/components/ui/async-combobox";
 import {

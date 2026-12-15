@@ -1,5 +1,3 @@
-"use client";
-
 import { createContext, useContext, useSyncExternalStore } from "react";
 
 const KEY = "ckg.sidebar.collapsed";

@@ -1,8 +1,5 @@
-"use client";
-
-import { use, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCcw, RotateCw, XCircle } from "lucide-react";
 import { format, parseISO } from "date-fns";
@@ -32,13 +29,9 @@ import { mergeKeys, useMergeJob } from "@/lib/hooks/use-merge";
 import { scrapeKeys, useScrapeJob } from "@/lib/hooks/use-scrape";
 import { asApiError } from "@/lib/api/client";
 
-export default function CronRunDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
-  const router = useRouter();
+export default function CronRunDetailPage() {
+  const { id } = useParams() as { id: string };
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const run = useCronRun(id);
   const cancel = useCancelCronRun();
@@ -95,7 +88,7 @@ export default function CronRunDetailPage({
     try {
       const newRun = await retry.mutateAsync(r.id);
       toast.success("Retry started");
-      router.push(`/cron-runs/${newRun.id}`);
+      navigate(`/cron-runs/${newRun.id}`);
     } catch (err) {
       toast.error(asApiError(err).message);
     }
@@ -104,7 +97,7 @@ export default function CronRunDetailPage({
   return (
     <div className="space-y-6">
       <Button variant="ghost" size="sm" asChild className="h-8 -ml-2 px-2">
-        <Link href="/cron-runs" prefetch={false}>
+        <Link to="/cron-runs">
           <ArrowLeft className="h-4 w-4" />
           Back
         </Link>
@@ -258,7 +251,7 @@ function ChildScrapeJobRow({
       </div>
       {jobId ? (
         <Button variant="ghost" size="sm" asChild>
-          <Link href={`/scrape-jobs/${jobId}`} prefetch={false}>
+          <Link to={`/scrape-jobs/${jobId}`}>
             Open
           </Link>
         </Button>
@@ -290,7 +283,7 @@ function ChildMergeJobRow({
       </div>
       {jobId ? (
         <Button variant="ghost" size="sm" asChild>
-          <Link href={`/merge-with-ai/${jobId}`} prefetch={false}>
+          <Link to={`/merge-with-ai/${jobId}`}>
             Open
           </Link>
         </Button>

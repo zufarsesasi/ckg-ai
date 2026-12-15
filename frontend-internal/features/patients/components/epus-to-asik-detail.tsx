@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorState } from "@/components/common/error-state";

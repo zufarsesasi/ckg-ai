@@ -1,5 +1,3 @@
-"use client";
-
 import { QueryClient } from "@tanstack/react-query";
 
 let _client: QueryClient | null = null;

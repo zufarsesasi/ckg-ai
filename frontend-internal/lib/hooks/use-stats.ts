@@ -1,5 +1,3 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
 import { getCapacityStats } from "@/lib/api/stats";
 import type { CapacityStats } from "@/lib/api/types";

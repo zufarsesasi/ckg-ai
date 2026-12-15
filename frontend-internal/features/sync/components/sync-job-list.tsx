@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, type ReactNode } from "react";
 import { format, parseISO } from "date-fns";
 import { RefreshCw } from "lucide-react";

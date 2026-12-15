@@ -126,9 +126,9 @@ A global SQLAlchemy event listener in `backend/app/core/soft_delete.py` auto-inj
 - **UPDATEs / DELETEs / raw SQL**: auto-filter does NOT apply — add `Model.deleted_at.is_(None)` to `.where(...)` explicitly.
 - **Bypass**: use `.execution_options(include_deleted=True)` only when soft-deleted rows are intentionally wanted.
 
-## 7. Frontend Conventions (Next.js + TanStack Query)
+## 7. Frontend Conventions (Vite + React Router + TanStack Query)
 
-Stack: Next.js (App Router) + TypeScript + Tailwind v4 + TanStack Query v5 + zod + react-hook-form. Lives in `/frontend-internal`.
+Stack: Vite + React Router (client-only SPA, routes in `src/router.tsx`) + TypeScript + Tailwind v4 + TanStack Query v5 + zod + react-hook-form. Lives in `/frontend-internal`.
 
 ### 7.1 Cache-update over refetch
 Mutations MUST update the TanStack Query cache directly in `onSuccess`. Do NOT call `invalidateQueries` or `refetch` to "just refresh the list" after a CRUD mutation. Allowed exceptions:
@@ -148,7 +148,7 @@ onSuccess: (created) => {
 ### 7.2 Lazy data fetching
 - Queries live inside the page component that needs them — never in `(dashboard)/layout.tsx` or above.
 - The dashboard layout fires only the `me` endpoint of the session's pool (`useMe()`, cached `staleTime: Infinity`).
-- Sidebar `<Link>` uses `prefetch={false}` — navigation is the only fetch trigger.
+- Sidebar `<Link>`s never prefetch (React Router's default; don't add `prefetch`) — navigation is the only fetch trigger.
 - For lists rendered on demand (form selects, etc.), pass `enabled` to gate the query on the open state.
 - No polling. Status comes from SSE; one final invalidate on terminal event.
 
@@ -183,14 +183,14 @@ Use the native `EventSource` with `?token=<JWT>` query param (the backend reads 
 
 ### 7.9 Performance rules (Vercel React best-practices)
 - No barrel imports (`bundle-barrel-imports`) — import directly from the file.
-- `next/dynamic` for heavy charts and rarely-rendered widgets (`bundle-dynamic-imports`); see `app/(dashboard)/llm-logs/page.tsx` for `UsageChart`.
+- `React.lazy` + `<Suspense>` for heavy charts and rarely-rendered widgets (`bundle-dynamic-imports`); see `app/(dashboard)/llm-logs/page.tsx` for `UsageChart`. Pages are code-split per route via `lazy` in `src/router.tsx`.
 - Stable query keys via the factory; memoize the query object with `useMemo` when it depends on multiple inputs.
 - Functional `setState` (`rerender-functional-setstate`).
 - No components defined inside other components (`rerender-no-inline-components`).
 - Don't subscribe to state only used in callbacks (`rerender-defer-reads`) — read from the zustand store with a selector.
 
 ### 7.10 File layout
-- `app/` — routing only. Pages stay thin and compose components.
+- `app/` — page components (the folder names mirror the URLs); `src/router.tsx` is the one route table that maps paths to them. Pages stay thin and compose components.
 - `components/ui/` — primitive UI (buttons, inputs, dialogs).
 - `components/<domain>/` — domain-specific composites (e.g. `puskesmas/`, `scrape/`).
 - `components/common/` — cross-cutting: `PageHeader`, `Pagination`, `ConfirmDialog`, `EmptyState`, `ErrorState`.
@@ -201,7 +201,7 @@ Use the native `EventSource` with `?token=<JWT>` query param (the backend reads 
 ### 7.11 What NOT to do
 - Don't add a global `<Toaster />` per page; it's already mounted once in `app/providers.tsx`.
 - Don't put TanStack Query hooks behind another wrapper hook unless reuse is real.
-- Don't add server actions or RSC fetching — every API call goes through the client (CORS-allowlisted FastAPI on :8000).
+- There is no frontend server: the build is static files served by nginx (`frontend-internal/nginx/`). Every API call goes from the browser to the CORS-allowlisted FastAPI on :8000 — don't add an SSR / Node server or a proxy layer.
 - Don't read tokens from cookies — backend expects `Authorization` header (or `?token=` for SSE).
 
 ### 7.12 List filter state in zustand (no URL params)
@@ -323,11 +323,18 @@ login page (see "Petugas sign in only via SIMPUS" below).
   `asik_cred_updated_at/_by`, clears the breaker and deletes that puskesmas'
   saved ASIK session dir. Internal admin can lift a pause without new creds:
   `POST /puskesmas/{id}/asik-login/resume`.
-- Base path is build-time: `NEXT_PUBLIC_BASE_PATH` (default `/admin`, set once in
-  `next.config.ts`; `BASE_PATH` in `lib/env.ts`). Target deploy
-  `https://simpus.app/ckg-bot` builds with `/ckg-bot`. Never hardcode `/admin` in
-  client code (`window.location` etc.); `next/link` and the router apply
-  basePath automatically.
+- Base path is build-time: `VITE_BASE_PATH` (default `/admin`, set once in
+  `vite.config.ts` as Vite `base`; `BASE_PATH` in `lib/env.ts` = router
+  `basename`). The image's nginx config is rendered with the same value, so
+  serving and bundle can't disagree. Target deploy `https://simpus.app/ckg-bot`
+  builds with `/ckg-bot`. Never hardcode `/admin` in client code
+  (`window.location` etc.); React Router's `<Link>` / `navigate` apply the
+  basename automatically.
+- Build env names: the root `.env` / compose keep the old keys
+  `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_BASE_PATH` / `NEXT_PUBLIC_SIMPUS_URL`;
+  `docker-compose.yml` maps them onto the Dockerfile's `VITE_API_URL` /
+  `VITE_BASE_PATH` / `VITE_SIMPUS_URL` build args. Code reads only `VITE_*`.
+  Don't rename the `.env` keys (prod `.env` is add-only, §13).
 
 **Petugas sign in only via SIMPUS** (`backend/app/core/simpus_sso.py`,
 `routes/auth.py`, `frontend-internal/app/sso/page.tsx`):
@@ -354,7 +361,7 @@ login page (see "Petugas sign in only via SIMPUS" below).
   (`record_simpus_puskesmas_id` in `tasks/simpus.py` — set only when NULL, never
   silently overwritten). Unmapped → SSO 403 "Puskesmas belum terhubung ke CKG
   Bot", i.e. **run a SIMPUS pull for a puskesmas before its staff can sign in.**
-- Frontend: kind `"user"` goes to `SIMPUS_URL` (`NEXT_PUBLIC_SIMPUS_URL`,
+- Frontend: kind `"user"` goes to `SIMPUS_URL` (`VITE_SIMPUS_URL`,
   build-time, default `"/"` = SIMPUS root on simpus.app) on 401 and on logout —
   never to `/login`.
 
@@ -469,7 +476,8 @@ puskesmas' ASIK credential, guarded by the ASIK login breaker (§7.15).
 
 ## 11. One frontend (frontend-dashboard and frontend-shared were removed)
 
-Since 2026-12-15 there is **one** Next.js app: `frontend-internal/`, serving all
+Since 2026-12-15 there is **one** frontend app: `frontend-internal/` (a Vite +
+React Router SPA; Next.js until the same day), serving all
 three roles (§7.15). `frontend-dashboard/` (the client app) and `frontend-shared/`
 (synced into each app as `_shared/` via `sync-shared`, imported as `@shared/*`)
 are gone. What they shared now lives in `frontend-internal/features/patients/`
@@ -497,7 +505,8 @@ done, not after review.
 
 | You touched | You must run |
 |---|---|
-| `frontend-internal/**` | `pnpm typecheck` + `pnpm lint`; for role-related changes (routes, gating, auth), log in as **each of the three roles** in a browser |
+| `frontend-internal/**` | `pnpm typecheck` + `pnpm lint` + `pnpm build`; for role-related changes (routes, gating, auth), log in as **each of the three roles** in a browser |
+| `frontend-internal/Dockerfile`, `nginx/`, base path | build the image and curl `<base>`, a deep link (`<base>/patients/x`), `<base>/sso` and an asset from `index.html`: all 200 with the CSP header, a missing `<base>/assets/…` must be 404 |
 | `backend/app/**` | `pytest` for the affected area + **restart the Celery worker** |
 | backend auth / RBAC / a new endpoint | the above, and `tests/test_security_hardening.py` must stay green (prod/user surface allowlists, §7.15); SIMPUS SSO changes also `tests/test_simpus_sso.py` |
 | a `<source>_to_asik` converter | the `ckg-form-research` tooling + re-merge with `force_remerge` (§9) |
@@ -584,7 +593,7 @@ describe the situation and propose the minimal, named fix. Do not self-authorize
 
 ### 14.2 Clean up what you *did* start
 
-- Long-running processes you started (`next dev`, watchers, tunnels, Playwright
+- Long-running processes you started (`pnpm dev` / vite, watchers, tunnels, Playwright
   or agent-browser sessions) — kill them before you finish. If one must stay up,
   say so explicitly with its PID and port. Never orphan a dev server. Only kill
   processes **you** started.

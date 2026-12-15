@@ -65,8 +65,13 @@ migrations apply themselves when the backend container restarts.
     (Learned the hard way on the 2026-06-22 hipertensi deploy.)
   - `backend` command: `sh -c "alembic upgrade head && uvicorn ... --workers 4"`
     → **migrations run on container start.**
-  - `frontend-internal` build needs `NEXT_PUBLIC_API_URL` and
-    `NEXT_PUBLIC_BASE_PATH` (build args from the root `.env`). `NEXT_PUBLIC_BASE_PATH`
+  - `frontend-internal` is a Vite SPA: the image builds static files and
+    serves them with nginx on :3000 (config `frontend-internal/nginx/`, rendered
+    at build time with the base path + API origin for the CSP; container
+    healthcheck `GET /healthz`). Its build needs `NEXT_PUBLIC_API_URL` and
+    `NEXT_PUBLIC_BASE_PATH` from the root `.env` — compose keeps those `.env`
+    names and passes them as the `VITE_API_URL` / `VITE_BASE_PATH` /
+    `VITE_SIMPUS_URL` build args, so the `.env` needs no rename. `NEXT_PUBLIC_BASE_PATH`
     defaults to `/admin` in compose (`${NEXT_PUBLIC_BASE_PATH:-/admin}`), which
     keeps the current prod URLs; it may be absent from the live `.env` — that is
     fine (if preflight lists it as an env gap, adding `NEXT_PUBLIC_BASE_PATH=/admin`
@@ -200,13 +205,20 @@ Two deploy-time consequences:
 ssh simpus-app-prd 'cd ~/ckg-ai && docker compose ps --format "{{.Name}}\t{{.Status}}" && \
   curl -so /dev/null -w "backend %{http_code}\n" http://127.0.0.1:8000/ ; \
   curl -so /dev/null -w "internal %{http_code}\n" http://127.0.0.1:3000/admin/login ; \
+  A=$(curl -s http://127.0.0.1:3000/admin/ | grep -oE "/admin/assets/[^\"]+\.js" | head -1) ; \
+  curl -so /dev/null -w "asset %{http_code} $A\n" "http://127.0.0.1:3000$A" ; \
+  curl -sI http://127.0.0.1:3000/admin/login | grep -ci "^content-security-policy" ; \
   docker compose logs celery_worker --tail 20 | grep -iE "ready|error" ; \
   sudo -n nginx -t 2>&1 | tail -1'
 ```
-Healthy = all app containers `Up`; **`postgres` uptime UNCHANGED**; backend `/`
-→ 404 (no root route — that's fine, it is serving); internal `/admin/login` →
-200 (the path follows `NEXT_PUBLIC_BASE_PATH`: `<base_path>/login`; `/admin` is
-the default); celery worker `... ready`; `nginx -t` ok.
+Healthy = all app containers `Up` (frontend-internal `(healthy)`; `(health: starting)`
+for the first ~30 s after a recreate is normal); **`postgres`
+uptime UNCHANGED**; backend `/` → 404 (no root route — that's fine, it is
+serving); internal `/admin/login` → 200 (the path follows
+`NEXT_PUBLIC_BASE_PATH`: `<base_path>/login`; `/admin` is the default); the JS
+asset referenced by `index.html` → 200 (the SPA fallback answers 200 for ANY
+path, so `/login` alone only proves nginx is up — the asset proves the bundle
+is there) and the CSP count is `1`; celery worker `... ready`; `nginx -t` ok.
 
 If a sync backfill was resumed, also check memory headroom once it is actually
 syncing (see Step 5.5) — this is the one health signal the container status does
@@ -309,6 +321,21 @@ shows `WARN: compose/Dockerfile changed`; confirm per HARD RULE 2. Preflight's
    (`sudo -n nginx -T | grep -n 3001` finds it). Any edit is a confirm-first
    change: show the diff, `sudo -n nginx -t`, then reload only on approval.
 
+## One-time: frontend Next.js → Vite (FIRST deploy after the migration)
+
+The commit that moves `frontend-internal` from Next.js to Vite + React Router
+changes the Dockerfile and compose, so preflight shows `WARN: compose/Dockerfile
+changed` and `WARN: node deps changed` — confirm per HARD RULE 2. It is still a
+plain rebuild + recreate of `frontend-internal` only:
+- **No `.env` change.** Compose still reads `NEXT_PUBLIC_*` and maps them to the
+  new `VITE_*` build args.
+- Same port (127.0.0.1:3000), same base path, so the host nginx needs no change.
+  The container is now nginx (not `node server.js`); it answers 404 outside the
+  base path, as before.
+- Health check as in Step 6, including the asset + CSP lines. If the asset is
+  404 or the page is blank in a browser, roll back by rebuilding the previous
+  commit's `frontend-internal` — the backend is untouched by this change.
+
 ## One-time: SIMPUS SSO (FIRST deploy after the SSO change)
 
 The first deploy that pulls migration `0043_simpus_sso` changes how puskesmas
@@ -357,7 +384,9 @@ or unreadable.
 Planned future target: serve the app at `https://simpus.app/ckg-bot` instead of
 `/admin`. That is its own change, done only on the user's explicit go:
 - set `NEXT_PUBLIC_BASE_PATH=/ckg-bot` in the root `.env` (an `.env` change —
-  confirm) and rebuild `frontend-internal` (the value is baked at build time);
+  confirm) and rebuild `frontend-internal` (the value is baked at build time
+  into both the bundle and the container's nginx config; compose passes it as
+  `VITE_BASE_PATH`);
 - nginx must proxy `/ckg-bot/` → `127.0.0.1:3000` **keeping** the prefix, and the
   API (e.g. `/ckg-bot/api/`) → `127.0.0.1:8000` **stripping** it;
   `NEXT_PUBLIC_API_URL` must match the new API path;

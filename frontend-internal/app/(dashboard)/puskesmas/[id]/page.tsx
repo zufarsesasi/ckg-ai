@@ -1,7 +1,5 @@
-"use client";
-
-import { use, useMemo, useState } from "react";
-import Link from "next/link";
+import { useMemo, useState } from "react";
+import { Link, useParams } from "react-router";
 import { AlertTriangle, ArrowLeft, KeyRound, PlayCircle } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
@@ -35,12 +33,8 @@ import { asApiError } from "@/lib/api/client";
 import { useScrapeJobList } from "@/lib/hooks/use-scrape";
 import type { CredKind } from "@/lib/api/puskesmas";
 
-export default function PuskesmasDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
+export default function PuskesmasDetailPage() {
+  const { id } = useParams() as { id: string };
   const [credKind, setCredKind] = useState<CredKind | null>(null);
   const [scrapeOpen, setScrapeOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -68,7 +62,7 @@ export default function PuskesmasDetailPage({
   return (
     <div className="space-y-6">
       <Button variant="ghost" size="sm" asChild className="h-8 -ml-2 px-2">
-        <Link href="/puskesmas" prefetch={false}>
+        <Link to="/puskesmas">
           <ArrowLeft className="h-4 w-4" />
           Kembali
         </Link>
@@ -197,7 +191,7 @@ export default function PuskesmasDetailPage({
                   </TableCell>
                   <TableCell>
                     <Button variant="ghost" size="sm" asChild>
-                      <Link href={`/scrape-jobs/${j.id}`} prefetch={false}>
+                      <Link to={`/scrape-jobs/${j.id}`}>
                         Buka
                       </Link>
                     </Button>

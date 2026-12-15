@@ -1,5 +1,3 @@
-"use client";
-
 import { create } from "zustand";
 import type { MergeJobScope } from "@/lib/api/merge";
 import type { MergeStatus } from "@/lib/api/types";

@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router";
 import { useMemo } from "react";
 import { format, parseISO } from "date-fns";
 import { PageHeader } from "@/components/common/page-header";
@@ -144,7 +142,7 @@ export default function CronRunsPage() {
                     </TableCell>
                     <TableCell>
                       <Button variant="ghost" size="sm" asChild>
-                        <Link href={`/cron-runs/${r.id}`} prefetch={false}>
+                        <Link to={`/cron-runs/${r.id}`}>
                           Open
                         </Link>
                       </Button>

@@ -1,5 +1,3 @@
-"use client";
-
 import { create } from "zustand";
 import type { ScrapeJobScope } from "@/lib/api/scrape";
 import type { ScrapeKind } from "@/lib/api/types";

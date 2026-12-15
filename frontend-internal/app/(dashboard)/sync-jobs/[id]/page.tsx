@@ -1,7 +1,4 @@
-"use client";
-
-import { use } from "react";
-import Link from "next/link";
+import { Link, useParams } from "react-router";
 import { ArrowLeft, Ban } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
@@ -19,12 +16,8 @@ import { SyncLogStream, SyncLogHistory } from "@/components/sync/sync-log-stream
 import { useCancelSyncJob, useSyncJob } from "@/lib/hooks/use-sync";
 import { asApiError } from "@/lib/api/client";
 
-export default function SyncJobDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
+export default function SyncJobDetailPage() {
+  const { id } = useParams() as { id: string };
   const job = useSyncJob(id);
   const cancel = useCancelSyncJob();
 
@@ -47,10 +40,9 @@ export default function SyncJobDetailPage({
     <div className="space-y-6">
       <Button variant="ghost" size="sm" asChild className="h-8 -ml-2 px-2">
         <Link
-          href={
+          to={
             job.data ? `/patients/${job.data.patient_id}` : "/patients"
           }
-          prefetch={false}
         >
           <ArrowLeft className="h-4 w-4" />
           Back to patient

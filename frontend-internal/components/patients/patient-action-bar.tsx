@@ -1,6 +1,4 @@
-"use client";
-
-import { useRouter } from "next/navigation";
+import { useNavigate } from "react-router";
 import { RefreshCw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,7 +8,7 @@ import { useStartPatientScrape } from "@/lib/hooks/use-scrape";
 import type { Patient } from "@/features/patients/types";
 
 export function PatientActionBar({ patient }: { patient: Patient }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const startScrape = useStartPatientScrape(patient.id);
   const startMerge = useStartPatientMerge(patient.id);
 
@@ -21,7 +19,7 @@ export function PatientActionBar({ patient }: { patient: Patient }) {
     try {
       const job = await startMerge.mutateAsync();
       toast.success("Merge dimulai");
-      router.push(`/merge-with-ai/${job.id}`);
+      navigate(`/merge-with-ai/${job.id}`);
     } catch (err) {
       toast.error(asApiError(err).message);
     }
@@ -31,7 +29,7 @@ export function PatientActionBar({ patient }: { patient: Patient }) {
     try {
       const job = await startScrape.mutateAsync({ kind: "asik" });
       toast.success("Scrape ulang ASIK dimulai");
-      router.push(`/scrape-jobs/${job.id}`);
+      navigate(`/scrape-jobs/${job.id}`);
     } catch (err) {
       toast.error(asApiError(err).message);
     }

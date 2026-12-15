@@ -1,7 +1,4 @@
-"use client";
-
-import { use } from "react";
-import Link from "next/link";
+import { Link, useParams } from "react-router";
 import { ArrowLeft, Ban } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
@@ -19,12 +16,8 @@ import { MergeLogStream, MergeLogHistory } from "@/components/merge/merge-log-st
 import { useCancelMergeJob, useMergeJob } from "@/lib/hooks/use-merge";
 import { asApiError } from "@/lib/api/client";
 
-export default function MergeJobDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
+export default function MergeJobDetailPage() {
+  const { id } = useParams() as { id: string };
   const job = useMergeJob(id);
   const cancel = useCancelMergeJob();
 
@@ -46,7 +39,7 @@ export default function MergeJobDetailPage({
   return (
     <div className="space-y-6">
       <Button variant="ghost" size="sm" asChild className="h-8 -ml-2 px-2">
-        <Link href="/merge-with-ai" prefetch={false}>
+        <Link to="/merge-with-ai">
           <ArrowLeft className="h-4 w-4" />
           Back
         </Link>

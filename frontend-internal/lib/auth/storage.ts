@@ -1,5 +1,3 @@
-"use client";
-
 const KEY = "ckg.auth";
 
 export type AccountKind = "internal" | "prod" | "user";

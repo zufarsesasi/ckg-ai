@@ -1,7 +1,4 @@
-"use client";
-
-import { use } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate, useParams } from "react-router";
 import { Upload, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,14 +9,10 @@ import { useStartCreateAsik, useStartSyncAsik } from "@/lib/hooks/use-sync";
 import { asApiError } from "@/lib/api/client";
 import { useCanManage } from "@/lib/hooks/use-is-admin";
 
-export default function PatientDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
+export default function PatientDetailPage() {
+  const { id } = useParams() as { id: string };
   const patient = usePatient(id);
-  const router = useRouter();
+  const navigate = useNavigate();
   const startSync = useStartSyncAsik();
   const startCreate = useStartCreateAsik();
   const canManage = useCanManage();
@@ -28,7 +21,7 @@ export default function PatientDetailPage({
     try {
       const job = await startSync.mutateAsync({ patientId: id });
       toast.success("Sync ASIK dimulai");
-      router.push(`/sync-jobs/${job.id}`);
+      navigate(`/sync-jobs/${job.id}`);
     } catch (err) {
       toast.error(asApiError(err).message);
     }
@@ -38,7 +31,7 @@ export default function PatientDetailPage({
     try {
       const job = await startCreate.mutateAsync({ patientId: id });
       toast.success("Pendaftaran ke ASIK dimulai");
-      router.push(`/sync-jobs/${job.id}`);
+      navigate(`/sync-jobs/${job.id}`);
     } catch (err) {
       toast.error(asApiError(err).message);
     }

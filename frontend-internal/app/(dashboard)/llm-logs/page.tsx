@@ -1,8 +1,5 @@
-"use client";
-
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, lazy, Suspense, useMemo, useState } from "react";
 import { format, parseISO, subDays } from "date-fns";
-import dynamic from "next/dynamic";
 import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/common/page-header";
@@ -45,9 +42,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { llmLogKeys } from "@/lib/hooks/use-llm";
 import { mergeKeys } from "@/lib/hooks/use-merge";
 
-const UsageChart = dynamic(
-  () => import("@/components/llm/usage-chart").then((m) => m.UsageChart),
-  { ssr: false, loading: () => <Skeleton className="h-72 w-full" /> },
+const UsageChart = lazy(() =>
+  import("@/components/llm/usage-chart").then((m) => ({ default: m.UsageChart })),
 );
 
 type StatusFilter =
@@ -242,7 +238,9 @@ export default function LlmLogsPage() {
           {usage.isLoading ? (
             <Skeleton className="h-72 w-full" />
           ) : usage.data && usage.data.length > 0 ? (
-            <UsageChart data={usage.data} groupBy={groupBy} />
+            <Suspense fallback={<Skeleton className="h-72 w-full" />}>
+              <UsageChart data={usage.data} groupBy={groupBy} />
+            </Suspense>
           ) : (
             <EmptyState title="Tidak ada penggunaan pada rentang terpilih" />
           )}

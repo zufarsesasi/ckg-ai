@@ -1,7 +1,5 @@
-"use client";
-
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "react-router";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -28,14 +26,14 @@ const LoginSchema = z.object({
 type LoginValues = z.infer<typeof LoginSchema>;
 
 export default function LoginPage() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { auth, hydrated } = useAuth();
   const login = useLogin();
   const [kind, setKind] = useState<LoginKind>("internal");
 
   useEffect(() => {
-    if (hydrated && auth) router.replace(homeFor(auth.kind));
-  }, [hydrated, auth, router]);
+    if (hydrated && auth) navigate(homeFor(auth.kind), { replace: true });
+  }, [hydrated, auth, navigate]);
 
   const form = useForm<LoginValues>({
     resolver: zodResolver(LoginSchema),
@@ -45,7 +43,7 @@ export default function LoginPage() {
   const onSubmit = form.handleSubmit(async (values) => {
     try {
       await login.mutateAsync({ ...values, kind });
-      router.replace(homeFor(kind));
+      navigate(homeFor(kind), { replace: true });
     } catch (err) {
       applyApiErrorToForm(err, form.setError, ["email", "password"] as const);
     }

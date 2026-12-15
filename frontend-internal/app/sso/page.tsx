@@ -1,7 +1,5 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "react-router";
 import { jwtDecode } from "jwt-decode";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -17,7 +15,7 @@ import { useAuthStore } from "@/lib/hooks/use-auth";
 // before anything else, exchange it once for a "user" session, then land on
 // /patients.
 export default function SsoPage() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const setAuth = useAuthStore((s) => s.setAuth);
   const [error, setError] = useState<string | null>(null);
   // StrictMode runs effects twice in dev; the launch token is single-use
@@ -42,12 +40,12 @@ export default function SsoPage() {
         const stored: StoredAuth = { token: data.access_token, exp, kind: "user" };
         writeAuth(stored);
         setAuth(stored);
-        router.replace("/patients");
+        navigate("/patients", { replace: true });
       } catch (err) {
         setError(asApiError(err).message);
       }
     })();
-  }, [router, setAuth]);
+  }, [navigate, setAuth]);
 
   if (!error) {
     return (

@@ -1,5 +1,3 @@
-"use client";
-
 import { useAccountKind } from "@/lib/hooks/use-auth";
 
 /**

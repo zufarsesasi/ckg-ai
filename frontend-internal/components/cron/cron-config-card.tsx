@@ -1,7 +1,5 @@
-"use client";
-
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "react-router";
 import { Clock, PlayCircle, Pencil, Trash2 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
@@ -38,7 +36,7 @@ export function CronConfigCard({ puskesmasId }: { puskesmasId: string }) {
   const update = useUpdateCronConfig(puskesmasId);
   const del = useDeleteCronConfig(puskesmasId);
   const runNow = useRunCronNow(puskesmasId);
-  const router = useRouter();
+  const navigate = useNavigate();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [runNowOpen, setRunNowOpen] = useState(false);
@@ -60,7 +58,7 @@ export function CronConfigCard({ puskesmasId }: { puskesmasId: string }) {
       const run = await runNow.mutateAsync();
       toast.success("Cron dijalankan");
       setRunNowOpen(false);
-      router.push(`/cron-runs/${run.id}`);
+      navigate(`/cron-runs/${run.id}`);
     } catch (err) {
       toast.error(asApiError(err).message);
     }

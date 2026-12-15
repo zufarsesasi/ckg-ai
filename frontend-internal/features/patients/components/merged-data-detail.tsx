@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import { format, parseISO } from "date-fns";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";

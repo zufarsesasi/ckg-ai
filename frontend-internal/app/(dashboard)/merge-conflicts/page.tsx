@@ -1,5 +1,3 @@
-"use client";
-
 import { Fragment, useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
