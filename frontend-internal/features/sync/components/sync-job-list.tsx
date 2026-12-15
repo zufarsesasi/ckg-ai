@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { format, parseISO } from "date-fns";
 import { RefreshCw } from "lucide-react";
+import { Link } from "react-router";
 import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
 import { Pagination } from "@/components/common/pagination";
@@ -24,6 +25,7 @@ import {
 import { AsyncCombobox } from "@/components/ui/async-combobox";
 import { usePuskesmas, usePuskesmasOptions } from "@/lib/hooks/use-puskesmas";
 import { useIsAdmin } from "@/lib/hooks/use-is-admin";
+import { useAccountKind } from "@/lib/hooks/use-auth";
 import { useSyncJobList } from "../use-sync-jobs";
 import { useSyncJobsListStore } from "../sync-jobs-list-store";
 import { SyncStatus, type SyncJob } from "../types";
@@ -57,6 +59,7 @@ export function SyncJobList({
   rowAction?: (job: SyncJob) => ReactNode;
 }) {
   const isAdmin = useIsAdmin();
+  const isStaff = useAccountKind() === "user";
   const page = useSyncJobsListStore((s) => s.page);
   const puskesmasId = useSyncJobsListStore((s) => s.puskesmasId);
   const status = useSyncJobsListStore((s) => s.status);
@@ -135,6 +138,7 @@ export function SyncJobList({
                   <TableHead>Pasien</TableHead>
                   {isAdmin && <TableHead>Puskesmas</TableHead>}
                   <TableHead>Status</TableHead>
+                  <TableHead>Keterangan</TableHead>
                   <TableHead>Form terisi</TableHead>
                   <TableHead>Pemicu</TableHead>
                   <TableHead>Mulai</TableHead>
@@ -154,6 +158,9 @@ export function SyncJobList({
                     {isAdmin && <TableCell>{j.puskesmas_name}</TableCell>}
                     <TableCell>
                       <SyncStatusBadge status={j.status} />
+                    </TableCell>
+                    <TableCell className="max-w-xs text-xs">
+                      <FailureReason reason={j.failure_reason} isStaff={isStaff} />
                     </TableCell>
                     <TableCell className="tabular-nums">
                       {j.forms_succeeded ?? "—"}/{j.forms_total ?? "—"}
@@ -188,6 +195,21 @@ export function SyncJobList({
             onPageChange={setPage}
           />
         </>
+      )}
+    </div>
+  );
+}
+
+// Staff can act on credential problems themselves, so link them to the page.
+function FailureReason({ reason, isStaff }: { reason?: string | null; isStaff: boolean }) {
+  if (!reason) return <span className="text-[var(--muted-foreground)]">—</span>;
+  return (
+    <div className="text-[var(--destructive)]">
+      {reason}
+      {isStaff && reason.includes("Kredensial ASIK") && (
+        <Link to="/kredensial-asik" className="ml-1 underline underline-offset-2">
+          Buka
+        </Link>
       )}
     </div>
   );

@@ -34,6 +34,8 @@ export const SyncJobOut = z.object({
   started_at: z.string().nullable(),
   finished_at: z.string().nullable(),
   error_message: z.string().nullable(),
+  // Plain-language reason for staff, computed by the backend.
+  failure_reason: z.string().nullable().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });

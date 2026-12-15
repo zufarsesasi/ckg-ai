@@ -28,6 +28,7 @@ from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import TriggererType
 from app.models.sync_job import SyncJob, SyncStatus
 from app.schemas.sync_job import SyncJobLogOut, SyncJobOut, SyncStart
+from app.services.sync_failure_reason import failure_reason
 from app.tasks.sync import ALLOW_EPUS_ONLY_SYNC
 
 router = APIRouter(tags=["sync"])
@@ -47,7 +48,14 @@ _JOB_OUT_COLS = (
 )
 
 
-def _to_job_out(job: SyncJob, *, puskesmas_name: str, patient_name: str, patient_nik: str) -> SyncJobOut:
+def _to_job_out(
+    job: SyncJob,
+    *,
+    puskesmas_name: str,
+    patient_name: str,
+    patient_nik: str,
+    hide_error: bool = False,
+) -> SyncJobOut:
     return SyncJobOut(
         id=job.id,
         puskesmas_id=job.puskesmas_id,
@@ -72,7 +80,9 @@ def _to_job_out(job: SyncJob, *, puskesmas_name: str, patient_name: str, patient
         notes=job.notes,
         started_at=job.started_at,
         finished_at=job.finished_at,
-        error_message=job.error_message,
+        # Staff get failure_reason only: error_message carries log tails / paths.
+        error_message=None if hide_error else job.error_message,
+        failure_reason=failure_reason(job.status, job.error_message, job.forms_failed),
         created_at=job.created_at,
         updated_at=job.updated_at,
     )
@@ -322,6 +332,7 @@ def list_jobs(
                 puskesmas_name=i.puskesmas.name,
                 patient_name=i.patient.nama,
                 patient_nik=i.patient.nik,
+                hide_error=principal.typ == "user",
             )
             for i in items
         ],
