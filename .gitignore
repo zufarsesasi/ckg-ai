@@ -46,3 +46,8 @@ backend/scripts/ht_dm_reports/cache/
 
 # frontend-internal Vite build output
 /frontend-internal/dist/
+
+captcha-dataset
+
+# Trained captcha models (over GitHub's 100 MB file limit)
+/captcha-solver/models/*.pkl
