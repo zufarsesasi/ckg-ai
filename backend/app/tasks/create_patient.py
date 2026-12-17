@@ -789,6 +789,7 @@ def create_one_patient(
         headless=headless,
         celery_task_id=celery_task_id,
         cancel_key_str=cancel_key_str,
+        hold_fields=[f["field"] for f in implausible],
     )
     return "created", status
 

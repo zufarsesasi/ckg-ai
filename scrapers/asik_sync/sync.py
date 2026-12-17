@@ -1230,11 +1230,18 @@ def _read_dropdown_options(page: Page, data_name: str) -> list[str]:
     return [t.strip() for t in texts if t and t.strip()]
 
 
-def _fill_required_defaults(page: Page, default_values: dict, max_passes: int = 4) -> list[dict]:
+def _fill_required_defaults(
+    page: Page,
+    default_values: dict,
+    max_passes: int = 4,
+    no_default: frozenset[str] = frozenset(),
+) -> list[dict]:
     """Fill every required-but-empty field with a safe default; return what we set.
 
     Loops so a default that reveals a `visibleIf` child gets the new field filled
     too. Returns [{question, value, kind}] for logging into asik_default_fills.
+    Labels in ``no_default`` (normalized; the patient's out-of-bounds SIMPUS
+    values) are never filled: the coverage check then holds the form back.
     """
     recorded: list[dict] = []
     seen: set[str] = set()
@@ -1244,6 +1251,8 @@ def _fill_required_defaults(page: Page, default_values: dict, max_passes: int = 
         for q in questions:
             data_name = q.get("dataName")
             if not data_name or data_name in seen:
+                continue
+            if _normalize_default_label(q.get("label", "")) in no_default:
                 continue
             value = _resolve_default(q, default_values)
             kind = q.get("kind")
@@ -1567,6 +1576,7 @@ def _process_form_inner(
     parent_layanan: str | None = None,
     dry_run: bool = False,
     prune_unchanged: bool = False,
+    no_default: frozenset[str] = frozenset(),
 ) -> dict:
     # `layanan` is the PAKET label (sub-section in ASIK's Pelayanan oleh
     # Nakes list). `parent_layanan` is the accordion-header label above it
@@ -1712,7 +1722,7 @@ def _process_form_inner(
     # Fill a SAFE DEFAULT for every REQUIRED field we have no data for, then re-check.
     # This replaces the old "abandon on any unfilled required" behavior — ASIK forces
     # required questions, so we default + log them (asik_default_fills) and submit.
-    defaults_applied = _fill_required_defaults(page, default_values)
+    defaults_applied = _fill_required_defaults(page, default_values, no_default=no_default)
     record["defaults"] = defaults_applied
     if defaults_applied:
         console.print(
@@ -1853,6 +1863,8 @@ def run(args) -> dict:
 
     # {normalized_label: {value, kind}} safe defaults for required-but-missing fields.
     default_values = cfg.get("default_values") or {}
+    # Out-of-bounds SIMPUS values: never default-filled (backend _build_config).
+    no_default = frozenset(cfg.get("no_default_fields") or [])
     # dry_run: fill everything (incl. defaults) but never click Kirim (safe testing).
     dry_run = bool(cfg.get("dry_run", False))
     # Skip forms whose every value ASIK already holds. OFF by default: the first
@@ -2219,6 +2231,7 @@ def run(args) -> dict:
                     parent_layanan=row.get("parent_layanan"),
                     dry_run=dry_run,
                     prune_unchanged=prune_unchanged,
+                    no_default=no_default,
                 )
                 result["forms"].append(rec)
                 # After submit / back, ensure we are on detail page; some forms

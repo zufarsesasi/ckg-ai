@@ -36,7 +36,7 @@ from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import ScrapeKind, TriggererType
 from app.models.sync_job import SyncJob, SyncStatus
 from app.services import asik_login_breaker as breaker
-from app.services.asik_defaults import build_default_values_map
+from app.services.asik_defaults import build_default_values_map, normalize_label
 from app.services.epus_to_asik import epus_to_asik
 from app.tasks.merge import _values_equal
 from app.tasks.scrape import (
@@ -149,6 +149,7 @@ def _build_config(
     filter_date: str | None = None,
     default_values: dict[str, Any] | None = None,
     session_mode: str = "persistent",
+    hold_fields: list[str] | None = None,
 ) -> dict[str, Any]:
     return {
         "base_url": base_url,
@@ -173,6 +174,11 @@ def _build_config(
         # {normalized_label: {value, kind}} — safe defaults for required questions
         # we have no data for (see app/services/asik_defaults.py).
         "default_values": default_values or {},
+        # Normalized labels whose SIMPUS value broke the numeric bounds
+        # (patients.implausible_fields): never default-filled, so a form where
+        # one is REQUIRED stays unsent (incomplete_data) until SIMPUS is fixed
+        # — ASIK never gets a made-up measurement (decided 2026-12-17).
+        "no_default_fields": sorted({normalize_label(f) for f in hold_fields or []}),
         # Every item carries `same_as_asik`; the runner skips a form only when
         # ALL of its items are True (and never `identitas_pasien`).
         "merged_data": _annotate_same_as_asik(merged_data),
@@ -183,6 +189,11 @@ def _build_config(
         # entirely on the happy path.
         "captcha_solver": captcha_solver,
     }
+
+
+def _held_labels(implausible_fields: list | None) -> list[str]:
+    """Field labels from ``patients.implausible_fields`` ([{field, lo, hi}])."""
+    return [f["field"] for f in implausible_fields or [] if isinstance(f, dict) and f.get("field")]
 
 
 def _count_merged_forms(merged: Any) -> int:
@@ -212,8 +223,11 @@ def _execute_sync(
     celery_task_id: str,
     cancel_key_str: str,
     session_mode: str = "persistent",
+    hold_fields: list[str] | None = None,
 ) -> str:
     """Run the sync scraper subprocess for ONE patient's SyncJob and finalize it.
+
+    ``hold_fields``: labels never default-filled (see ``_build_config``).
 
     Returns the terminal status ('success' | 'failed' | 'cancelled' |
     'session_dead' | 'login_exhausted'). 'login_exhausted' is a failed job whose
@@ -254,6 +268,7 @@ def _execute_sync(
                 ),
                 default_values=build_default_values_map(),
                 session_mode=session_mode,
+                hold_fields=hold_fields,
             )
             cfg_path.write_text(json.dumps(cfg))
             os.chmod(cfg_path, 0o600)
@@ -674,6 +689,7 @@ def run_sync(self, job_id: str, headless: bool = True) -> None:
                 Patient.id, Patient.puskesmas_id, Patient.nik, Patient.nama,
                 Patient.match_status, Patient.merged_data,
                 Patient.scraped_epus_data, Patient.filter_date,
+                Patient.implausible_fields,
             ))
             .where(Patient.id == job.patient_id)
         )
@@ -774,6 +790,7 @@ def run_sync(self, job_id: str, headless: bool = True) -> None:
             headless=headless,
             celery_task_id=self.request.id or "",
             cancel_key_str=_cancel_key(job_id),
+            hold_fields=_held_labels(patient.implausible_fields),
         )
         if status == "success":
             try:
@@ -910,6 +927,7 @@ def run_cron_batch(cron_run_id: str) -> None:
                 .options(load_only(
                     Patient.id, Patient.puskesmas_id, Patient.nik, Patient.nama,
                     Patient.merged_data, Patient.filter_date,
+                    Patient.implausible_fields,
                 ))
                 .where(Patient.id == pid)
             )
@@ -947,6 +965,7 @@ def run_cron_batch(cron_run_id: str) -> None:
                 celery_task_id=cron_run_id,
                 cancel_key_str=cancel_key_str,
                 session_mode=session_mode,
+                hold_fields=_held_labels(patient.implausible_fields),
             )
 
         def _run_one_threaded(pid) -> tuple[Any, str]:

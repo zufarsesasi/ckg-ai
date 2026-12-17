@@ -42,6 +42,7 @@ FIELD_BOUNDS: dict[str, Bounds] = {
     "Berat Badan Balita": Bounds(0.3, 60),
     "Berat Badan Saat Ini (usia >24 jam)": Bounds(0.3, 60),
     "Tinggi Badan": _HEIGHT,
+    "Pengukuran Tinggi Badan (cm)": _HEIGHT,
     "Pengukuran Lingkar Perut": Bounds(20, 250),
     "Tekanan Darah Sistol": _SYSTOLIC,
     "Tekanan Darah Sistolik": _SYSTOLIC,

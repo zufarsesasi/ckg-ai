@@ -518,10 +518,16 @@ The merge (`backend/app/tasks/merge.py`) is **backend-deterministic**, not LLM-d
   converter emits (pinned by `tests/test_merge_plausibility.py`); units that
   differ between sources (Trombosit, Berat Lahir) stay out. The CREATE step
   sends `simpus_to_asik` output without a merge, so it applies the same bounds
-  itself (`clear_out_of_range`, test-pinned). Known gaps: a nulled field that
-  ASIK requires still gets the `asik_defaults` placeholder (logged in
-  `asik_default_fills`), and a SIMPUS correction does not trigger a re-merge
-  (NORMAL cron merges only `merged_at IS NULL`).
+  itself (`clear_out_of_range`, test-pinned). A flagged field is **never
+  default-filled** by sync (decided 2026-12-17): `_execute_sync(hold_fields=…)`
+  → config `no_default_fields` → the runner's `_fill_required_defaults` skips
+  it, so a form where it is REQUIRED is held back (`incomplete_data`) — e.g. a
+  6 kg weight holds the whole Gizi form (BB, TB, lingkar perut) until SIMPUS is
+  fixed. Every sync entry (manual, cron batch, CREATE) passes it (test-pinned).
+  Known gap: such a patient is still stamped `asik_synced_at` (held forms count
+  as skipped), and a SIMPUS correction does not trigger a re-merge (NORMAL cron
+  merges only `merged_at IS NULL`) — so recovery needs the re-merge + re-sync
+  on SIMPUS change (decided, not built yet).
 - With the LLM on, the LLM is given `(converted-source, raw ASIK)` and emits items **only for both-filled
   fields it must judge for conflict**. Patient identity is **withheld from the LLM**:
   `_strip_identitas_for_llm` trims `identitas_pasien` to `Jenis Kelamin` / `Tanggal Lahir`

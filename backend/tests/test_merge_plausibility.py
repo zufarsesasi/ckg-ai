@@ -68,6 +68,16 @@ def test_every_bounded_label_is_one_the_simpus_converter_emits():
     assert not missing, missing
 
 
+def test_gizi_form_measurements_are_all_bounded():
+    # The adult Gizi form's own labels (not the generic "Tinggi Badan") — a
+    # missing one leaves the main height/weight entry unchecked.
+    gizi = SIMPUS_BREADCRUMBS[FORM]
+    for label in ("Berat Badan (Kg)", "Pengukuran Tinggi Badan (cm)", "Pengukuran Lingkar Perut"):
+        assert label in gizi
+        assert label in FIELD_BOUNDS, label
+    assert out_of_range("Pengukuran Tinggi Badan (cm)", 15, age=40) == (80, 250)
+
+
 def test_age_years():
     assert _age_years(date(1990, 12, 18), date(2026, 12, 17)) == 35
     assert _age_years(date(1990, 12, 17), date(2026, 12, 17)) == 36
@@ -363,3 +373,36 @@ def test_create_path_applies_bounds_before_sending():
     built = src.index("merged = simpus_to_asik(simpus)")
     cleared = src.index("clear_out_of_range(", built)
     assert cleared < src.index("_execute_sync(", built)
+
+
+# ── sync: held fields are never default-filled ──────────────────────────────
+
+def test_sync_config_carries_normalized_held_labels():
+    from app.services.asik_defaults import normalize_label
+    from app.tasks.sync import _build_config, _held_labels
+
+    held = _held_labels([{"field": "Berat Badan (Kg)", "lo": 20, "hi": 300}, {"x": 1}])
+    assert held == ["Berat Badan (Kg)"]
+    cfg = _build_config(
+        asik_creds={}, base_url="http://x", nik="1", merged_data={},
+        captcha_solver={}, hold_fields=held,
+    )
+    assert cfg["no_default_fields"] == [normalize_label("Berat Badan (Kg)")]
+    assert _build_config(asik_creds={}, base_url="http://x", nik="1", merged_data={},
+                         captcha_solver={})["no_default_fields"] == []
+
+
+def test_every_sync_entry_passes_held_fields():
+    # Manual sync, cron batch and CREATE all reach ASIK via _execute_sync; one
+    # that drops hold_fields would let a default replace a held value (§12.3).
+    import inspect
+
+    from app.tasks import create_patient, sync
+
+    src = inspect.getsource(sync)
+    assert src.count("hold_fields=_held_labels(patient.implausible_fields)") == 2
+    assert src.count("Patient.implausible_fields,") == 2
+    assert "hold_fields=hold_fields," in inspect.getsource(sync._execute_sync)
+    assert 'hold_fields=[f["field"] for f in implausible]' in inspect.getsource(
+        create_patient.create_one_patient
+    )
