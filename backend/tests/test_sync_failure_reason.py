@@ -22,6 +22,12 @@ F = SyncStatus.FAILED
         ("[SKIP:year_mismatch] 2025 vs 2026", "Skrining pasien di ASIK berbeda tahun"),
         ("patient has no merged_data (sync requires ...)", "Data kunjungan belum selesai"),
         ("sync subprocess exceeded 900s wall clock — killed", "Pengisian ASIK terlalu lama"),
+        ("already_served: patient already registered in ASIK (sudah menerima layanan)",
+         "Pasien sudah tercatat menerima layanan"),
+        ("dukcapil_invalid: Dukcapil validation failed (NIK / name / DOB mismatch)",
+         "NIK, nama, atau tanggal lahir tidak cocok"),
+        ("cannot create via own NIK — under 6 at exam date (age 3) — ASIK requires wali data"
+         " (wali flow not yet supported)", "Pasien perlu didaftarkan dengan data wali"),
     ],
 )
 def test_known_failures_map_to_plain_reason(msg, expected_start):

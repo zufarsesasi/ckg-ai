@@ -73,31 +73,28 @@ TERITORIAL = {
 
 
 class ScriptedTeritorial:
-    """Stand-in for fetch_locations: substring name search (case-insensitive,
-    like ASIK) + the parent_code scoping. Records every call."""
+    """Stand-in for list_locations (the Redis index): every child of the
+    parent whose name contains `search`. Records every call."""
 
     def __init__(self, fail: bool = False):
         self.calls: list[tuple[str, str, str | None]] = []
-        self.limits: list[int] = []
         self.fail = fail
 
-    def __call__(self, level, search="", parent_code=None, limit=100):
+    def __call__(self, level, search="", parent_code=None):
         self.calls.append((level, search, parent_code))
-        self.limits.append(limit)
         if self.fail:
             raise TeritorialUnavailable("down")
-        # Like ASIK: ONE page of name matches, THEN the parent scoping.
-        page = [r for r in TERITORIAL[level] if search.lower() in r[0].lower()][:limit]
         return [
-            (name, code) for name, code, parent in page
-            if level == "province" or parent == parent_code
+            (name, code) for name, code, parent in TERITORIAL[level]
+            if (level == "province" or parent == parent_code)
+            and search.lower() in name.lower()
         ]
 
 
 @pytest.fixture
 def asik(monkeypatch):
     scripted = ScriptedTeritorial()
-    monkeypatch.setattr(resolver, "fetch_locations", scripted)
+    monkeypatch.setattr(resolver, "list_locations", scripted)
     return scripted
 
 
@@ -132,10 +129,11 @@ def test_full_match_returns_asik_names_and_codes(asik):
         ("Jawa Tengah", "33"), ("Kab. Demak", "3321"), ("Mranggen", "332101"),
         ("Banyumeneng", "3321012001"),
     ]
-    # Searches use the normalized SIMPUS name ("KABUPATEN DEMAK" finds nothing in ASIK).
-    assert asik.calls[1] == ("city", "DEMAK", "33")
-    # Bigger pages than the picker: common names can exceed 100 hits nationwide.
-    assert set(asik.limits) == {1000}
+    # Whole child lists from the index, never a name search against ASIK.
+    assert asik.calls == [
+        ("province", "", None), ("city", "", "33"), ("district", "", "3321"),
+        ("subdistrict", "", "332101"),
+    ]
 
 
 def test_bps_7_digit_kecamatan_matches_by_name(asik):
@@ -176,21 +174,22 @@ def test_null_nama_matches_by_code_only(asik):
     assert _codes(resolve(_w(prov=("33", None), kab=("3321", None), kec=("3321010", None)))) == [
         "33", "3321",
     ]
-    # Below kota a nameless level stops even with a valid Kemendagri code
-    # (ASIK cannot search by code).
-    assert _codes(resolve(_w(kab=("3321", None), kec=("332101", None)))) == ["33", "3321"]
-    assert _codes(resolve(_w(kel=("3321012001", None)))) == ["33", "3321", "332101"]
-    assert not any(c[0] == "subdistrict" for c in asik.calls)
+    # The index holds every child of the parent, so a nameless Kemendagri
+    # kecamatan / kelurahan code is matched too.
+    assert _codes(resolve(_w(kab=("3321", None), kec=("332101", None)))) == [
+        "33", "3321", "332101",
+    ]
+    assert _codes(resolve(_w(kel=("3321012001", None)))) == [
+        "33", "3321", "332101", "3321012001",
+    ]
 
 
-def test_kelurahan_beyond_one_page_is_not_found(asik, monkeypatch):
-    # The page is cut BEFORE the parent scoping: a match past the page limit
-    # stays unresolved (safe, incomplete) rather than a wrong pick.
-    monkeypatch.setitem(TERITORIAL, "subdistrict", [
-        *[(f"Banyumeneng {i}", f"99{i:08d}", "999999") for i in range(1000)],
-        ("Banyumeneng", "3321012001", "332101"),
-    ])
-    assert len(resolve(_w(kel=("3321012001", "BANYUMENENG")))) == 3
+def test_resolver_never_searches_asik_live(asik, monkeypatch):
+    # The live one-page search (fetch_locations) must not be used by the
+    # resolver: SSO autofill and the jadwal page's saran read the index.
+    assert not hasattr(resolver, "fetch_locations")
+    resolve(_w(kel=("3321012001", "BANYUMENENG")))
+    assert all(search == "" for _lvl, search, _parent in asik.calls)
 
 
 @pytest.mark.parametrize("wilayah", [None, {}, {"provinsi": None}, "x"])
@@ -199,7 +198,7 @@ def test_no_wilayah_resolves_nothing(asik, wilayah):
 
 
 def test_resolver_propagates_teritorial_errors(monkeypatch):
-    monkeypatch.setattr(resolver, "fetch_locations", ScriptedTeritorial(fail=True))
+    monkeypatch.setattr(resolver, "list_locations", ScriptedTeritorial(fail=True))
     with pytest.raises(TeritorialUnavailable):
         resolve(_w())
 
@@ -472,7 +471,7 @@ def test_sso_provisioned_puskesmas_gets_wilayah_and_autofill(client, db, enqueue
 
 
 def test_sso_does_not_call_asik(client, db, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(resolver, "fetch_locations", ScriptedTeritorial(fail=True))
+    monkeypatch.setattr(resolver, "list_locations", ScriptedTeritorial(fail=True))
     assert _post(client, _mint(wilayah=_w())).status_code == 200
 
 
@@ -648,7 +647,7 @@ def test_me_alamat_get_with_saran(me_db, asik):
 
 
 def test_me_alamat_get_resolver_error_saran_null(me_db, monkeypatch):
-    monkeypatch.setattr(resolver, "fetch_locations", ScriptedTeritorial(fail=True))
+    monkeypatch.setattr(resolver, "list_locations", ScriptedTeritorial(fail=True))
     me_db["s"] = MeSession(simpus_wilayah=_w())
     r = TestClient(app).get(URL, headers=_auth(USER_A))
     assert r.status_code == 200

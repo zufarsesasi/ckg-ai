@@ -29,6 +29,8 @@ class PatientOut(BaseModel):
     has_simpus_data: bool = False
     has_merged_data: bool
     merged_at: datetime | None
+    # Last successful sync / create into ASIK (None = not sent yet).
+    asik_synced_at: datetime | None = None
     filter_date: date
     ruangan: str
     birth_date: date | None = None

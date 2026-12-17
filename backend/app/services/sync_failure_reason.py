@@ -25,6 +25,10 @@ _RULES: tuple[tuple[str, str], ...] = (
     ("[SKIP:year_mismatch]", "Skrining pasien di ASIK berbeda tahun dengan kunjungan SIMPUS."),
     ("no merged_data", "Data kunjungan belum selesai diproses."),
     ("exceeded", "Pengisian ASIK terlalu lama dan dihentikan. Akan dicoba lagi."),
+    # Register (CREATE) outcomes — app/tasks/create_patient.py _REGISTER_FAIL_REASON.
+    ("already_served:", "Pasien sudah tercatat menerima layanan di ASIK."),
+    ("dukcapil_invalid:", "NIK, nama, atau tanggal lahir tidak cocok dengan Dukcapil. Periksa identitas pasien di SIMPUS."),
+    ("wali flow not yet supported", "Pasien perlu didaftarkan dengan data wali. Daftarkan manual di ASIK."),
 )
 
 

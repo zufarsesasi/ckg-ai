@@ -52,6 +52,22 @@ export function ImplausibleBanner({ puskesmasId }: { puskesmasId?: string }) {
   );
 }
 
+/** Patient detail: which SIMPUS values were held back, and what happens next.
+ *  Shown for merged AND created patients (a created one has no merged rows
+ *  to mark, so this is its only warning). */
+export function ImplausiblePatientNotice({ fields }: { fields: ImplausibleField[] }) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl bg-[var(--warning-soft)] px-4 py-3">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
+      <p className="text-[13px]">
+        Nilai SIMPUS di luar batas wajar: {describeFields(fields)}. Nilai ini tidak
+        dikirim ke ASIK. Kalau ASIK punya nilai yang wajar, nilai ASIK yang dipakai;
+        kalau tidak, form yang mewajibkannya ditahan. Perbaiki datanya di SIMPUS.
+      </p>
+    </div>
+  );
+}
+
 /** Dashboard card: the latest flagged patients across all puskesmas. */
 export function ImplausibleCard() {
   const navigate = useNavigate();

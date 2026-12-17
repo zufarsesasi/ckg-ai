@@ -7,7 +7,7 @@ self-skips without one (rolled-back savepoint session, fake Redis).
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 import sqlalchemy as sa
@@ -406,3 +406,86 @@ def test_every_sync_entry_passes_held_fields():
     assert 'hold_fields=[f["field"] for f in implausible]' in inspect.getsource(
         create_patient.create_one_patient
     )
+
+
+def test_released_hold():
+    held = [{"field": "Berat Badan (Kg)", "lo": 20, "hi": 300}]
+    assert merge_mod._released_hold(held, None) is True
+    assert merge_mod._released_hold(held, held) is False
+    assert merge_mod._released_hold(None, held) is False
+    assert merge_mod._released_hold(None, None) is False
+
+
+def _run_merge_once(db_conn, monkeypatch, *, simpus_bb, old_implausible):
+    """MATCHED patient already stamped synced, ASIK has no weight; merge it
+    with SIMPUS weight `simpus_bb`. Returns the row after the merge."""
+    from sqlalchemy.orm import Session
+
+    from app.models.merge_job import MergeJob, MergeStatus
+    from app.models.patient import MatchStatus, Patient
+    from app.models.puskesmas import Puskesmas
+    from app.models.scrape_job import TriggererType
+
+    def _session():
+        return Session(bind=db_conn, join_transaction_mode="create_savepoint")
+
+    monkeypatch.setattr(merge_mod.settings, "MERGE_USE_LLM", False)
+    monkeypatch.setattr(merge_mod, "SessionLocal", _session)
+    monkeypatch.setattr(merge_mod.redis, "from_url", lambda *_a, **_k: _FakeRedis())
+    monkeypatch.setattr(
+        merge_mod.simpus_visit_crud, "blobs_for_patients",
+        lambda _db, ids: {i: encrypt_json({}) for i in ids},
+    )
+    monkeypatch.setattr(
+        merge_mod, "simpus_to_asik", lambda _raw: {FORM: {"Berat Badan (Kg)": simpus_bb}}
+    )
+    s = _session()
+    pk = Puskesmas(name=f"uji-{uuid.uuid4()}")
+    s.add(pk)
+    s.flush()
+    p = Patient(
+        puskesmas_id=pk.id, nik="3201010101900002", nama="UJI",
+        match_status=MatchStatus.MATCHED, filter_date=date(2026, 12, 14),
+        birth_date=date(1985, 1, 1),
+        scraped_asik_data=encrypt_json(_asik({})),
+        scraped_epus_data=encrypt_json({}),
+        implausible_fields=old_implausible,
+        asik_synced_at=datetime(2026, 12, 14, 20, 0, tzinfo=UTC),
+    )
+    s.add(p)
+    s.flush()
+    job = MergeJob(
+        puskesmas_id=pk.id, patient_id=p.id, triggered_by_id=uuid.uuid4(),
+        triggered_by_type=TriggererType.ADMIN, status=MergeStatus.PENDING,
+    )
+    s.add(job)
+    s.commit()
+    pid, job_id = p.id, str(job.id)
+    s.close()
+    merge_mod.run_merge.run(job_id)
+    s = _session()
+    row = s.get(Patient, pid)
+    out = (row.implausible_fields, row.asik_synced_at)
+    s.close()
+    return out
+
+
+def test_created_row_with_held_form_is_resynced_once_simpus_is_fixed(db_conn, monkeypatch):
+    # CREATE registered the patient with Gizi held (BB 6) and stamped it
+    # synced; SIMPUS fixed BB to 60 before the row turned MATCHED, so the
+    # correction reset never saw it. The merge must release the hold.
+    held = [{"field": "Berat Badan (Kg)", "lo": 20, "hi": 300}]
+    implausible, synced = _run_merge_once(
+        db_conn, monkeypatch, simpus_bb=60, old_implausible=held,
+    )
+    assert implausible is None
+    assert synced is None
+
+
+def test_still_out_of_range_keeps_the_sync_stamp(db_conn, monkeypatch):
+    held = [{"field": "Berat Badan (Kg)", "lo": 20, "hi": 300}]
+    implausible, synced = _run_merge_once(
+        db_conn, monkeypatch, simpus_bb=6, old_implausible=held,
+    )
+    assert implausible == held
+    assert synced is not None

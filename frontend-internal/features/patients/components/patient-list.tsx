@@ -156,7 +156,7 @@ export function PatientList() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Pasien"
+        title="Pasien CKG"
         description="Telusuri dan cari data pasien."
       />
 

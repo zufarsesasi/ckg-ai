@@ -847,11 +847,13 @@ def simpus_to_asik(raw: dict) -> ASIK_Result:
         if years >= 30:
             out["Hasil Pemeriksaan HPV-DNA"] = {}
             out["Kanker Leher Rahim"] = {}
-        catin: dict[str, Any] = {}
-        hb = _lab_num(raw, lab, "hb")
-        if hb is not None:
-            catin["Kadar Hemoglobin"] = hb
-        out["Pemeriksaan Calon Pengantin Perempuan"] = catin
+        # ASIK serves this form to women 18–59 only (asik_form_mapping demos).
+        if years < 60:
+            catin: dict[str, Any] = {}
+            hb = _lab_num(raw, lab, "hb")
+            if hb is not None:
+                catin["Kadar Hemoglobin"] = hb
+            out["Pemeriksaan Calon Pengantin Perempuan"] = catin
         out[_FORM_TETANUS] = {}
 
     return out

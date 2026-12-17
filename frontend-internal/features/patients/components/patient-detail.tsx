@@ -5,6 +5,7 @@ import { ErrorState } from "@/components/common/error-state";
 import { Button } from "@/components/ui/button";
 import { usePuskesmas } from "@/lib/hooks/use-puskesmas";
 import { usePatient } from "@/features/patients/use-patients";
+import { ImplausiblePatientNotice } from "./implausible-notice";
 import { ScrapedDataToggle } from "./scraped-data-toggle";
 
 // Patient detail shell. `actions` is the top-bar slot: the page passes the
@@ -51,6 +52,10 @@ export function PatientDetail({
         <div className="space-y-4">
           <div className="h-32 animate-pulse rounded-2xl bg-[var(--muted)]" />
         </div>
+      )}
+
+      {p?.implausible_fields && p.implausible_fields.length > 0 && (
+        <ImplausiblePatientNotice fields={p.implausible_fields} />
       )}
 
       {p && (

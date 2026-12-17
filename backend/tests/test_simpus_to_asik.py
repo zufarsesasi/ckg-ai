@@ -339,3 +339,12 @@ def test_primary_parameter_wins_over_bpjs_copy():
     ]
     assert simpus_to_asik(raw)["Pemeriksaan Gula Darah Dewasa Lansia"][
         "Gula Darah Sewaktu (GDS) (mg/dl)"] == 150
+
+
+def test_calon_pengantin_form_only_for_women_under_60():
+    # ASIK serves "Pemeriksaan Calon Pengantin Perempuan" to women 18–59.
+    raw = _base()
+    raw["tanggal"] = "2026-12-14"
+    assert "Pemeriksaan Calon Pengantin Perempuan" in simpus_to_asik(raw)  # 46 y
+    raw["pasien"]["tanggal_lahir"] = "1949-03-01"  # 77 y
+    assert "Pemeriksaan Calon Pengantin Perempuan" not in simpus_to_asik(raw)

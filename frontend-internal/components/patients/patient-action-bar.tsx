@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router";
-import { RefreshCw, Sparkles } from "lucide-react";
+import { GitMerge, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { asApiError } from "@/lib/api/client";
@@ -52,10 +52,10 @@ export function PatientActionBar({ patient }: { patient: Patient }) {
         variant="default"
         onClick={onMerge}
         disabled={!canMerge || startMerge.isPending}
-        title={canMerge ? "Jalankan ulang merge LLM untuk pasien ini" : "Butuh data ASIK dan kunjungan SIMPUS sebelum merge"}
+        title={canMerge ? "Gabungkan ulang data SIMPUS dan ASIK pasien ini" : "Butuh data ASIK dan kunjungan SIMPUS sebelum digabungkan"}
       >
-        <Sparkles className="h-4 w-4" />
-        Merge dengan AI
+        <GitMerge className="h-4 w-4" />
+        Gabungkan ulang
       </Button>
     </div>
   );

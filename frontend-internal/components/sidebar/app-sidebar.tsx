@@ -90,7 +90,10 @@ const NAV: NavEntry[] = [
 ];
 
 function initials(name: string | null | undefined): string {
-  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  // Drop academic suffixes ("Rina Marlina, A.Md.Keb.") and title prefixes
+  // ("dr.", "Hj."): initials come from the name itself.
+  const parts = (name ?? "").split(",")[0].trim().split(/\s+/)
+    .filter((w) => w && !w.endsWith("."));
   if (parts.length === 0) return "?";
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }

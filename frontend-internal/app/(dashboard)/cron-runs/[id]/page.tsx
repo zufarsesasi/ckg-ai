@@ -28,6 +28,16 @@ import {
 import { mergeKeys, useMergeJob } from "@/lib/hooks/use-merge";
 import { scrapeKeys, useScrapeJob } from "@/lib/hooks/use-scrape";
 import { asApiError } from "@/lib/api/client";
+import type { CronRun, CronStep } from "@/lib/api/types";
+
+const STEP_LABEL: Record<CronStep, string> = {
+  simpus: "Tarik SIMPUS",
+  asik: "Baca ASIK",
+  epus: "ePuskesmas",
+  merge: "Penggabungan",
+  sync: "Isi ASIK",
+  create: "Daftarkan ke ASIK",
+};
 
 export default function CronRunDetailPage() {
   const { id } = useParams() as { id: string };
@@ -77,7 +87,7 @@ export default function CronRunDetailPage() {
   const onCancel = async () => {
     try {
       await cancel.mutateAsync(r.id);
-      toast.success("Cron run cancelled");
+      toast.success("Jadwal harian dibatalkan");
       setCancelOpen(false);
     } catch (err) {
       toast.error(asApiError(err).message);
@@ -87,7 +97,7 @@ export default function CronRunDetailPage() {
   const onRetry = async () => {
     try {
       const newRun = await retry.mutateAsync(r.id);
-      toast.success("Retry started");
+      toast.success("Dijalankan ulang");
       navigate(`/cron-runs/${newRun.id}`);
     } catch (err) {
       toast.error(asApiError(err).message);
@@ -99,7 +109,7 @@ export default function CronRunDetailPage() {
       <Button variant="ghost" size="sm" asChild className="h-8 -ml-2 px-2">
         <Link to="/cron-runs">
           <ArrowLeft className="h-4 w-4" />
-          Back
+          Kembali
         </Link>
       </Button>
 
@@ -117,7 +127,7 @@ export default function CronRunDetailPage() {
               <RotateCw
                 className={`h-4 w-4 ${run.isFetching ? "animate-spin" : ""}`}
               />
-              Refresh
+              Muat ulang
             </Button>
             {canCancel && (
               <Button
@@ -127,13 +137,13 @@ export default function CronRunDetailPage() {
                 disabled={cancel.isPending}
               >
                 <XCircle className="h-4 w-4" />
-                Cancel
+                Batalkan
               </Button>
             )}
             {canRetry && (
               <Button size="sm" onClick={onRetry} disabled={retry.isPending}>
                 <RefreshCcw className="h-4 w-4" />
-                Retry
+                Jalankan ulang
               </Button>
             )}
           </div>
@@ -143,33 +153,33 @@ export default function CronRunDetailPage() {
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-3">
-            <CardTitle>Overview</CardTitle>
+            <CardTitle>Ringkasan</CardTitle>
             <CronRunStatusBadge status={r.status} />
           </div>
           <CardDescription>
             {r.failed_step
-              ? `Failed at step ${r.failed_step.toUpperCase()}`
+              ? `Gagal di langkah ${STEP_LABEL[r.failed_step]}`
               : r.current_step
-                ? `Step ${r.current_step.toUpperCase()} · attempt ${r.current_step_attempt}`
+                ? `Langkah ${STEP_LABEL[r.current_step]} · percobaan ${r.current_step_attempt}`
                 : ""}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13px] tabular-nums text-[var(--muted-foreground)]">
           <div>
-            <span className="font-medium text-[var(--foreground)]">Started: </span>
+            <span className="font-medium text-[var(--foreground)]">Mulai: </span>
             {r.started_at
               ? format(parseISO(r.started_at), "yyyy-MM-dd HH:mm")
               : "—"}
           </div>
           <div>
-            <span className="font-medium text-[var(--foreground)]">Finished: </span>
+            <span className="font-medium text-[var(--foreground)]">Selesai: </span>
             {r.finished_at
               ? format(parseISO(r.finished_at), "yyyy-MM-dd HH:mm")
               : "—"}
           </div>
           {r.error_message && (
             <div className="col-span-2 mt-2">
-              <span className="font-medium text-[var(--foreground)]">Error: </span>
+              <span className="font-medium text-[var(--foreground)]">Galat: </span>
               <pre className="mt-2 whitespace-pre-wrap break-words rounded-xl bg-[var(--muted)] p-4 font-mono text-xs leading-relaxed text-[var(--foreground)]">
                 {r.error_message}
               </pre>
@@ -179,10 +189,11 @@ export default function CronRunDetailPage() {
       </Card>
 
       <div className="space-y-3">
-        <h2 className="text-[17px] font-semibold tracking-[-0.022em]">Child jobs</h2>
+        <h2 className="text-[17px] font-semibold tracking-[-0.022em]">Langkah</h2>
         <Card className="divide-y divide-[var(--hairline)] overflow-hidden">
-          <ChildScrapeJobRow label="ASIK Scrape" jobId={r.asik_scrape_job_id} />
-          <ChildMergeJobRow label="Merge" jobId={r.merge_job_id} />
+          <SimpusStepRow run={r} />
+          <ChildScrapeJobRow label="Baca ASIK" jobId={r.asik_scrape_job_id} />
+          <ChildMergeJobRow label="Penggabungan" jobId={r.merge_job_id} />
           <SyncStepRow runId={r.id} />
         </Card>
       </div>
@@ -190,9 +201,9 @@ export default function CronRunDetailPage() {
       <ConfirmDialog
         open={cancelOpen}
         onOpenChange={setCancelOpen}
-        title="Cancel this cron run?"
-        description="The currently running scrape or merge step will be cancelled. Downstream steps will not run."
-        confirmLabel="Cancel run"
+        title="Batalkan jadwal harian ini?"
+        description="Langkah yang sedang berjalan dibatalkan, dan langkah sesudahnya tidak dijalankan."
+        confirmLabel="Batalkan"
         destructive
         loading={cancel.isPending}
         onConfirm={onCancel}
@@ -201,9 +212,40 @@ export default function CronRunDetailPage() {
   );
 }
 
+/** The SIMPUS pull has no job row (the task raises on failure, CronStep docs),
+ * so its state is read off the run: failed here, running now, or finished
+ * because a later step has started. */
+function SimpusStepRow({ run }: { run: CronRun }) {
+  const later =
+    run.asik_scrape_job_id !== null ||
+    run.merge_job_id !== null ||
+    (run.failed_step !== null && run.failed_step !== "simpus") ||
+    (run.current_step !== null && run.current_step !== "simpus") ||
+    run.status === "success";
+  const state =
+    run.failed_step === "simpus"
+      ? "Gagal"
+      : run.current_step === "simpus" && run.status === "running"
+        ? "Berjalan"
+        : later
+          ? "Selesai"
+          : "Belum mulai";
+  return (
+    <div className="flex items-center justify-between gap-3 px-5 py-4">
+      <div className="min-w-0">
+        <p className="text-sm font-medium">Tarik SIMPUS</p>
+        <p className="mt-0.5 text-[13px] text-[var(--muted-foreground)]">
+          Kunjungan CKG tanggal {run.target_date}
+        </p>
+      </div>
+      <span className="text-[13px] text-[var(--muted-foreground)]">{state}</span>
+    </div>
+  );
+}
+
 /** The SYNC step has no single child job — it fans out to one SyncJob per
  * patient — so it shows aggregate progress instead of a job link. Before the
- * step starts `total` is null and the row reads "Not started", matching how the
+ * step starts `total` is null and the row reads "Belum mulai", matching how the
  * scrape/merge rows render a null job id. */
 function SyncStepRow({ runId }: { runId: string }) {
   const summary = useCronRunSyncSummary(runId);
@@ -212,19 +254,19 @@ function SyncStepRow({ runId }: { runId: string }) {
   return (
     <div className="flex items-center justify-between gap-3 px-5 py-4">
       <div className="min-w-0">
-        <p className="text-sm font-medium">ASIK Sync</p>
+        <p className="text-sm font-medium">Isi dan daftarkan ke ASIK</p>
         <p className="mt-0.5 truncate text-[13px] tabular-nums text-[var(--muted-foreground)]">
           {s && s.total !== null
-            ? `${done}/${s.total} patients${s.failed ? ` · ${s.failed} failed` : ""}${
-                s.running ? ` · ${s.running} running` : ""
+            ? `${done}/${s.total} pasien${s.failed ? ` · ${s.failed} gagal` : ""}${
+                s.running ? ` · ${s.running} berjalan` : ""
               }`
-            : "Not started"}
+            : "Belum mulai"}
         </p>
       </div>
       {/* No "Open" link: the sync-jobs list has no cron_run_id filter, so it
           would land on an unfiltered list rather than this run's jobs. */}
       <span className="text-[13px] text-[var(--muted-foreground)]">
-        {s && s.total !== null && done >= s.total ? "Done" : "—"}
+        {s && s.total !== null && done >= s.total ? "Selesai" : "—"}
       </span>
     </div>
   );
@@ -246,13 +288,13 @@ function ChildScrapeJobRow({
           {job.data ? <ScrapeStatusBadge status={job.data.status} /> : null}
         </div>
         <p className="mt-0.5 truncate font-mono text-xs text-[var(--muted-foreground)]">
-          {jobId ?? "Not started"}
+          {jobId ?? "Belum mulai"}
         </p>
       </div>
       {jobId ? (
         <Button variant="ghost" size="sm" asChild>
           <Link to={`/scrape-jobs/${jobId}`}>
-            Open
+            Buka
           </Link>
         </Button>
       ) : (
@@ -278,13 +320,13 @@ function ChildMergeJobRow({
           {job.data ? <MergeStatusBadge status={job.data.status} /> : null}
         </div>
         <p className="mt-0.5 truncate font-mono text-xs text-[var(--muted-foreground)]">
-          {jobId ?? "Not started"}
+          {jobId ?? "Belum mulai"}
         </p>
       </div>
       {jobId ? (
         <Button variant="ghost" size="sm" asChild>
           <Link to={`/merge-with-ai/${jobId}`}>
-            Open
+            Buka
           </Link>
         </Button>
       ) : (

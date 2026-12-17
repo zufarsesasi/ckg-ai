@@ -40,6 +40,7 @@ from app.crud import puskesmas as puskesmas_crud
 from app.crud import simpus_visit as simpus_visit_crud
 from app.crud import sync_job as sync_job_crud
 from app.database import SessionLocal
+from app.models.cron_run import CronRun
 from app.models.patient import MatchStatus, Patient
 from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import TriggererType
@@ -926,6 +927,22 @@ def create_batch(
     created_niks: list[str] = []
     blobs = simpus_visit_crud.blobs_for_patients(db, [p.id for p in patients])
     total = len(patients)
+    if cron_run_id is not None:
+        # The run page's "Isi dan daftarkan" row counts every SyncJob of the run
+        # (sync AND create) against CronRun.sync_total, which the sync step
+        # stamped with its own count only — add the patients this step will open
+        # a job for (same skips as the loop below), or the row reads e.g. "4/1".
+        expected = sum(
+            1 for p in patients
+            if blobs.get(p.id) is not None
+            and not _wali_block_reason(p.nik, p.birth_date, p.filter_date)
+        )
+        db.execute(
+            update(CronRun)
+            .where(CronRun.id == cron_run_id, CronRun.deleted_at.is_(None))
+            .values(sync_total=func.coalesce(CronRun.sync_total, 0) + expected)
+        )
+        db.commit()
     login_ok_recorded = False  # breaker: reset the failure counter at most once
     log.info("create start: puskesmas=%s (%s) candidates=%d", puskesmas.name, puskesmas_id, total)
 
@@ -1059,8 +1076,6 @@ def run_create_cron_batch(cron_run_id: str) -> None:
     sync_mode != OFF, and it runs AFTER the sync step so the account is free). Mirrors
     sync.run_cron_batch: RAISES on a fatal (missing puskesmas/creds) so cron's link_error
     marks the step failed; per-patient failures are recorded and don't stop the batch."""
-    from app.models.cron_run import CronRun
-
     db = SessionLocal()
     try:
         run = db.scalar(

@@ -43,6 +43,8 @@ export const PatientOut = z.object({
   has_simpus_data: z.boolean(),
   has_merged_data: z.boolean(),
   merged_at: z.string().nullable(),
+  // Last successful sync / create into ASIK (null = not sent yet).
+  asik_synced_at: z.string().nullable().optional(),
   filter_date: z.string(),
   ruangan: z.string(),
   birth_date: z.string().nullable(),

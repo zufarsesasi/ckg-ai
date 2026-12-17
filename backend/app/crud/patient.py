@@ -605,18 +605,25 @@ def apply_merge(
     merged_blob: bytes,
     merged_at: datetime,
     implausible_fields: list | None = None,
+    *,
+    clear_synced: bool = False,
 ) -> None:
     # Targeted update: only the merge cols. Soft-delete auto-filter does not
     # apply to UPDATEs, so the .where guard is explicit (CLAUDE.md §6).
+    # clear_synced: a field held back at the last sync is no longer out of
+    # range, so the patient must be synced again (app/tasks/merge.py).
+    values = {
+        "merged_data": merged_blob,
+        "merged_at": merged_at,
+        "implausible_fields": implausible_fields,
+        "updated_at": func.now(),
+    }
+    if clear_synced:
+        values["asik_synced_at"] = None
     db.execute(
         update(Patient)
         .where(Patient.id == patient_id, Patient.deleted_at.is_(None))
-        .values(
-            merged_data=merged_blob,
-            merged_at=merged_at,
-            implausible_fields=implausible_fields,
-            updated_at=func.now(),
-        )
+        .values(**values)
     )
 
 

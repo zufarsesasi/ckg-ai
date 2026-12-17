@@ -428,9 +428,9 @@ export default function JadwalOtomatisPage() {
                 )}
               </div>
 
-              {(data?.next_run_at || data?.last_fired_at) && (
+              {((data?.aktif && data?.next_run_at) || data?.last_fired_at) && (
                 <dl className="grid gap-x-6 gap-y-3 rounded-xl bg-[var(--muted)]/60 px-4 py-3 sm:grid-cols-2">
-                  {data.next_run_at && (
+                  {data.next_run_at && data.aktif && (
                     <div>
                       <dt className="text-[13px] text-[var(--muted-foreground)]">
                         Berjalan berikutnya

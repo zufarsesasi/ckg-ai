@@ -52,8 +52,18 @@ _PATIENT_COLS = (
     Patient.id, Patient.nik, Patient.nama, Patient.match_status,
     Patient.scraped_asik_data, Patient.scraped_epus_data,
     Patient.merged_at, Patient.filter_date, Patient.match_group_id,
-    Patient.birth_date,
+    Patient.birth_date, Patient.implausible_fields,
 )
+
+
+def _released_hold(old: list | None, new: list | None) -> bool:
+    """True when a field held back as out of range (old) is no longer flagged
+    (new): the corrected value must reach ASIK, so the sync stamp is cleared.
+    Covers a patient registered by CREATE with a held form whose SIMPUS value
+    was fixed before the row turned MATCHED — the correction reset in
+    app/tasks/simpus.py only sees MATCHED rows (decided 2026-12-17)."""
+    held = {f["field"] for f in old or []}
+    return bool(held - {f["field"] for f in new or []})
 
 
 # (section_slug_substring, parent_field_substring, trigger_value,
@@ -1389,7 +1399,10 @@ def _merge_one_patient(
         if twin is not None:
             now = datetime.now(UTC)
             patient_crud.apply_merge(
-                db, pid, twin.merged_data, now, twin.implausible_fields
+                db, pid, twin.merged_data, now, twin.implausible_fields,
+                clear_synced=_released_hold(
+                    patient.implausible_fields, twin.implausible_fields,
+                ),
             )
             merge_job_crud.bump_counters(db, job, processed=1, succeeded=1)
             db.commit()
@@ -1464,7 +1477,10 @@ def _merge_one_patient(
         )
         encrypted = encrypt_json(merged)
         now = datetime.now(UTC)
-        patient_crud.apply_merge(db, pid, encrypted, now, implausible)
+        patient_crud.apply_merge(
+            db, pid, encrypted, now, implausible,
+            clear_synced=_released_hold(patient.implausible_fields, implausible),
+        )
         if implausible:
             _publish_line(
                 rc, log_key, chan,
