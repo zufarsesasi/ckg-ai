@@ -271,7 +271,7 @@ Render dilanjutkan normalisasi audio `loudnorm=I=-16:TP=-1.5:LRA=11`. Nama file 
 
 1. **Lokasi workspace:** `ckg-ai/video/` di repo ini, dengan media (`public/`, `out/`) di-gitignore.
 2. **Label menu diganti sebelum merekam** (sudah dikerjakan): "Merge With AI" → "Penggabungan Data", "Scrape Jobs" → "Baca ASIK", "Cron Runs" → "Jadwal Harian", "Conflict Analysis" → "Analisis Konflik".
-3. **Koreksi SIMPUS setelah merge diperbaiki dulu:** koreksi di SIMPUS harus memicu merge ulang (dan sync ulang) secara otomatis, sehingga Ep. 3.5 bisa menarasikan "terkirim pada jadwal berikutnya".
+3. **Koreksi SIMPUS memicu merge ulang dan sync ulang otomatis** (sudah dikerjakan): berlaku untuk kunjungan dalam jendela lookback jadwal (default 3 hari). Narasi Ep. 3.5: *"Perbaiki datanya di SIMPUS. Pada jadwal berikutnya, CKG Bot menggabungkan ulang dan mengirimkannya ke ASIK."* Koreksi untuk kunjungan yang lebih lama dijelaskan di FAQ (perlu backfill oleh admin).
 4. **Field wajib yang dikosongkan ditahan, tidak diisi default:** nilai SIMPUS di luar batas tidak pernah diganti nilai default. Kalau field itu wajib, form-nya (mis. seluruh form Gizi: BB, TB, lingkar perut) tidak dikirim sampai SIMPUS diperbaiki. Narasi Ep. 3.3: *"Form ini belum dikirim ke ASIK. Perbaiki beratnya di SIMPUS, dan form akan terkirim pada jadwal berikutnya."* Kalimat terakhir baru benar setelah keputusan no. 3 dibangun.
 5. **Episode admin (Ep. 5–6) hanya untuk tim internal:** versi singkat, tanpa motion graphic penuh. Kartu dan label data fiktif tetap wajib.
 6. **Suara:** `suara-citra-14s.wav`, sama dengan sidahub.

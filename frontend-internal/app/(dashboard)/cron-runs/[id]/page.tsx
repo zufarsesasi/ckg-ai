@@ -65,7 +65,7 @@ export default function CronRunDetailPage() {
   if (!run.data) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Cron Run" description="Loading…" />
+        <PageHeader title="Jadwal harian" description="Memuat…" />
       </div>
     );
   }
@@ -104,7 +104,7 @@ export default function CronRunDetailPage() {
       </Button>
 
       <PageHeader
-        title={`Cron run · ${r.puskesmas_name}`}
+        title={`Jadwal harian · ${r.puskesmas_name}`}
         description={`Target ${r.target_date}`}
         actions={
           <div className="flex gap-2">

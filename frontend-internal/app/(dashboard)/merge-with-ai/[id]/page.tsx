@@ -46,7 +46,7 @@ export default function MergeJobDetailPage() {
       </Button>
 
       <PageHeader
-        title="Merge job"
+        title="Detail penggabungan"
         description={
           job.data
             ? `${job.data.puskesmas_name} • ${job.data.date_filter ?? (job.data.patient_nik ? `NIK ${job.data.patient_nik}` : "—")}${job.data.force_remerge ? " • force" : ""}`

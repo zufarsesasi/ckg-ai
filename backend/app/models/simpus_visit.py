@@ -31,3 +31,7 @@ class SimpusVisit(UUIDPKMixin, TimestampMixin, Base):
     tanggal: Mapped[date] = mapped_column(Date, nullable=False)
     # Fernet-encrypted JSON of the SIMPUS item (identity + clinical data).
     data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    # HMAC of the visit's simpus_to_asik conversion (what reaches ASIK) — a new
+    # value on a later pull = the visit was corrected (app/tasks/simpus.py).
+    # NULL = not hashed yet / conversion failed: never counts as a change.
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)

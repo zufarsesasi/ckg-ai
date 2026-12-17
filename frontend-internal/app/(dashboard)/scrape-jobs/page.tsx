@@ -57,8 +57,8 @@ export default function ScrapeJobsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Scrape Jobs"
-        description="Lihat riwayat scrape job di semua puskesmas."
+        title="Baca ASIK"
+        description="Riwayat pembacaan data pasien dari ASIK di semua puskesmas."
       />
 
       <div className="flex flex-wrap items-end gap-3">

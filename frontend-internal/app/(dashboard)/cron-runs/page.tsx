@@ -62,8 +62,8 @@ export default function CronRunsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Cron Runs"
-        description="Riwayat cron terjadwal dan on-demand."
+        title="Jadwal Harian"
+        description="Riwayat proses harian terjadwal dan yang dijalankan manual."
       />
 
       <CronBackfillListSection />

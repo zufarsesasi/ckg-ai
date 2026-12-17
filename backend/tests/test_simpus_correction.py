@@ -1,0 +1,188 @@
+"""A corrected SIMPUS visit is re-merged and re-synced (decided 2026-12-17).
+
+store_visits compares each visit's content_hash (HMAC of its simpus_to_asik
+conversion) with the stored one; a change resets merged_at + asik_synced_at on
+the paired MATCHED row (and merged_at on its cross-date twin). DB tests run in
+a rolled-back transaction and self-skip without a migrated Postgres.
+"""
+
+from __future__ import annotations
+
+import inspect
+import uuid
+from datetime import UTC, date, datetime
+
+import pytest
+import sqlalchemy as sa
+from sqlalchemy import select
+
+from app.core.security import encrypt_json
+from app.database import SessionLocal, engine
+from app.models.patient import MatchStatus, Patient
+from app.models.puskesmas import Puskesmas
+from app.tasks import simpus as simpus_mod
+
+DAY = date(2026, 12, 14)
+NOW = datetime(2026, 12, 14, 20, 0, tzinfo=UTC)
+
+
+def _item(nik: str, bb: int, idk: int = 501, **extra) -> dict:
+    return {"id_kunjungan": idk, "tanggal": DAY.isoformat(), "bb": bb,
+            "pasien": {"nik": nik, "nama_lengkap": "Uji"}, **extra}
+
+
+# ── hash (no DB) ────────────────────────────────────────────────────────────
+
+def test_hash_ignores_fields_the_conversion_does_not_use():
+    base = _item("3300000000000101", 60, kunjungan={"update_at": "2026-12-14 08:00:00"})
+    later = _item("3300000000000101", 60, kunjungan={"update_at": "2026-12-15 09:30:00",
+                                                     "tanggal_bayar": "2026-12-15"})
+    assert simpus_mod.content_hash(base) == simpus_mod.content_hash(later)
+    assert len(simpus_mod.content_hash(base)) == 64
+
+
+def test_hash_is_none_when_conversion_fails(monkeypatch):
+    def _boom(_item):
+        raise ValueError("x")
+
+    monkeypatch.setattr(simpus_mod, "simpus_to_asik", _boom)
+    assert simpus_mod.content_hash(_item("1", 1)) is None
+
+
+def test_merge_twin_shortcut_skips_a_reset_twin():
+    from app.tasks import merge
+
+    src = inspect.getsource(merge._merge_one_patient)
+    shortcut = src[src.index("if not force and patient.match_group_id is not None"):]
+    assert "Patient.merged_at.isnot(None)" in shortcut[:900]
+
+
+# ── store_visits (DB) ───────────────────────────────────────────────────────
+
+def _db_available() -> bool:
+    try:
+        with engine.connect() as conn:
+            conn.execute(sa.text("SELECT content_hash FROM simpus_visits LIMIT 1"))
+        return True
+    except sa.exc.SQLAlchemyError:
+        return False
+
+
+@pytest.fixture
+def db(monkeypatch):
+    if not _db_available():
+        pytest.skip("Postgres (migrated to 0047) not reachable")
+    # Conversion = the "bb" key only, so a test controls what counts as a change.
+    monkeypatch.setattr(simpus_mod, "simpus_to_asik", lambda it: {"Gizi": {"bb": it.get("bb")}})
+    conn = engine.connect()
+    trans = conn.begin()
+    session = SessionLocal(bind=conn)
+    session.commit = session.flush  # keep the outer transaction rollback-able
+    try:
+        yield session
+    finally:
+        session.close()
+        trans.rollback()
+        conn.close()
+
+
+def _patient(db, pk_id, nik, *, match=MatchStatus.MATCHED, day=DAY, group=None, synced=True):
+    p = Patient(
+        puskesmas_id=pk_id, nik=nik, nama="Uji", match_status=match, filter_date=day,
+        scraped_asik_data=encrypt_json({"x": 1}), merged_data=encrypt_json({"sections": {}}),
+        merged_at=NOW, asik_synced_at=NOW if synced else None, match_group_id=group,
+    )
+    db.add(p)
+    db.flush()
+    return p
+
+
+def _state(db, p):
+    return db.execute(
+        select(Patient.merged_at, Patient.asik_synced_at).where(Patient.id == p.id)
+    ).one()
+
+
+def _pk(db):
+    pk = Puskesmas(name=f"uji-{uuid.uuid4()}")
+    db.add(pk)
+    db.flush()
+    return pk.id
+
+
+def test_corrected_visit_resets_merge_and_sync(db):
+    pk = _pk(db)
+    nik = "3300000000000102"
+    p = _patient(db, pk, nik)
+    simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6)])
+    db.execute(sa.update(Patient).where(Patient.id == p.id)
+               .values(merged_at=NOW, asik_synced_at=NOW))  # merged + synced since
+
+    res = simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 60)])  # 6 → 60 fixed
+
+    assert res["patients_remerge"] == 1
+    assert _state(db, p) == (None, None)
+
+
+def test_unchanged_visit_resets_nothing(db):
+    pk = _pk(db)
+    nik = "3300000000000103"
+    p = _patient(db, pk, nik)
+    simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 60)])
+    res = simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 60, extra_field="x")])
+    assert res["patients_remerge"] == 0
+    assert _state(db, p) == (NOW, NOW)
+
+
+def test_unhashed_old_row_is_not_a_change(db):
+    # Rows from before 0047 have NULL hash: the first pull only fills it.
+    pk = _pk(db)
+    nik = "3300000000000104"
+    p = _patient(db, pk, nik)
+    simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6)])
+    db.execute(sa.text("UPDATE simpus_visits SET content_hash = NULL WHERE puskesmas_id = :pk"),
+               {"pk": pk})
+    res = simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 60)])
+    assert res["patients_remerge"] == 0
+    assert _state(db, p) == (NOW, NOW)
+
+
+def test_created_but_unmatched_row_keeps_its_sync_stamp(db):
+    # Clearing a CREATE-d row's asik_synced_at would register it in ASIK again.
+    pk = _pk(db)
+    nik = "3300000000000105"
+    simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6)])
+    db.execute(sa.update(Patient).where(Patient.puskesmas_id == pk, Patient.nik == nik)
+               .values(asik_synced_at=NOW))
+    res = simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 60)])
+    assert res["patients_remerge"] == 0
+    synced = db.scalar(select(Patient.asik_synced_at).where(
+        Patient.puskesmas_id == pk, Patient.nik == nik))
+    assert synced == NOW
+
+
+def test_cross_date_twin_loses_merged_at_too(db):
+    pk = _pk(db)
+    nik = "3300000000000106"
+    group = uuid.uuid4()
+    p = _patient(db, pk, nik, group=group)
+    twin = _patient(db, pk, nik, day=date(2026, 12, 20), group=group,
+                    match=MatchStatus.ASIK_ONLY)
+    simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6)])
+    db.execute(sa.update(Patient).where(Patient.id == p.id)
+               .values(merged_at=NOW, asik_synced_at=NOW))
+    simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 60)])
+    assert _state(db, p) == (None, None)
+    assert _state(db, twin) == (None, NOW)  # twin re-merges; its sync stamp is its own
+
+
+def test_latest_visit_of_the_day_decides(db):
+    # Same NIK + day, two visits: the merge uses the highest id_kunjungan, so a
+    # change only in the lower one is not a correction.
+    pk = _pk(db)
+    nik = "3300000000000107"
+    p = _patient(db, pk, nik)
+    simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6, idk=1), _item(nik, 60, idk=2)])
+    res = simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 7, idk=1), _item(nik, 60, idk=2)])
+    assert res["patients_remerge"] == 0
+    assert _state(db, p) == (NOW, NOW)

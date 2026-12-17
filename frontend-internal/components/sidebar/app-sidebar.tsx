@@ -16,7 +16,7 @@ import {
   PlayCircle,
   Receipt,
   RefreshCw,
-  Sparkles,
+  GitMerge,
   Stethoscope,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -78,13 +78,13 @@ const NAV: NavEntry[] = [
     group: "Jobs",
     icon: PlayCircle,
     children: [
-      { href: "/scrape-jobs", label: "Scrape Jobs", icon: PlayCircle },
+      { href: "/scrape-jobs", label: "Baca ASIK", icon: PlayCircle },
       { href: "/sync-jobs", label: "Progress Sync", icon: RefreshCw },
-      { href: "/merge-with-ai", label: "Merge With AI", icon: Sparkles },
+      { href: "/merge-with-ai", label: "Penggabungan Data", icon: GitMerge },
     ],
   },
-  { href: "/merge-conflicts", label: "Conflict Analysis", icon: GitCompareArrows },
-  { href: "/cron-runs", label: "Cron Runs", icon: Clock },
+  { href: "/merge-conflicts", label: "Analisis Konflik", icon: GitCompareArrows },
+  { href: "/cron-runs", label: "Jadwal Harian", icon: Clock },
   { href: "/kredensial-asik", label: "Kredensial ASIK", icon: KeyRound },
   { href: "/jadwal-otomatis", label: "Jadwal Otomatis", icon: CalendarClock },
 ];

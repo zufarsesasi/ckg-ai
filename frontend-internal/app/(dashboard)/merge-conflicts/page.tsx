@@ -69,8 +69,8 @@ export default function MergeConflictsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Conflict Analysis"
-        description="Questions where the merged data shows a real disagreement between SIMPUS and ASIK answers."
+        title="Analisis Konflik"
+        description="Pertanyaan yang jawabannya berbeda antara SIMPUS dan ASIK setelah digabungkan."
       />
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

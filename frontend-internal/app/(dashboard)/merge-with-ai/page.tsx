@@ -128,8 +128,8 @@ export default function MergeWithAiPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Merge With AI"
-        description="Jalankan LLM aktif pada pasien yang cocok untuk menghasilkan satu rekaman gabungan per pasien."
+        title="Penggabungan Data"
+        description="Gabungkan data SIMPUS dan ASIK menjadi satu rekaman per pasien yang cocok."
       />
 
       <Card>
@@ -198,7 +198,7 @@ export default function MergeWithAiPage() {
               </Label>
             </div>
             <Button onClick={handleStart} disabled={buttonDisabled}>
-              {startMerge.isPending ? "Memulai…" : "Merge With AI"}
+              {startMerge.isPending ? "Memulai…" : "Gabungkan"}
             </Button>
           </div>
 

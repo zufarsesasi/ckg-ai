@@ -46,7 +46,7 @@ export default function ScrapeJobDetailPage() {
       </Button>
 
       <PageHeader
-        title="Scrape job"
+        title="Detail baca ASIK"
         description={
           job.data
             ? `${job.data.puskesmas_name} • ${job.data.kind.toUpperCase()} • ${job.data.date_filter ?? (job.data.patient_nik ? `NIK ${job.data.patient_nik}` : "—")}`

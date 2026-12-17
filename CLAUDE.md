@@ -524,10 +524,21 @@ The merge (`backend/app/tasks/merge.py`) is **backend-deterministic**, not LLM-d
   it, so a form where it is REQUIRED is held back (`incomplete_data`) — e.g. a
   6 kg weight holds the whole Gizi form (BB, TB, lingkar perut) until SIMPUS is
   fixed. Every sync entry (manual, cron batch, CREATE) passes it (test-pinned).
-  Known gap: such a patient is still stamped `asik_synced_at` (held forms count
-  as skipped), and a SIMPUS correction does not trigger a re-merge (NORMAL cron
-  merges only `merged_at IS NULL`) — so recovery needs the re-merge + re-sync
-  on SIMPUS change (decided, not built yet).
+  Such a patient is still stamped `asik_synced_at` (held forms count as
+  skipped); recovery comes from the correction rule below.
+- **A corrected SIMPUS visit is re-merged and re-synced** (decided
+  2026-12-17, `app/tasks/simpus.py`): `simpus_visits.content_hash` = HMAC of
+  the visit's `simpus_to_asik` conversion — NOT the raw item, whose
+  `update_at` / payment / PCare fields change on their own and would re-sync
+  everyone. A pull that sees a new hash for a (NIK, day) clears `merged_at` +
+  `asik_synced_at` on the paired **MATCHED** row (and `merged_at` on its
+  cross-date twin; the merge's twin shortcut skips `merged_at IS NULL`), so the
+  NORMAL merge and sync redo it. NULL hash (pre-0047 rows, failed conversion)
+  is never a change. Never clear a non-MATCHED row's `asik_synced_at`: CREATE
+  would register the patient in ASIK twice. Automatic only inside the cron
+  **lookback** window (default 3 days); `pull_due` re-pulls 7 days, so an older
+  correction is reset but waits for a backfill. A converter change alters every
+  hash → one re-merge/re-sync of the pulled window.
 - With the LLM on, the LLM is given `(converted-source, raw ASIK)` and emits items **only for both-filled
   fields it must judge for conflict**. Patient identity is **withheld from the LLM**:
   `_strip_identitas_for_llm` trims `identitas_pasien` to `Jenis Kelamin` / `Tanggal Lahir`
@@ -570,7 +581,7 @@ deliberately left in place (dropping them destroys data); the code no longer
 reads them.
 
 Read-only roles (Petugas Puskesmas / Pemantau, §7.15) see only: patient
-monitoring, Conflict Analysis, and sync progress. The internal admin sees
+monitoring, Analisis Konflik (conflicts), and sync progress. The internal admin sees
 everything. Exceptions: petugas may set / clear (write-only) their own
 puskesmas' ASIK credential, guarded by the ASIK login breaker, manage their
 own puskesmas' daily schedule in plain language, and set its default ASIK

@@ -1380,6 +1380,9 @@ def _merge_one_patient(
                 Patient.match_group_id == patient.match_group_id,
                 Patient.id != patient.id,
                 Patient.merged_data.isnot(None),
+                # merged_at NULL = reset for a re-merge (corrected SIMPUS visit,
+                # app/tasks/simpus.py): its merged_data is stale, never copy it.
+                Patient.merged_at.isnot(None),
                 Patient.deleted_at.is_(None),
             ).limit(1)
         ).one_or_none()

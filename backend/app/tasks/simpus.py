@@ -14,13 +14,16 @@ returns (CKG flag removed / no longer terlayani). The fetch completes before any
 write, so a failed fetch changes nothing.
 """
 
+import hashlib
+import hmac
+import json
 import logging
 import uuid
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -30,10 +33,27 @@ from app.core.security import encrypt_json
 from app.crud import simpus_visit as simpus_visit_crud
 from app.database import SessionLocal
 from app.integrations.simpus import fetch_ckg_visits
+from app.models.patient import MatchStatus, Patient
 from app.models.puskesmas import Puskesmas
 from app.models.simpus_visit import SimpusVisit
+from app.services.simpus_to_asik import simpus_to_asik
 
 logger = logging.getLogger(__name__)
+
+
+def content_hash(item: dict[str, Any]) -> str | None:
+    """HMAC of what this visit would send to ASIK (its simpus_to_asik
+    conversion), keyed so the hash says nothing about the data. The raw item is
+    NOT hashed: it carries fields unrelated to CKG (update_at, payment,
+    PCare flags) that change on their own and would re-sync every patient.
+    None when the conversion fails — never counted as a change."""
+    try:
+        converted = simpus_to_asik(item)
+    except Exception:  # noqa: BLE001 — any payload must never fail the pull
+        return None
+    body = json.dumps(converted, sort_keys=True, ensure_ascii=False, default=str)
+    key = settings.CRED_ENCRYPTION_KEY.encode()
+    return hmac.new(key, body.encode(), hashlib.sha256).hexdigest()
 
 
 def _row(puskesmas_id: uuid.UUID, item: dict[str, Any]) -> dict[str, Any]:
@@ -46,7 +66,56 @@ def _row(puskesmas_id: uuid.UUID, item: dict[str, Any]) -> dict[str, Any]:
         "nama": (pasien.get("nama_lengkap") or "").strip()[:255],
         "tanggal": date.fromisoformat(item["tanggal"]),
         "data": encrypt_json(item),
+        "content_hash": content_hash(item),
     }
+
+
+def _effective_hashes(rows) -> dict[tuple[str, date], str | None]:
+    """{(nik, tanggal): hash of the visit the merge uses} — the highest
+    id_kunjungan per key, the same rule as crud.simpus_visit.blobs_for_patients."""
+    best: dict[tuple[str, date], tuple[int, str | None]] = {}
+    for idk, nik, tgl, h in rows:
+        if nik and ((nik, tgl) not in best or idk > best[(nik, tgl)][0]):
+            best[(nik, tgl)] = (idk, h)
+    return {k: h for k, (_idk, h) in best.items()}
+
+
+def _reset_corrected(db: Session, puskesmas_id: uuid.UUID, keys: set[tuple[str, date]]) -> int:
+    """A corrected visit must reach ASIK again: clear merged_at + asik_synced_at
+    on the paired MATCHED rows so the cron's NORMAL merge and sync pick them up
+    (decided 2026-12-17). merged_data stays until the re-merge replaces it.
+    Their cross-date twins lose merged_at too, so the merge's twin shortcut
+    cannot copy the stale merge back. Non-MATCHED rows are left alone: CREATE
+    converts the live visit itself, and clearing a created row's
+    asik_synced_at would register the patient in ASIK a second time."""
+    if not keys:
+        return 0
+    matched = (
+        Patient.puskesmas_id == puskesmas_id,
+        tuple_(Patient.nik, Patient.filter_date).in_(list(keys)),
+        Patient.match_status == MatchStatus.MATCHED,
+        Patient.merged_at.isnot(None),
+        Patient.deleted_at.is_(None),
+    )
+    # Order matters: the paired rows are themselves in their group, so reset
+    # them first (RETURNING their groups), then the twins.
+    reset = db.execute(
+        update(Patient)
+        .where(*matched)
+        .values(merged_at=None, asik_synced_at=None, updated_at=func.now())
+        .returning(Patient.match_group_id)
+        .execution_options(synchronize_session=False)
+    ).scalars().all()
+    groups = {g for g in reset if g is not None}
+    if groups:
+        db.execute(
+            update(Patient)
+            .where(Patient.match_group_id.in_(groups), Patient.merged_at.isnot(None),
+                   Patient.deleted_at.is_(None))
+            .values(merged_at=None, updated_at=func.now())
+            .execution_options(synchronize_session=False)
+        )
+    return len(reset)
 
 
 def _birth_date(item: dict[str, Any]) -> date | None:
@@ -62,6 +131,20 @@ def store_visits(
 ) -> dict[str, int]:
     """Make the mirror for (puskesmas, [start, end]) equal to `items`. Commits."""
     rows = [_row(puskesmas_id, it) for it in items]
+    # Before-state of the window, to spot corrected visits (hash changed).
+    before = _effective_hashes(db.execute(
+        select(SimpusVisit.id_kunjungan, SimpusVisit.nik, SimpusVisit.tanggal,
+               SimpusVisit.content_hash)
+        .where(SimpusVisit.puskesmas_id == puskesmas_id,
+               SimpusVisit.tanggal.between(start, end))
+    ).all())
+    after = _effective_hashes(
+        (r["id_kunjungan"], r["nik"], r["tanggal"], r["content_hash"]) for r in rows
+    )
+    corrected = {
+        k for k, h in after.items()
+        if h is not None and before.get(k) is not None and before[k] != h
+    }
     if rows:
         stmt = insert(SimpusVisit).values(rows)
         db.execute(stmt.on_conflict_do_update(
@@ -71,6 +154,7 @@ def store_visits(
                 "nama": stmt.excluded.nama,
                 "tanggal": stmt.excluded.tanggal,
                 "data": stmt.excluded.data,
+                "content_hash": stmt.excluded.content_hash,
                 "updated_at": func.now(),
             },
         ))
@@ -88,10 +172,12 @@ def store_visits(
     ])
     pruned = simpus_visit_crud.prune_orphans(db, puskesmas_id, start, end)
     paired = simpus_visit_crud.sync_match(db, puskesmas_id, start=start, end=end)
+    remerge = _reset_corrected(db, puskesmas_id, corrected)
     db.commit()
     return {
         "stored": len(rows), "removed": removed or 0, "patients_created": created,
         "patients_pruned": pruned, "patients_resynced": paired,
+        "patients_remerge": remerge,
     }
 
 
