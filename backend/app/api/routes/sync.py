@@ -82,7 +82,9 @@ def _to_job_out(
         finished_at=job.finished_at,
         # Staff get failure_reason only: error_message carries log tails / paths.
         error_message=None if hide_error else job.error_message,
-        failure_reason=failure_reason(job.status, job.error_message, job.forms_failed),
+        failure_reason=failure_reason(
+            job.status, job.error_message, job.forms_failed, job.notes
+        ),
         created_at=job.created_at,
         updated_at=job.updated_at,
     )

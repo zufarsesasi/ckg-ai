@@ -1,0 +1,102 @@
+[
+  {
+    "id": "e0-00",
+    "text": "Selamat datang di seri tutorial CKG Bot. Episode ini mengenalkan apa itu CKG Bot, dan siapa saja yang memakainya."
+  },
+  {
+    "id": "fiktif",
+    "text": "Semua data dalam video ini fiktif dan hanya untuk contoh."
+  },
+  {
+    "id": "e0-01",
+    "text": "Selama ini, setiap pemeriksaan Cek Kesehatan Gratis dicatat dua kali. Pertama di SIMPUS, lalu sekali lagi di ASIK. Pekerjaannya dobel, dan mudah salah ketik."
+  },
+  {
+    "id": "e0-02",
+    "text": "Dengan CKG Bot, petugas cukup mencatat satu kali, di SIMPUS. CKG Bot yang mengisi ASIK, secara otomatis dan terjadwal."
+  },
+  {
+    "id": "e0-03",
+    "text": "Begini cara kerjanya. Ada lima langkah, dan semuanya berjalan otomatis sesuai jadwal."
+  },
+  {
+    "id": "e0-04",
+    "text": "Pertama, CKG Bot menarik kunjungan CKG dari SIMPUS."
+  },
+  {
+    "id": "e0-05",
+    "text": "Kedua, CKG Bot membaca data pasien yang sudah ada di ASIK."
+  },
+  {
+    "id": "e0-06",
+    "text": "Ketiga, kedua data digabungkan. Pasien dicocokkan lewat NIK dan tanggal kunjungan. Nilai yang berbeda atau tidak wajar ditandai."
+  },
+  {
+    "id": "e0-07",
+    "text": "Keempat, hasil gabungan diisikan ke ASIK."
+  },
+  {
+    "id": "e0-08",
+    "text": "Kelima, pasien yang belum terdaftar di ASIK didaftarkan sebagai pasien baru."
+  },
+  {
+    "id": "e0-09",
+    "text": "Hasilnya terlihat di menu Pasien CKG."
+  },
+  {
+    "id": "e0-09b",
+    "text": "Cocok berarti pasien ada di SIMPUS dan ASIK."
+  },
+  {
+    "id": "e0-09c",
+    "text": "Hanya SIMPUS berarti pasien belum ada di ASIK."
+  },
+  {
+    "id": "e0-09d",
+    "text": "Hanya ASIK berarti kunjungannya belum dicatat di SIMPUS."
+  },
+  {
+    "id": "e0-10",
+    "text": "CKG Bot dipakai oleh tiga peran. Setiap peran melihat menu yang berbeda."
+  },
+  {
+    "id": "e0-11",
+    "text": "Petugas Puskesmas masuk lewat menu CKG Bot di SIMPUS, tanpa password terpisah."
+  },
+  {
+    "id": "e0-11b",
+    "text": "Petugas melihat pasien, konflik, dan progres sync puskesmasnya sendiri."
+  },
+  {
+    "id": "e0-11c",
+    "text": "Petugas juga mengatur kredensial ASIK, jadwal otomatis, dan alamat default pasien baru."
+  },
+  {
+    "id": "e0-12",
+    "text": "Pemantau dari Dinas Kesehatan masuk lewat halaman login. Pemantau melihat pasien, konflik, dan progres sync seluruh puskesmas. Semuanya hanya untuk dibaca."
+  },
+  {
+    "id": "e0-13",
+    "text": "Admin adalah tim CKG Bot. Admin melihat semua menu, termasuk Dashboard, Puskesmas, Baca ASIK, Penggabungan Data, dan Jadwal Harian."
+  },
+  {
+    "id": "e0-14",
+    "text": "Video mana yang perlu ditonton?"
+  },
+  {
+    "id": "e0-14b",
+    "text": "Petugas menonton episode satu, dua, dan tiga."
+  },
+  {
+    "id": "e0-14c",
+    "text": "Pemantau menonton episode empat."
+  },
+  {
+    "id": "e0-14d",
+    "text": "Admin menonton semua episode. Video tanya jawab berguna untuk semua peran."
+  },
+  {
+    "id": "e0-15",
+    "text": "Itulah CKG Bot. Catat sekali di SIMPUS, dan ASIK terisi otomatis. Di episode berikutnya, kita masuk dari SIMPUS dan menyiapkan puskesmas. Sampai jumpa."
+  }
+]

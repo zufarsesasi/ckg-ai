@@ -588,13 +588,13 @@ def _apply_plausibility(merged: dict, age: int | None) -> list[dict]:
             if asik_ok:
                 it["merged_value"] = asik
                 it["reasoning"] = (
-                    f"Nilai sumber ({src}) di luar batas wajar {lo}–{hi}. "
+                    f"Nilai SIMPUS ({src}) di luar batas wajar {lo}–{hi}. "
                     f"Nilai akhir mengikuti ASIK ({asik})."
                 )
             else:
                 it["merged_value"] = None
                 it["reasoning"] = (
-                    f"Nilai sumber ({src}) di luar batas wajar {lo}–{hi} dan tidak "
+                    f"Nilai SIMPUS ({src}) di luar batas wajar {lo}–{hi} dan tidak "
                     "dikirim ke ASIK. Perbaiki datanya di SIMPUS."
                 )
             flagged.setdefault(field, {"field": field, "lo": bad[0], "hi": bad[1]})
@@ -961,18 +961,18 @@ def _drop_null_null_entries(merged: dict) -> dict:
     return merged
 
 
-_REASONING_BOTH_IDENTICAL = "Kedua sumber memuat data yang konsisten. Nilai akhir diambil dari ePuskesmas sebagai sumber rujukan."
-_REASONING_SAME_MEANING = "Kedua sumber memuat jawaban yang bermakna sama meskipun bentuk nilainya berbeda. Nilai akhir dinormalisasi dan ditandai is_same_answer: true."
-_REASONING_EPUS_ONLY = "Field ini hanya terisi di ePuskesmas dan dipakai apa adanya untuk formulir ASIK."
-_REASONING_ASIK_ONLY_FIELD = "Field ini hanya terisi di ASIK; ePuskesmas belum memiliki nilai untuk pertanyaan ini."
-_REASONING_ASIK_ONLY_FORM = "Form ini tidak tersedia di ePuskesmas; nilai dipertahankan dari ASIK."
+_REASONING_BOTH_IDENTICAL = "Kedua sumber memuat data yang konsisten. Nilai akhir diambil dari SIMPUS sebagai sumber rujukan."
+_REASONING_SAME_MEANING = "Kedua sumber memuat jawaban yang bermakna sama meskipun bentuk nilainya berbeda. Nilai akhir dinormalisasi."
+_REASONING_EPUS_ONLY = "Field ini hanya terisi di SIMPUS dan dipakai apa adanya untuk formulir ASIK."
+_REASONING_ASIK_ONLY_FIELD = "Field ini hanya terisi di ASIK; SIMPUS belum memiliki nilai untuk pertanyaan ini."
+_REASONING_ASIK_ONLY_FORM = "Form ini tidak tersedia di SIMPUS; nilai dipertahankan dari ASIK."
 _REASONING_BOTH_EMPTY = "Kedua sumber memiliki slot data untuk field ini, tetapi nilainya sama-sama kosong. Nilai akhir ditetapkan null."
-_REASONING_AUTO_CONFLICT = "Nilai berbeda antara ASIK dan ePuskesmas; perlu ditinjau. Nilai akhir mengikuti ePuskesmas sebagai sumber rujukan."
-_REASONING_EPUS_IMPLAUSIBLE = "Nilai ePuskesmas tidak masuk akal secara fisik/klinis untuk pasien ini. Nilai akhir mengikuti ASIK karena nilai ePuskesmas tidak masuk akal."
-_REASONING_IDENTITAS_CONSISTENT = "Identitas pasien konsisten antara ASIK dan ePuskesmas."
+_REASONING_AUTO_CONFLICT = "Nilai berbeda antara ASIK dan SIMPUS; perlu ditinjau. Nilai akhir mengikuti SIMPUS sebagai sumber rujukan."
+_REASONING_EPUS_IMPLAUSIBLE = "Nilai SIMPUS tidak masuk akal secara fisik/klinis untuk pasien ini. Nilai akhir mengikuti ASIK karena nilai SIMPUS tidak masuk akal."
+_REASONING_IDENTITAS_CONSISTENT = "Identitas pasien konsisten antara ASIK dan SIMPUS."
 _REASONING_IDENTITAS_SAME_MEANING = "Identitas pasien bermakna sama meskipun bentuk nilainya berbeda."
 _REASONING_IDENTITAS_ASIK_ONLY = "Identitas pasien hanya tersedia di ASIK."
-_REASONING_IDENTITAS_EPUS_ONLY = "Identitas pasien hanya tersedia di ePuskesmas."
+_REASONING_IDENTITAS_EPUS_ONLY = "Identitas pasien hanya tersedia di SIMPUS."
 
 
 def _fill_template_reasoning(merged: dict) -> dict:

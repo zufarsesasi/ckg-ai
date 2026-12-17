@@ -20,6 +20,7 @@ celery_app = Celery(
         "app.tasks.create_patient",
         "app.tasks.simpus",
         "app.tasks.asik_alamat",
+        "app.tasks.asik_cred",
     ],
 )
 

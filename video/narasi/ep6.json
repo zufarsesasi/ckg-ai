@@ -1,0 +1,326 @@
+[
+  {
+    "id": "e6-00",
+    "text": "Episode enam, khusus admin. Kita menjalankan dan memantau proses CKG Bot, langkah demi langkah."
+  },
+  {
+    "id": "fiktif",
+    "text": "Semua data dalam video ini fiktif dan hanya untuk contoh."
+  },
+  {
+    "id": "e6-01",
+    "text": "Setiap malam, CKG Bot menjalankan lima langkah untuk setiap puskesmas yang jadwalnya aktif."
+  },
+  {
+    "id": "e6-02",
+    "text": "Setiap langkah punya halaman pantauannya sendiri. Kita buka satu per satu."
+  },
+  {
+    "id": "e6-03",
+    "text": "Buka halaman login CKG Bot, lalu pilih peran Admin."
+  },
+  {
+    "id": "e6-04",
+    "text": "Isi email dan kata sandi admin, lalu klik Masuk."
+  },
+  {
+    "id": "e6-05",
+    "text": "Admin langsung masuk ke Dashboard. Kita kembali ke halaman ini di akhir episode."
+  },
+  {
+    "id": "e6-06",
+    "text": "Buka menu Jadwal Harian."
+  },
+  {
+    "id": "e6-07",
+    "text": "Setiap baris adalah satu run: satu puskesmas, untuk satu tanggal kunjungan."
+  },
+  {
+    "id": "e6-08",
+    "text": "Kolom Status menunjukkan hasilnya. Kolom Step menunjukkan langkah tempat run berhenti."
+  },
+  {
+    "id": "e6-09",
+    "text": "Buka salah satu run Puskesmas Cibening yang gagal."
+  },
+  {
+    "id": "e6-10",
+    "text": "Ringkasan menyebut langkah yang gagal, beserta pesan galatnya."
+  },
+  {
+    "id": "e6-11",
+    "text": "Di sini login ASIK sedang dijeda. Cara melanjutkannya ada di episode lima."
+  },
+  {
+    "id": "e6-12",
+    "text": "Bagian Langkah memuat empat baris, sesuai urutan proses."
+  },
+  {
+    "id": "e6-13",
+    "text": "Tarik SIMPUS, Baca ASIK, Penggabungan, lalu Isi dan daftarkan ke ASIK."
+  },
+  {
+    "id": "e6-14",
+    "text": "Jalankan ulang mengulang satu run. Untuk beberapa tanggal sekaligus, pakai backfill."
+  },
+  {
+    "id": "e6-15",
+    "text": "Kembali ke Jadwal Harian. Bagian backfill ada di atas daftar run."
+  },
+  {
+    "id": "e6-16",
+    "text": "Backfill menjalankan proses yang sama untuk rentang tanggal, satu hari demi satu hari."
+  },
+  {
+    "id": "e6-17",
+    "text": "Pakai backfill setelah login ASIK dilanjutkan, atau setelah kunjungan lama dikoreksi di SIMPUS."
+  },
+  {
+    "id": "e6-18",
+    "text": "Klik Run for date range."
+  },
+  {
+    "id": "e6-19",
+    "text": "Pilih puskesmas, lalu tanggal awal dan tanggal akhir."
+  },
+  {
+    "id": "e6-20",
+    "text": "Source menentukan data yang dibaca ulang. Biasanya SIMPUS dan ASIK."
+  },
+  {
+    "id": "e6-21",
+    "text": "Merge mode Normal hanya menggabungkan pasien yang belum tergabung."
+  },
+  {
+    "id": "e6-22",
+    "text": "Nyalakan pengisian ASIK, dan pendaftaran pasien baru bila diperlukan."
+  },
+  {
+    "id": "e6-23",
+    "text": "Klik Start. Backfill berjalan di latar belakang, tidak perlu ditunggu."
+  },
+  {
+    "id": "e6-24",
+    "text": "Backfill aktif tampil di tab Active, dengan progres dan tanggal yang sedang diproses."
+  },
+  {
+    "id": "e6-25",
+    "text": "Klik View runs untuk melihat run per tanggal."
+  },
+  {
+    "id": "e6-26",
+    "text": "Tanggal pertama sudah selesai. Buka tanggal yang sedang berjalan."
+  },
+  {
+    "id": "e6-27",
+    "text": "Run ini sedang berjalan. Tarik SIMPUS selesai, dan Baca ASIK sedang berlangsung."
+  },
+  {
+    "id": "e6-28",
+    "text": "Klik Buka pada baris Baca ASIK."
+  },
+  {
+    "id": "e6-29",
+    "text": "Ini detail Baca ASIK. Log langsung menampilkan setiap langkah pembacaan."
+  },
+  {
+    "id": "e6-30",
+    "text": "CKG Bot masuk ke ASIK. Captcha login dijawab oleh model lokal."
+  },
+  {
+    "id": "e6-31",
+    "text": "Lalu daftar pemeriksaan pada tanggal itu dibaca, satu pasien demi satu pasien."
+  },
+  {
+    "id": "e6-32",
+    "text": "Selesai. Kartu di atas merangkum jumlah yang dibaca, ditambahkan, dan diperbarui."
+  },
+  {
+    "id": "e6-33",
+    "text": "Durasi, CPU, dan RAM ikut dicatat untuk menghitung kapasitas server."
+  },
+  {
+    "id": "e6-34",
+    "text": "Semua riwayat pembacaan ada di menu Baca ASIK."
+  },
+  {
+    "id": "e6-35",
+    "text": "Saring per puskesmas, lalu buka baris mana pun untuk membaca lognya lagi."
+  },
+  {
+    "id": "e6-36",
+    "text": "Baca ASIK manual dimulai dari halaman detail puskesmas, lewat tombol Mulai scrape."
+  },
+  {
+    "id": "e6-37",
+    "text": "Kembali ke run, lalu klik Muat ulang."
+  },
+  {
+    "id": "e6-38",
+    "text": "Penggabungan sudah selesai. Kini CKG Bot mengisi pemeriksaan ke ASIK."
+  },
+  {
+    "id": "e6-39",
+    "text": "Buka menu Progress Sync."
+  },
+  {
+    "id": "e6-40",
+    "text": "Satu baris adalah satu pasien. Satu job mengisi semua form pasien itu."
+  },
+  {
+    "id": "e6-41",
+    "text": "Buka job yang sedang berjalan."
+  },
+  {
+    "id": "e6-42",
+    "text": "Log menunjukkan pasien dicari lewat NIK, lalu form diisi satu per satu."
+  },
+  {
+    "id": "e6-43",
+    "text": "Pertanyaan wajib yang kosong diisi nilai default yang aman. Log mencatat jumlahnya."
+  },
+  {
+    "id": "e6-44",
+    "text": "Selesai. Kartu Submitted, Failed, dan Skipped merangkum hasil per form."
+  },
+  {
+    "id": "e6-45",
+    "text": "Form-by-form result merinci status setiap form."
+  },
+  {
+    "id": "e6-46",
+    "text": "Sekarang kita lihat job lain, dengan satu form yang dilewati."
+  },
+  {
+    "id": "e6-47",
+    "text": "Skipped bernilai satu. Form itu tidak gagal, tetapi ditahan."
+  },
+  {
+    "id": "e6-48",
+    "text": "Statusnya incomplete_data. Berat badan di SIMPUS di luar batas wajar, jadi tidak dikirim, dan tidak diisi default."
+  },
+  {
+    "id": "e6-49",
+    "text": "Form itu terkirim pada jadwal berikutnya, setelah datanya diperbaiki di SIMPUS."
+  },
+  {
+    "id": "e6-50",
+    "text": "Setelah sync, CKG Bot mendaftarkan pasien yang belum ada di ASIK."
+  },
+  {
+    "id": "e6-51",
+    "text": "Klik Muat ulang. Job pendaftaran juga tampil di Progress Sync."
+  },
+  {
+    "id": "e6-52",
+    "text": "Buka job pendaftaran yang sedang berjalan."
+  },
+  {
+    "id": "e6-53",
+    "text": "Pasien didaftarkan memakai alamat default puskesmas, lalu pemeriksaannya diisi."
+  },
+  {
+    "id": "e6-54",
+    "text": "Kembali ke daftar, lalu saring status Gagal."
+  },
+  {
+    "id": "e6-55",
+    "text": "Kolom Keterangan menjelaskan alasan pasien tidak terdaftar."
+  },
+  {
+    "id": "e6-56",
+    "text": "Identitas tidak cocok dengan Dukcapil. Perbaiki NIK, nama, atau tanggal lahir di SIMPUS."
+  },
+  {
+    "id": "e6-57",
+    "text": "Pasien yang sudah menerima layanan di ASIK tidak didaftarkan ulang."
+  },
+  {
+    "id": "e6-58",
+    "text": "Anak di bawah enam tahun butuh data wali. CKG Bot melewatinya, dan tidak membuat job."
+  },
+  {
+    "id": "e6-59",
+    "text": "Daftarkan pasien seperti itu secara manual di ASIK."
+  },
+  {
+    "id": "e6-60",
+    "text": "Satu pasien juga bisa didaftarkan dari halaman detailnya, lewat tombol Daftarkan ke ASIK."
+  },
+  {
+    "id": "e6-61",
+    "text": "Kembali ke run, lalu klik Muat ulang. Semua langkah selesai, dan run berstatus Berhasil."
+  },
+  {
+    "id": "e6-62",
+    "text": "Penggabungan juga bisa dijalankan manual. Buka menu Penggabungan Data."
+  },
+  {
+    "id": "e6-63",
+    "text": "Pilih puskesmas dan tanggal. CKG Bot menghitung pasien yang cocok."
+  },
+  {
+    "id": "e6-64",
+    "text": "Semuanya sudah tergabung. Nyalakan Paksa merge ulang, lalu klik Gabungkan."
+  },
+  {
+    "id": "e6-65",
+    "text": "Penggabungan selesai dalam beberapa detik. Log mencatat setiap pasien."
+  },
+  {
+    "id": "e6-66",
+    "text": "Secara default, penggabungan tidak memakai LLM. Aturannya tetap, jadi hasilnya selalu sama."
+  },
+  {
+    "id": "e6-67",
+    "text": "Untuk satu pasien, buka detailnya, lalu klik Gabungkan ulang."
+  },
+  {
+    "id": "e6-68",
+    "text": "Penggabungan satu pasien selalu diulang, walaupun pasien itu sudah tergabung."
+  },
+  {
+    "id": "e6-69",
+    "text": "Buka Dashboard."
+  },
+  {
+    "id": "e6-70",
+    "text": "Kartu Nilai di luar batas wajar mendaftar pasien terbaru dari semua puskesmas."
+  },
+  {
+    "id": "e6-71",
+    "text": "Klik Buka untuk melihat satu pasien, atau Lihat semua untuk daftar lengkapnya."
+  },
+  {
+    "id": "e6-72",
+    "text": "Rata-rata Sumber Daya menunjukkan CPU, RAM, dan durasi job scrape dan merge."
+  },
+  {
+    "id": "e6-73",
+    "text": "Pilih jendela waktu: tujuh, tiga puluh, atau sembilan puluh hari."
+  },
+  {
+    "id": "e6-74",
+    "text": "Terakhir, tiga catatan lanjutan."
+  },
+  {
+    "id": "e6-75",
+    "text": "Pertama, captcha login ASIK dijawab model lokal. Bila model ragu, CKG Bot meminta captcha baru."
+  },
+  {
+    "id": "e6-76",
+    "text": "Kedua, LLM kini opsional. LLM hanya dipakai bila dinyalakan di pengaturan server."
+  },
+  {
+    "id": "e6-77",
+    "text": "Ketiga, buka menu Kalkulator, di bawah Referensi."
+  },
+  {
+    "id": "e6-78",
+    "text": "Isi jumlah puskesmas dan pasien harian. Kalkulator menghitung core, RAM, dan rekomendasi server."
+  },
+  {
+    "id": "e6-79",
+    "text": "Itulah cara admin menjalankan dan memantau CKG Bot. Sampai jumpa di video tanya jawab."
+  }
+]

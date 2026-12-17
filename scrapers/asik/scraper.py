@@ -78,6 +78,34 @@ from patient_scraper import (
 
 console = Console()
 
+# Printed by --login-only after a fresh login succeeded and the session was
+# saved. backend app/services/asik_cred_check.py parses it; its test pins the
+# string against this file.
+LOGIN_OK_MARKER = "ASIK_LOGIN_OK"
+
+
+def _install_local_only_guard(context, base_url: str) -> None:
+    """Offline-test guard (env ASIK_LOCAL_ONLY=1): refuse a non-loopback
+    base_url, and abort every request to a non-loopback host before it leaves
+    the browser, printing ``ASIK_BLOCKED_REQUEST: <url>`` so the test can
+    assert none was attempted. Never set in production."""
+    from urllib.parse import urlsplit
+
+    local = {"127.0.0.1", "localhost", "::1"}
+    if urlsplit(base_url).hostname not in local:
+        raise SystemExit(f"ASIK_LOCAL_ONLY: refusing non-local base_url {base_url}")
+
+    def _route(route):
+        url = route.request.url
+        host = urlsplit(url).hostname
+        if url.startswith(("data:", "blob:", "about:")) or host in local:
+            route.continue_()
+            return
+        print(f"ASIK_BLOCKED_REQUEST: {url}", flush=True)
+        route.abort()
+
+    context.route("**/*", _route)
+
 
 class CKGPelayananScraper:
 
@@ -113,6 +141,39 @@ class CKGPelayananScraper:
         self.niks: set[str] = set()
         if getattr(args, "niks", None):
             self.niks = {n.strip() for n in args.niks.split(",") if n.strip()}
+
+    def run_login_only(self):
+        """--login-only: the petugas' "Cek kredensial". A FRESH login (new,
+        non-persistent context: a saved session must never decide the
+        verdict, and a running job's profile lock is left alone) with the
+        configured credential; on success save the session for the night run
+        and print LOGIN_OK_MARKER. No navigation past login, no scraping. A
+        wrong password stops at the first rejected submit (helpers/auth.py)."""
+        import os
+
+        headless = self.args.headless
+        SCREENSHOT_DIR.mkdir(exist_ok=True)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=headless)
+            try:
+                context = browser.new_context(
+                    viewport={"width": 1920, "height": 1080},
+                    locale="id-ID",
+                    timezone_id="Asia/Jakarta",
+                )
+                if os.environ.get("ASIK_LOCAL_ONLY") == "1":
+                    _install_local_only_guard(context, self.base_url)
+                page = context.new_page()
+                page.set_default_timeout(self.config.get("timeout", 60000))
+                login(page, self.base_url, self.config.get("credentials", {}),
+                      headless=headless, config=self.config)
+                save_auth_state(
+                    context, page, self.base_url,
+                    self.config.get("form_origin", "https://form.kemkes.go.id"),
+                )
+                print(LOGIN_OK_MARKER, flush=True)
+            finally:
+                browser.close()
 
     def run(self):
         self.start_time = time.time()
@@ -760,10 +821,16 @@ Examples:
                         help="Comma-separated NIK allowlist. Only list-claim rows whose "
                              "patient_nik is in the set are deep-scraped; the rest are "
                              "skipped without opening any form tab.")
+    parser.add_argument("--login-only", action="store_true",
+                        help="Credential check: fresh login only, save the session, "
+                             f"print {LOGIN_OK_MARKER}, exit. No navigation, no scraping.")
 
     args = parser.parse_args()
     scraper = CKGPelayananScraper(args)
-    scraper.run()
+    if args.login_only:
+        scraper.run_login_only()
+    else:
+        scraper.run()
 
 
 if __name__ == "__main__":

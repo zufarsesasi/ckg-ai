@@ -1,0 +1,62 @@
+[
+  {"id": "fq-00", "text": "Tanya jawab CKG Bot. Masalah yang sering ditemui, dan cara mengatasinya."},
+  {"id": "fiktif", "text": "Semua data dalam video ini fiktif dan hanya untuk contoh."},
+  {"id": "fq-01", "text": "Ada sepuluh pertanyaan. Setiap jawaban menyebut siapa yang bisa memperbaikinya: petugas, admin, atau tim teknis SIMPUS."},
+
+  {"id": "fq-02", "text": "Pertama. Menu CKG Bot tidak ada di SIMPUS."},
+  {"id": "fq-03", "text": "Menu CKG Bot hanya muncul untuk akun admin puskesmas. Perawat dan dokter tidak melihatnya."},
+  {"id": "fq-04", "text": "Masuk dengan akun admin puskesmas. Kalau peran akun perlu diubah, hubungi tim teknis SIMPUS."},
+
+  {"id": "fq-05", "text": "Kedua. Menu ada, tapi saat diklik muncul pesan Puskesmas Anda belum terdaftar di CKG Bot."},
+  {"id": "fq-06", "text": "Artinya puskesmas Anda belum diizinkan memakai CKG Bot. Daftar puskesmas yang ikut diatur di SIMPUS."},
+  {"id": "fq-07", "text": "Hubungi tim CKG Bot. Tim teknis SIMPUS yang menambahkan puskesmas Anda ke daftar."},
+
+  {"id": "fq-08", "text": "Ketiga. CKG Bot terbuka, tapi menampilkan Gagal masuk dari SIMPUS."},
+  {"id": "fq-09", "text": "Token tidak valid, kedaluwarsa, atau sudah dipakai? Tautan masuk hanya berlaku satu menit, dan sekali pakai."},
+  {"id": "fq-10", "text": "Klik Kembali ke SIMPUS, lalu klik menu CKG Bot sekali lagi."},
+  {"id": "fq-11", "text": "Kalau pesannya akses dicabut, atau puskesmas belum terhubung, hubungi tim CKG Bot."},
+
+  {"id": "fq-12", "text": "Keempat. Kata sandi ASIK salah, atau baru diganti di ASIK."},
+  {"id": "fq-13", "text": "CKG Bot tidak bisa mengecek kata sandi saat disimpan. Kesalahannya baru terlihat saat jadwal berjalan."},
+  {"id": "fq-14", "text": "Kalau ASIK menjawab kata sandi salah, CKG Bot langsung berhenti mencoba. Ini menjaga akun ASIK tidak terkunci."},
+  {"id": "fq-15", "text": "Setelah dua kali gagal, login ASIK dijeda. Biasanya ini terjadi pada malam yang sama."},
+  {"id": "fq-16", "text": "Di halaman Kredensial ASIK muncul peringatan merah: Sinkronisasi ke ASIK dijeda."},
+  {"id": "fq-17", "text": "Klik Ganti kredensial, lalu isi kata sandi yang benar. Jedanya langsung dibuka."},
+  {"id": "fq-18", "text": "Kalau kata sandinya ternyata benar, admin dapat melanjutkan login tanpa kredensial baru."},
+
+  {"id": "fq-19", "text": "Kelima. Jadwal sudah aktif, tapi ASIK tidak terisi."},
+  {"id": "fq-20", "text": "Buka Jadwal Otomatis. Baca peringatan di bagian atas halaman."},
+  {"id": "fq-21", "text": "Kredensial ASIK belum diisi, atau login ASIK dijeda? Selesaikan dulu, karena jadwal tidak bisa berjalan tanpanya."},
+  {"id": "fq-22", "text": "Pastikan Isi formulir ASIK otomatis menyala. Tanpa pilihan ini, ASIK hanya dibaca, tidak diisi."},
+  {"id": "fq-23", "text": "Lihat juga keterangan Terakhir berjalan. Lalu buka Progress Sync, dan baca kolom Keterangan."},
+  {"id": "fq-24", "text": "Jadwal tidak pernah berjalan, padahal semuanya siap? Hubungi tim CKG Bot."},
+
+  {"id": "fq-25", "text": "Keenam. Kunjungan sudah dicatat di SIMPUS, tapi pasiennya tidak muncul di Pasien CKG."},
+  {"id": "fq-26", "text": "CKG Bot hanya membaca kunjungan yang dicentang Cek Kesehatan Gratis saat pendaftaran."},
+  {"id": "fq-27", "text": "Kunjungannya juga harus sudah dikirim di halaman Kunjungan, dan pasiennya punya NIK."},
+  {"id": "fq-28", "text": "Pasien muncul setelah jadwal berikutnya berjalan, bukan seketika."},
+
+  {"id": "fq-29", "text": "Ketujuh. Pasien berstatus Hanya SIMPUS, tapi tidak didaftarkan ke ASIK."},
+  {"id": "fq-30", "text": "Cek Jadwal Otomatis. Pilihan Daftarkan pasien yang belum ada di ASIK harus menyala."},
+  {"id": "fq-31", "text": "Alamat default pasien baru juga harus lengkap. Tanpa alamat, semua pendaftaran dilewati."},
+  {"id": "fq-32", "text": "Anak di bawah enam tahun perlu didaftarkan dengan data wali. Daftarkan manual di ASIK."},
+  {"id": "fq-33", "text": "Pendaftaran yang gagal, misalnya NIK tidak cocok dengan Dukcapil, dijelaskan di kolom Keterangan."},
+
+  {"id": "fq-34", "text": "Kedelapan. Muncul peringatan kuning: nilai di luar batas wajar."},
+  {"id": "fq-35", "text": "Nilai yang mustahil, seperti berat enam kilogram pada orang dewasa, tidak dikirim ke ASIK."},
+  {"id": "fq-36", "text": "Perbaiki nilainya di SIMPUS. Penjelasan lengkapnya ada di episode tiga."},
+
+  {"id": "fq-37", "text": "Kesembilan. Data sudah dikoreksi di SIMPUS, tapi ASIK belum berubah."},
+  {"id": "fq-38", "text": "Koreksi dikirim otomatis pada jadwal berikutnya, untuk kunjungan beberapa hari terakhir. Biasanya tiga hari."},
+  {"id": "fq-39", "text": "Tunggu jadwal berikutnya berjalan, lalu cek lagi Pasien CKG dan Progress Sync."},
+  {"id": "fq-40", "text": "Kunjungan yang lebih lama perlu dikirim ulang oleh admin, lewat backfill di Jadwal Harian."},
+
+  {"id": "fq-41", "text": "Kesepuluh. Sesi habis setelah delapan jam."},
+  {"id": "fq-42", "text": "Sesi petugas berlaku delapan jam. Setelah itu, CKG Bot meminta Anda masuk lagi."},
+  {"id": "fq-43", "text": "Petugas tidak punya password CKG Bot. Kalau muncul halaman login, jangan isi apa pun."},
+  {"id": "fq-44", "text": "Buka lagi SIMPUS, lalu klik menu CKG Bot. Anda langsung masuk kembali."},
+  {"id": "fq-45", "text": "Pemantau dan admin cukup masuk lagi di halaman login, dengan email dan kata sandinya."},
+
+  {"id": "fq-46", "text": "Masih ada kendala? Catat pesan yang muncul, lalu hubungi tim CKG Bot."},
+  {"id": "fq-47", "text": "Itulah tanya jawab CKG Bot. Catat sekali di SIMPUS, dan biarkan CKG Bot mengisi ASIK."}
+]

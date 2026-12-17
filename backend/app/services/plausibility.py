@@ -88,18 +88,30 @@ def out_of_range(field: str, value: Any, age: int | None) -> tuple[float, float]
     return None if lo <= num <= hi else (lo, hi)
 
 
-def clear_out_of_range(converted: dict, age: int | None) -> list[dict]:
-    """For a converter dict sent to ASIK WITHOUT a merge (the CREATE step:
-    ``{form: {field: value}}``, no ASIK value to fall back to): set every
-    out-of-bounds value to None in place — the sync runner skips None — and
-    return ``[{field, lo, hi}]`` (one per label) for the notification."""
-    flagged: dict[str, dict] = {}
-    for fields in (converted or {}).values():
+def flag_out_of_range(converted: dict, age: int | None) -> list[dict]:
+    """Set every out-of-bounds value of a converter dict (``{form: {field:
+    value}}``) to None in place — the sync runner skips None — and return one
+    ``{form, field, value, lo, hi}`` per cleared value (the value as it was)."""
+    flagged: list[dict] = []
+    for form, fields in (converted or {}).items():
         if not isinstance(fields, dict):
             continue
         for field, value in fields.items():
             bad = out_of_range(field, value, age)
             if bad is not None:
                 fields[field] = None
-                flagged.setdefault(field, {"field": field, "lo": bad[0], "hi": bad[1]})
+                flagged.append(
+                    {"form": form, "field": field, "value": value, "lo": bad[0], "hi": bad[1]}
+                )
+    return flagged
+
+
+def clear_out_of_range(converted: dict, age: int | None) -> list[dict]:
+    """For a converter dict sent to ASIK WITHOUT a merge (the CREATE step:
+    ``{form: {field: value}}``, no ASIK value to fall back to): set every
+    out-of-bounds value to None in place — the sync runner skips None — and
+    return ``[{field, lo, hi}]`` (one per label, no values) for the notification."""
+    flagged: dict[str, dict] = {}
+    for f in flag_out_of_range(converted, age):
+        flagged.setdefault(f["field"], {"field": f["field"], "lo": f["lo"], "hi": f["hi"]})
     return list(flagged.values())

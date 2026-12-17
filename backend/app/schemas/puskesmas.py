@@ -2,7 +2,7 @@ import ipaddress
 import re
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
@@ -137,6 +137,16 @@ class AsikCredIn(BaseModel):
     password: Annotated[str, AfterValidator(_not_blank)]
 
 
+class AsikCredCheck(BaseModel):
+    """Last petugas "Cek kredensial" (app/services/asik_cred_check.py).
+    checked_at = start time while running, else the verdict time."""
+
+    status: Literal["running", "ok", "wrong_credentials", "failed"]
+    message: str
+    checked_at: datetime | None
+    checked_by: str | None
+
+
 class AsikCredStatus(BaseModel):
     """ASIK credential + login-breaker status. Never carries the credential."""
 
@@ -148,6 +158,9 @@ class AsikCredStatus(BaseModel):
     login_failures: int
     paused_at: datetime | None
     pause_reason: str | None
+    # Only the petugas routes (/me) fill it; None = never checked / dropped by
+    # a credential change / expired (1 day).
+    last_check: AsikCredCheck | None = None
 
 
 class PuskesmasOut(BaseModel):

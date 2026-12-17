@@ -47,14 +47,14 @@ Setiap case di bawah adalah perilaku aplikasi yang nyata hari ini (CLAUDE.md §7
 | 1.2 | Kunjungan SSO pertama dari puskesmas yang sudah terdaftar membuat data puskesmas otomatis, dengan **jadwal masih mati**. | L |
 | 1.3 | **Kredensial ASIK**: isi email dan kata sandi akun ASIK puskesmas, lalu simpan. Kredensial hanya bisa ditulis, tidak bisa dilihat lagi. Tampilkan juga jejak audit "diubah oleh/kapan". | L |
 | 1.4 | Ganti kredensial, lalu hapus kredensial. | L |
-| 1.5 | **Alamat default pasien baru**: tampilkan saran dari wilayah SIMPUS, pilih 4 level (provinsi–kelurahan), lalu simpan. Jelaskan bahwa alamat ini terisi otomatis bila wilayah cocok penuh. | L |
+| 1.5 | **Alamat default pasien baru** (kartu di halaman Jadwal Otomatis): tampilkan saran dari wilayah SIMPUS (provinsi, kabupaten, kecamatan; SIMPUS lokal tidak punya kelurahan Garut), pilih kelurahan, lalu simpan. Jelaskan bahwa alamat ini terisi otomatis bila keempat level cocok. | L |
 | 1.6 | **Jadwal Otomatis**: nyalakan, pilih jam, aktifkan "Isi ASIK otomatis", lalu "Daftarkan pasien baru" (hanya bisa bersama sync). Tampilkan daftar prasyarat: kredensial ASIK, tidak sedang dijeda, alamat default. | L |
 | 1.7 | Keluar: kembali ke SIMPUS, bukan ke halaman login. | L |
 
 ### Ep. 2 — Satu Kali Catat di SIMPUS, Terisi di ASIK (±9 menit) · *Petugas*
 | # | Case | Cara rekam |
 |---|---|---|
-| 2.1 | Mencatat kunjungan CKG di SIMPUS untuk 5 pasien studi kasus (§3.4). Bagian lain dipercepat. | L |
+| 2.1 | Perawat **Siti Rahmawati** (SIMPUS role 21, "All Role pelayanan") mencatat kunjungan CKG di SIMPUS: **Pendaftaran** (Nomor RM, Poli Umum, centang "Cek Kesehatan Gratis") → **Data Antrian** → Proses → **Anamnesis** (tensi, TB, BB) → **Kunjungan** (lingkar perut, diagnosis Z00.0, Kirim). Satu pasien direkam penuh, sisanya dipercepat. Lestari tercatat BB **6**; SIMPUS menerimanya tanpa peringatan. | L |
 | 2.2 | Malam harinya jadwal berjalan: tarik SIMPUS → baca ASIK → gabung → isi → daftarkan. | M + R |
 | 2.3 | **Pasien CKG**: daftar dan filter tanggal, status (Cocok / Hanya ASIK / Hanya SIMPUS), penggabungan, dan umur. Filter tetap tersimpan setelah membuka detail lalu kembali. | L |
 | 2.4 | **Detail pasien Cocok**: identitas diambil dari ASIK, isian klinis dari SIMPUS. Baca warna baris (Sesuai, Terisi salah satu, Konflik) dan buka satu baris untuk membandingkan ASIK dengan SIMPUS. | L |
@@ -69,7 +69,7 @@ Setiap case di bawah adalah perilaku aplikasi yang nyata hari ini (CLAUDE.md §7
 | 3.2 | **Banner "Nilai di luar batas wajar"** di Pasien CKG, lalu **Lihat pasien** untuk memfilter semua tanggal. | L |
 | 3.3 | Detail: berat badan **6 kg** pada pasien dewasa (salah ketik dari 60). Baris ditandai merah: "tidak dikirim ke ASIK". | L |
 | 3.4 | Varian: ASIK punya nilai wajar sehingga nilai ASIK yang dipakai ("memakai nilai ASIK"). | L |
-| 3.5 | Perbaiki di SIMPUS. Jelaskan apa yang terjadi berikutnya, sesuai keputusan §7 no. 3. | L + M |
+| 3.5 | Siti memperbaiki di SIMPUS: kunjungan Lestari → **Edit** di kartu Data Anamnesis → BB 60 → simpan. Jelaskan apa yang terjadi berikutnya, sesuai keputusan §7 no. 3. | L + M |
 
 ### Ep. 4 — Memantau Seluruh Puskesmas (±4 menit) · *Pemantau dan Admin*
 | # | Case | Cara rekam |
@@ -137,10 +137,12 @@ Ketiganya dibuat sebagai komponen bersama (`FictionNotice`, `FictionBadge`), dip
 | Puskesmas Sindangsari | Puskesmas lama yang perlu ditautkan ke ID SIMPUS (Ep. 5.2) |
 
 ### 3.2 Tokoh
-Akun dibuat oleh seeder. Password dan kredensial uji disimpan di file seed lokal, tidak ditulis di naskah. Email memakai domain `contoh.invalid`.
+Akun dibuat oleh seeder. Password dan kredensial uji disimpan di file seed lokal, tidak ditulis di naskah. Email login admin dan pemantau memakai domain `contoh.example`, karena validasi email aplikasi menolak `.invalid`; email lain (kredensial ASIK, puskesmas) memakai `contoh.invalid`.
 | Tokoh | Peran | Keterangan |
 |---|---|---|
-| Rina Marlina, A.Md.Keb. | Petugas (SIMPUS role 3) | Puskesmas Sukamaju |
+| Rina Marlina, A.Md.Keb. | Admin puskesmas (SIMPUS role 3), pengguna CKG Bot | Puskesmas Sukamaju. Menu CKG Bot di SIMPUS hanya untuk role 3. |
+| Siti Rahmawati, A.Md.Kep. | Perawat (SIMPUS role 21, "All Role pelayanan") | Mencatat kunjungan CKG di SIMPUS (Ep. 2, Ep. 3.5) |
+| dr. Hana Pratiwi | Dokter Poli Umum | Hanya muncul sebagai jadwal praktek / pemeriksa |
 | dr. Agus Setiawan | Pemantau | Dinas Kesehatan Kabupaten |
 | Tim CKG Bot | Admin internal | — |
 
@@ -173,7 +175,8 @@ Agar daftar, Analisis Konflik, Jadwal Harian, dan dashboard tidak kosong, seeder
 
 ## 4. Naskah dan Narasi
 
-- **Naskah per episode:** `video/narasi/epN.json`, berisi satu blok `{id, text}` per adegan (format sama dengan sidahub `narasi/ep1.json`). Teks ini juga menjadi subtitle.
+- **Naskah per episode:** `video/narasi/epN.json`, berisi satu blok `{id, text}` per aksi di layar (format sama dengan sidahub `narasi/ep1.json`). Teks ini juga menjadi subtitle.
+- **Blok pendek, seperti sidahub** (rata-rata ±12 kata, sidahub ep1 maks. 28): satu blok = satu aksi, paling banyak dua kalimat pendek. `buat_narasi.py` menolak blok di atas **25 kata**. Adegan yang perlu menjelaskan beberapa hal dipecah menjadi beberapa blok dengan adegan yang bersambung, bukan satu blok panjang.
 - **TTS:** `video/record/buat_narasi.py` memanggil `/home/zufar/apps/pocket-tts/narasi.sh` dengan suara `suara-citra-14s.wav`.
   - Teks dibacakan per frasa (maks. 10 kata, jeda koma 0,2 dtk dan titik 0,38 dtk), lalu digabung.
   - Hening di awal dan akhir dipotong.
@@ -201,7 +204,7 @@ Agar daftar, Analisis Konflik, Jadwal Harian, dan dashboard tidak kosong, seeder
 
 ### 5.1 Aturan keamanan (wajib, tidak bisa ditawar)
 1. **Tidak ada satu pun permintaan ke ASIK asli selama produksi.** Kemkes hanya memberi akun produksi, sehingga setiap login dari rekaman bisa memicu lockout ASIK.
-2. **Celery worker dan beat dimatikan selama merekam.** Ep. 1.6 menyalakan jadwal, dan worker yang aktif akan langsung login ke ASIK. Skrip rekam memeriksa bahwa worker mati sebelum mulai, lalu mengembalikan semua jadwal ke `aktif=false` setelah selesai.
+2. **Celery beat mati selama produksi; worker boleh hidup.** Worker diperlukan untuk tarik SIMPUS lokal, penggabungan, dan alamat otomatis, yang semuanya tidak menyentuh ASIK. Tanpa beat, tidak ada jadwal yang berjalan sendiri, dan semua `cron_configs` di DB video tetap `enabled=false`. Ep. 1.6 menyalakan jadwal di layar, lalu skrip rekam langsung mematikannya lagi. Tombol aksi yang mengirim tugas ASIK (Baca ASIK, backfill, sync, daftarkan, jalankan sekarang) **tidak pernah diklik** di rekaman; adegannya memakai mode R. Sebelum dan sesudah setiap klip, antrean `celery` di Redis diperiksa kosong. Daftar wilayah ASIK (pemilih alamat) dibaca dari cache Redis (TTL 7 hari), jadi tidak ada permintaan ke ASIK selama cache masih ada.
 3. Progres job yang aslinya menyentuh ASIK (scrape, sync, create, langkah cron) direkam dengan **mode R**: skrip `record/putar_job.py` membuat baris job di database lokal, lalu mengirim log contoh ke kanal Redis job tersebut. Halaman progres pun bergerak seperti aslinya tanpa membuka browser ASIK. Skrip ini hidup di `video/`, bukan di kode aplikasi.
 4. Portal ASIK **tidak direkam dan tidak ditiru**. Tahap "terisi di ASIK" ditampilkan sebagai ilustrasi motion graphic bergaya netral.
 5. Semua data fiktif (§3). Akun dan kredensial uji hanya ada di file seed lokal.
@@ -212,8 +215,9 @@ Agar daftar, Analisis Konflik, Jadwal Harian, dan dashboard tidak kosong, seeder
 - **M — Motion graphic:** murni komponen Remotion (diagram alur, kartu judul, rangkuman).
 
 ### 5.3 Prasyarat lingkungan
-- ckg-ai lokal: backend :8000, frontend dev, Postgres/Redis Docker, dan migrasi `head`.
-- **SIMPUS lokal** (SIDAK-FE/BE) dengan menu CKG Bot, pasangan kunci SSO lokal, dan `ckg_pull_users.php` lokal yang memuat ID Puskesmas Sukamaju. Sertifikat `sidak.test` yang kedaluwarsa harus diperbaiki dulu.
+- ckg-ai lokal: backend :8000, frontend dev, Postgres/Redis Docker, dan migrasi `head`. Backend dan worker dijalankan dengan **database terpisah `ckg_video`** (`DATABASE_URL` di baris perintah, `.env` tidak diubah) dan `SIMPUS_API_URL=http://127.0.0.1:8001` (langsung ke SIDAK-BE, melewati sertifikat `sidak.test` yang kedaluwarsa). Data dev tidak pernah tampil di video.
+- Media (rekaman, narasi, render, file kerja) disimpan di drive SESASI: `video/public` dan `video/out` adalah symlink ke `/media/zufar/SESASI/project/sidak/ckg-bot/video/`. `video/node_modules` memakai milik `sidahub/video` lewat symlink.
+- **SIMPUS lokal** (SIDAK-FE/BE) dengan menu CKG Bot, pasangan kunci SSO lokal, dan `ckg_pull_users.php` lokal yang memuat ID Puskesmas Sukamaju. Rekaman membuka `https://sidak.test` dengan `ignoreHTTPSErrors` karena sertifikatnya kedaluwarsa. Data fiktif SIMPUS (Puskesmas Sukamaju, petugas Rina, lima pasien) ditulis ke SIMPUS lokal oleh `record/seed_simpus.py` dan bisa dihapus dengan `record/hapus_simpus.py` (disetujui 17 Desember 2026).
 - Seeder video (§3) dan snapshot per episode.
 - Node 20+, `ffmpeg`, Chrome, dan Pocket TTS.
 
@@ -223,6 +227,8 @@ Agar daftar, Analisis Konflik, Jadwal Harian, dan dashboard tidak kosong, seeder
 - Mode terang, zoom browser 100%, tanpa notifikasi.
 - Label peran di pojok layar setiap kali akun berganti (SIMPUS · Petugas → CKG Bot · Petugas → Admin).
 - Label "Data fiktif" di pojok kiri bawah selama rekaman layar tampil (§3).
+- Header SIMPUS memuat logo Kabupaten Demak yang asli (juga footer login "©2022 Dinas Kesehatan Kabupaten Demak"): selalu di-blur atau di-crop di rekaman SIMPUS.
+- Di SIMPUS, beberapa aksi membuat SIDAK-BE memanggil layanan luar (SatuSehat, BPJS PCare). Perekam memblokir `/api/(satusehat|pcare|fktp|icare|antrol|databpjs|flow/call_antrian_bpjs)`. Pasien dicari lewat **Nomor RM**, tidak pernah lewat NIK 16 digit atau tombol "Get IHS". Tombol **Batal Antrian** tidak pernah diklik.
 
 ---
 
@@ -247,9 +253,17 @@ video/
 │   ├── lib/              camera.ts, clips.ts, timeline.ts
 │   ├── episodes/ep0.tsx … ep6.tsx, faq.tsx
 │   └── theme.ts          token warna CKG Bot (biru --primary, abu kanvas), sesuai §7.16
-├── public/ (rekaman/, narasi/)   ← gitignore
-└── out/                          ← gitignore
+├── .gitignore                    hanya symlink dan rahasia seeder
+│
+│   Symlink, tidak masuk git (isi di /media/zufar/SESASI/project/sidak/ckg-bot/video/):
+├── public/ (rekaman/, narasi/)
+├── out/            hasil render
+├── tmp/            file kerja sementara, screenshot cek, storageState login
+├── snapshot-db/    pg_dump DB video per episode
+└── node_modules/   → sidahub/video/node_modules
 ```
+
+Yang masuk git hanya kode dan naskah. File `record/.akun-*.json` (password akun uji) dan `record/.dibuat-*.json` (daftar ID yang dibuat seeder) ada di folder kode tapi di-gitignore.
 
 Perintah per episode, sama seperti sidahub:
 - `npm run record:epN`

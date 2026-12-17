@@ -9,6 +9,8 @@ teknis" line — never the raw text.
 
 from __future__ import annotations
 
+import re
+
 from app.models.sync_job import SyncStatus
 from app.services import asik_login_breaker as breaker
 
@@ -32,8 +34,35 @@ _RULES: tuple[tuple[str, str], ...] = (
 )
 
 
+# Written into SyncJob.notes by app/tasks/sync.py: "<marker> <n> form: <layanan>, …"
+# — forms held back (incomplete_data) because a required field is an
+# out-of-bounds SIMPUS value that may not be default-filled (hold_fields).
+HELD_MARKER = "[HELD:out_of_range]"
+_HELD_RE = re.compile(re.escape(HELD_MARKER) + r" (\d+)")
+# Per-form note line written by the sync task: "  <kind>: <layanan> → <status> (…)".
+_INCOMPLETE_RE = re.compile(r"→ incomplete_data\b")
+
+
+def _held_reasons(notes: str | None) -> list[str]:
+    """Sentences for a successful job that left forms unsent for missing data."""
+    if not notes:
+        return []
+    m = _HELD_RE.search(notes)
+    held = int(m.group(1)) if m else 0
+    other = max(len(_INCOMPLETE_RE.findall(notes)) - held, 0)
+    out: list[str] = []
+    if held:
+        out.append(f"{held} form ditahan: nilai SIMPUS di luar batas wajar. Perbaiki di SIMPUS.")
+    if other:
+        out.append(f"{other} form belum dikirim: data wajib belum lengkap di SIMPUS.")
+    return out
+
+
 def failure_reason(
-    status: SyncStatus, error_message: str | None, forms_failed: int | None
+    status: SyncStatus,
+    error_message: str | None,
+    forms_failed: int | None,
+    notes: str | None = None,
 ) -> str | None:
     if status == SyncStatus.CANCELLED:
         return "Dibatalkan oleh admin."
@@ -43,6 +72,8 @@ def failure_reason(
             if needle in msg:
                 return reason
         return _TECHNICAL
-    if status == SyncStatus.SUCCESS and forms_failed:
-        return f"{forms_failed} form gagal diisi."
+    if status == SyncStatus.SUCCESS:
+        parts = [f"{forms_failed} form gagal diisi."] if forms_failed else []
+        parts += _held_reasons(notes)
+        return " ".join(parts) or None
     return None

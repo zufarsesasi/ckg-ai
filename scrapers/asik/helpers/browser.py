@@ -226,8 +226,12 @@ def restore_saved_auth_state(context, page: Page):
             console.print(f"  [yellow]Could not restore saved web storage: {e}[/yellow]")
 
 
-def save_auth_state(context, page: Page, base_url: str):
-    """Persist auth state into SESSION_DIR for --use-session reuse."""
+def save_auth_state(context, page: Page, base_url: str,
+                    form_origin: str = "https://form.kemkes.go.id"):
+    """Persist auth state into SESSION_DIR for --use-session reuse.
+
+    ``form_origin`` is the form host whose web storage is saved too; only the
+    offline login test points it elsewhere (a local fake)."""
     SESSION_DIR.mkdir(exist_ok=True)
 
     try:
@@ -240,7 +244,7 @@ def save_auth_state(context, page: Page, base_url: str):
     try:
         origins = [
             base_url,
-            "https://form.kemkes.go.id",
+            form_origin,
         ]
         storage = {}
         for origin in origins:

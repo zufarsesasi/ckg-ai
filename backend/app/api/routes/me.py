@@ -3,7 +3,10 @@
 Petugas are read-only everywhere else (CLAUDE.md §7.15). Three deliberate
 exceptions, all on their OWN puskesmas:
 - set / replace / clear the ASIK credential, WRITE-ONLY — no route here ever
-  returns the stored value (admins: /puskesmas/{id}/credentials/asik);
+  returns the stored value (admins: /puskesmas/{id}/credentials/asik); plus
+  "Cek kredensial" (decided 2026-12-17), the ONE ASIK action a petugas may
+  trigger: a rate-limited, login-only check, never automatic, that never trips
+  the ASIK login breaker (app/services/asik_cred_check.py);
 - the daily schedule (cron config) in plain fields — on/off, time, fill ASIK,
   register new patients (admins: /admin/puskesmas/{id}/cron-config, which also
   owns merge mode / lookback / offset / backfills / run-now / delete);
@@ -13,16 +16,23 @@ The puskesmas comes from the token's user row, never from the URL. Admin tokens
 are refused (403).
 """
 
+import json
 import logging
+import time
 import uuid
 
+import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, load_only
 
-from app.api.deps import get_current_user_id, get_db
+from app.api.deps import get_current_user_id, get_current_user_id_from_query, get_db
 from app.api.routes.cron_config import apply_cron_config_update
+from app.celery_app import celery_app
+from app.config import settings
+from app.core.rate_limit import redis_client
 from app.crud import cron_config as cron_config_crud
 from app.crud import puskesmas as crud
 from app.models.cron_config import CronConfig, CronMergeMode, CronSyncMode
@@ -37,6 +47,7 @@ from app.schemas.puskesmas import (
     AsikDefaultAlamat,
     CredIn,
 )
+from app.services import asik_cred_check as cred_check
 from app.services import asik_login_breaker as breaker
 from app.services.asik_alamat_resolver import resolve as resolve_alamat
 
@@ -60,11 +71,17 @@ def _staff_puskesmas(db: Session, user_id: uuid.UUID) -> tuple[uuid.UUID, str]:
     return puskesmas_id, (full_name or username or str(user_id))
 
 
-def _status(db: Session, puskesmas_id: uuid.UUID) -> AsikCredStatus:
+def _status_row(db: Session, puskesmas_id: uuid.UUID) -> dict:
     row = breaker.status_row(db, puskesmas_id)
     if row is None:  # soft-deleted between the two reads
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Akun tidak terhubung ke puskesmas.")
-    return AsikCredStatus(**row)
+    return row
+
+
+def _status(db: Session, puskesmas_id: uuid.UUID) -> AsikCredStatus:
+    row = _status_row(db, puskesmas_id)
+    last = cred_check.public_state(cred_check.read_state(redis_client(), puskesmas_id))
+    return AsikCredStatus(**row, last_check=last)
 
 
 def _load_for_write(db: Session, puskesmas_id: uuid.UUID) -> Puskesmas:
@@ -109,6 +126,121 @@ def clear_my_asik_credential(
     obj = _load_for_write(db, puskesmas_id)
     crud.clear_cred(db, obj, "asik", updated_by=label)
     return _status(db, puskesmas_id)
+
+
+# ─────────────────────── credential check ("Cek kredensial") ──────────────────
+
+
+@router.post("/puskesmas/asik-credential/check", response_model=AsikCredStatus)
+def start_my_asik_credential_check(
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+) -> AsikCredStatus:
+    """Start one login-only ASIK check of the stored credential. Guards in
+    this order (the rate-limit slot is taken last, so a refusal never burns
+    it): no credential, paused, already running, 1 per 5 min per puskesmas."""
+    puskesmas_id, label = _staff_puskesmas(db, user_id)
+    row = _status_row(db, puskesmas_id)
+    if not row["has_credential"]:
+        raise HTTPException(status.HTTP_409_CONFLICT, cred_check.MSG_NO_CRED)
+    if row["paused_at"] is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, cred_check.MSG_PAUSED)
+    rc = redis_client()
+    current = cred_check.read_state(rc, puskesmas_id)
+    if current is not None and current["status"] == cred_check.RUNNING:
+        raise HTTPException(status.HTTP_409_CONFLICT, cred_check.MSG_ALREADY_RUNNING)
+    rate_key = cred_check.rate_key(puskesmas_id)
+    if not rc.set(rate_key, "1", nx=True, ex=cred_check.RATE_LIMIT_SECONDS):
+        ttl = rc.ttl(rate_key)
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            cred_check.msg_rate_limited(ttl if ttl and ttl > 0 else cred_check.RATE_LIMIT_SECONDS),
+        )
+    check_id = uuid.uuid4().hex
+    state = {
+        "check_id": check_id, "status": cred_check.RUNNING, "message": cred_check.MSG_RUNNING,
+        "checked_at": cred_check.now_iso(), "checked_by": label,
+    }
+    state_key = cred_check.state_key(puskesmas_id)
+    rc.set(state_key, json.dumps(state), ex=cred_check.RUNNING_TTL_SECONDS)
+    try:
+        celery_app.send_task(
+            "asik_cred.check",
+            args=[str(puskesmas_id), check_id, label],
+            expires=cred_check.TASK_EXPIRES_SECONDS,
+        )
+    except Exception as exc:
+        logger.warning("failed to enqueue credential check: %s", exc)
+        rc.delete(state_key, rate_key)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Pengecekan belum bisa dimulai. Coba lagi nanti."
+        ) from exc
+    return AsikCredStatus(**row, last_check=cred_check.public_state(state))
+
+
+@router.get("/puskesmas/asik-credential/check/stream")
+async def stream_my_asik_credential_check(
+    user_id: uuid.UUID = Depends(get_current_user_id_from_query),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """SSE: ``event: state`` frames carrying the AsikCredCheck JSON (or null).
+    Sends the current state at once and closes on a terminal one."""
+    puskesmas_id, _ = _staff_puskesmas(db, user_id)
+    chan = cred_check.stream_chan(puskesmas_id)
+    key = cred_check.state_key(puskesmas_id)
+
+    def frame(state: dict | None) -> str:
+        return f"event: state\ndata: {json.dumps(state)}\n\n"
+
+    async def event_gen():
+        KEEPALIVE_S = 15.0
+        client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+        try:
+            pubsub = client.pubsub()
+            # Subscribe BEFORE reading the state: a verdict published in
+            # between is then still delivered.
+            await pubsub.subscribe(chan)
+            try:
+                state = cred_check.public_state(cred_check.parse_state(await client.get(key)))
+                yield frame(state)
+                if state is None or state["status"] in cred_check.TERMINAL:
+                    return
+                last = time.monotonic()
+                while True:
+                    msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+                    if msg is not None and isinstance(msg.get("data"), str):
+                        try:
+                            state = json.loads(msg["data"])
+                        except ValueError:
+                            state = None
+                        if isinstance(state, dict) and state.get("status") in cred_check.TERMINAL:
+                            yield frame(state)
+                            return
+                    now = time.monotonic()
+                    if now - last >= KEEPALIVE_S:
+                        last = now
+                        # Re-read (Redis, not Postgres): a missed publish, or a
+                        # "running" that expired because the task was dropped.
+                        state = cred_check.public_state(
+                            cred_check.parse_state(await client.get(key))
+                        )
+                        if state is None:
+                            yield frame({
+                                "status": cred_check.FAILED, "message": cred_check.MSG_LOST,
+                                "checked_at": cred_check.now_iso(), "checked_by": None,
+                            })
+                            return
+                        if state["status"] in cred_check.TERMINAL:
+                            yield frame(state)
+                            return
+                        yield ": keepalive\n\n"
+            finally:
+                await pubsub.unsubscribe(chan)
+                await pubsub.close()
+        finally:
+            await client.aclose()
+
+    return StreamingResponse(event_gen(), media_type="text/event-stream")
 
 
 # ─────────────────────────── schedule (jadwal) ───────────────────────────────

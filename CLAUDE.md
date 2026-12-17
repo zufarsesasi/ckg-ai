@@ -332,7 +332,10 @@ login page (see "Petugas sign in only via SIMPUS" below).
   (provinsi/kota by code, kecamatan/kelurahan by code else normalized name —
   SIMPUS kecamatan may be a 7-digit BPS code) and saves **only a full 4-level
   match, never over an existing value**. A partial match is only offered to
-  petugas as `saran`. No ASIK call in the SSO request path.
+  petugas as `saran`. No ASIK call in the SSO request path, and the resolver
+  reads ASIK's lists from the picker's Redis index (`list_locations`, 7-day
+  TTL) — never a live search per level (decided 2026-12-17). Only a cold index
+  downloads the level once, exactly as the picker does.
 - **ASIK login breaker** (`app/services/asik_login_breaker.py`): the scraper's
   login loop prints `ASIK_LOGIN_EXHAUSTED` when it gives up — after 20
   attempts, or **at once** when ASIK's dialog says "Email atau kata sandi Anda
@@ -539,6 +542,10 @@ The merge (`backend/app/tasks/merge.py`) is **backend-deterministic**, not LLM-d
   **lookback** window (default 3 days); `pull_due` re-pulls 7 days, so an older
   correction is reset but waits for a backfill. A converter change alters every
   hash → one re-merge/re-sync of the pulled window.
+  The reset misses a patient CREATE registered with a held form whose SIMPUS
+  value is fixed before the row turns MATCHED (the cron pulls SIMPUS before it
+  reads ASIK). So the merge also clears `asik_synced_at` whenever a field in the
+  old `implausible_fields` is no longer flagged (`_released_hold`, test-pinned).
 - With the LLM on, the LLM is given `(converted-source, raw ASIK)` and emits items **only for both-filled
   fields it must judge for conflict**. Patient identity is **withheld from the LLM**:
   `_strip_identitas_for_llm` trims `identitas_pasien` to `Jenis Kelamin` / `Tanggal Lahir`

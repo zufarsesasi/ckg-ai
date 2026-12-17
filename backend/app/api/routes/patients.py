@@ -20,7 +20,9 @@ from app.models.patient import MatchStatus, Patient
 from app.models.scrape_job import ScrapeKind
 from app.schemas.patient import AsikPreviewOut, PatientDecryptedOut, PatientOut
 from app.services.epus_to_asik import epus_to_asik
+from app.services.plausibility import flag_out_of_range
 from app.services.simpus_to_asik import simpus_to_asik
+from app.tasks.merge import _age_years
 
 router = APIRouter(prefix="/patients", tags=["patients"])
 
@@ -221,6 +223,7 @@ def asik_preview(
         select(Patient)
         .options(load_only(
             Patient.id, Patient.puskesmas_id, Patient.scraped_epus_data,
+            Patient.birth_date, Patient.filter_date,
         ))
         .where(Patient.id == id)
     )
@@ -236,9 +239,13 @@ def asik_preview(
         )
     enforce_decrypt_rate_limit(principal.id, id)
     if simpus_blob is not None:
-        return AsikPreviewOut(id=obj.id, forms=simpus_to_asik(decrypt_json(simpus_blob)))
-    epus = crud.decrypt_field(obj, ScrapeKind.EPUS)
-    return AsikPreviewOut(id=obj.id, forms=epus_to_asik(epus or {}))
+        forms = simpus_to_asik(decrypt_json(simpus_blob))
+    else:
+        forms = epus_to_asik(crud.decrypt_field(obj, ScrapeKind.EPUS) or {})
+    # Same numeric bounds as the merge / CREATE step: an impossible value is
+    # never sent to ASIK, so the preview must not show it as a value to fill.
+    out_of_range = flag_out_of_range(forms, _age_years(obj.birth_date, obj.filter_date))
+    return AsikPreviewOut(id=obj.id, forms=forms, out_of_range=out_of_range)
 
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)

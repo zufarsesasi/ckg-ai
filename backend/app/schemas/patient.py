@@ -61,6 +61,18 @@ class PatientDecryptedOut(BaseModel):
     updated_at: datetime
 
 
+class AsikPreviewOutOfRange(BaseModel):
+    """A converted value outside its field's numeric bounds: blanked in
+    ``forms`` (never sent to ASIK) and listed here so the preview can say so."""
+
+    form: str
+    field: str
+    value: Any
+    lo: float
+    hi: float
+
+
 class AsikPreviewOut(BaseModel):
     id: uuid.UUID
     forms: dict[str, dict[str, Any]]
+    out_of_range: list[AsikPreviewOutOfRange] = []

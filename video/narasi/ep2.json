@@ -1,0 +1,286 @@
+[
+  {
+    "id": "e2-00",
+    "text": "Episode dua. Petugas cukup mencatat satu kali di SIMPUS, lalu CKG Bot yang mengisi ASIK."
+  },
+  {
+    "id": "fiktif",
+    "text": "Semua data dalam video ini fiktif dan hanya untuk contoh."
+  },
+  {
+    "id": "e2-01",
+    "text": "Pekan CKG di Puskesmas Sukamaju. Perawat Siti mencatat pemeriksaan warga di SIMPUS, seperti biasa."
+  },
+  {
+    "id": "e2-01b",
+    "text": "Hari ini lima warga diperiksa. Siti mencatat semuanya satu kali saja, di SIMPUS."
+  },
+  {
+    "id": "e2-02",
+    "text": "Siti masuk ke SIMPUS dengan akunnya sendiri."
+  },
+  {
+    "id": "e2-03",
+    "text": "Buka menu Pendaftaran, lalu ketik nomor rekam medis pasien."
+  },
+  {
+    "id": "e2-04",
+    "text": "Data Bapak Darmawan muncul. Pilih Poli Umum dan jadwal dokternya."
+  },
+  {
+    "id": "e2-05",
+    "text": "Centang Cek Kesehatan Gratis. Hanya kunjungan bercentang ini yang dibaca CKG Bot."
+  },
+  {
+    "id": "e2-06",
+    "text": "Klik Simpan. Darmawan masuk antrean."
+  },
+  {
+    "id": "e2-07",
+    "text": "Buka Data Antrian, pilih Darmawan, lalu klik Proses Antrian."
+  },
+  {
+    "id": "e2-08",
+    "text": "Skrining ILP diisi seperti biasa. Di contoh ini, kita langsung ke Anamnesis."
+  },
+  {
+    "id": "e2-09",
+    "text": "Pilih petugas dan kesadaran, lalu isi keluhan dan anamnesa."
+  },
+  {
+    "id": "e2-10",
+    "text": "Isi tanda vital, termasuk tekanan darah, tinggi badan, dan berat badan."
+  },
+  {
+    "id": "e2-11",
+    "text": "Klik Simpan, lalu Ke Kunjungan."
+  },
+  {
+    "id": "e2-12",
+    "text": "Di halaman Detail Kunjungan, isi lingkar perut."
+  },
+  {
+    "id": "e2-13",
+    "text": "Tambahkan diagnosis Z00.0, pemeriksaan kesehatan umum."
+  },
+  {
+    "id": "e2-14",
+    "text": "Lengkapi isian wajib lainnya, seperti jenis perawatan dan status pulang. Lalu klik Kirim."
+  },
+  {
+    "id": "e2-15",
+    "text": "Selesai. Kunjungan Darmawan tersimpan, dan ditandai sebagai kunjungan CKG."
+  },
+  {
+    "id": "e2-16",
+    "text": "Empat pasien lainnya dicatat dengan cara yang sama."
+  },
+  {
+    "id": "e2-17",
+    "text": "Ibu Sumarni, tinggi badannya 158 sentimeter. Lalu Fajar, yang belum pernah terdaftar di ASIK."
+  },
+  {
+    "id": "e2-18",
+    "text": "Pada Ibu Lestari dan Bapak Hendra, berat badannya salah ketik: enam dan tujuh kilogram."
+  },
+  {
+    "id": "e2-19",
+    "text": "SIMPUS menerimanya tanpa peringatan. Akibatnya kita bahas di episode berikutnya."
+  },
+  {
+    "id": "e2-20",
+    "text": "Malam harinya, jadwal otomatis yang disiapkan Rina berjalan sendiri."
+  },
+  {
+    "id": "e2-21",
+    "text": "Pertama, CKG Bot menarik lima kunjungan CKG tadi dari SIMPUS."
+  },
+  {
+    "id": "e2-22",
+    "text": "Lalu membaca pasien yang sudah ada di ASIK pada tanggal itu."
+  },
+  {
+    "id": "e2-23",
+    "text": "Kedua data digabungkan. Pasien dicocokkan lewat NIK dan tanggal kunjungan."
+  },
+  {
+    "id": "e2-24",
+    "text": "Pasien yang sudah ada di ASIK, diisi pemeriksaannya."
+  },
+  {
+    "id": "e2-25",
+    "text": "Pasien yang belum ada di ASIK, didaftarkan sebagai pasien baru, lalu diisi."
+  },
+  {
+    "id": "e2-26",
+    "text": "Tidak ada yang perlu membuka komputer. Semuanya berjalan otomatis."
+  },
+  {
+    "id": "e2-27",
+    "text": "Esok paginya, Rina membuka CKG Bot dari menu di SIMPUS."
+  },
+  {
+    "id": "e2-28",
+    "text": "Halaman Pasien CKG langsung terbuka."
+  },
+  {
+    "id": "e2-29",
+    "text": "Pilih tanggal kunjungan di filter Tanggal."
+  },
+  {
+    "id": "e2-30",
+    "text": "Ada enam pasien. Lima dari SIMPUS, dan satu yang hanya ada di ASIK."
+  },
+  {
+    "id": "e2-31",
+    "text": "Kolom Status menunjukkan hasil pencocokan."
+  },
+  {
+    "id": "e2-31b",
+    "text": "Cocok: pasien ada di SIMPUS dan di ASIK."
+  },
+  {
+    "id": "e2-31c",
+    "text": "Hanya SIMPUS: pada tanggal itu, pasien belum ada di ASIK."
+  },
+  {
+    "id": "e2-31d",
+    "text": "Hanya ASIK: pasien ada di ASIK, tetapi kunjungan CKG-nya tidak ada di SIMPUS."
+  },
+  {
+    "id": "e2-32",
+    "text": "Label Tergabung berarti data SIMPUS dan ASIK pasien itu sudah digabungkan."
+  },
+  {
+    "id": "e2-33",
+    "text": "Label kuning Di luar batas wajar, dan banner di atas, kita bahas di episode berikutnya."
+  },
+  {
+    "id": "e2-34",
+    "text": "Pakai filter Status untuk menampilkan satu jenis saja. Misalnya, Cocok."
+  },
+  {
+    "id": "e2-35",
+    "text": "Filter Penggabungan dan Umur bekerja dengan cara yang sama."
+  },
+  {
+    "id": "e2-36",
+    "text": "Klik Buka pada Bapak Darmawan."
+  },
+  {
+    "id": "e2-37",
+    "text": "Halaman detail menampilkan hasil gabungan data ASIK dan SIMPUS."
+  },
+  {
+    "id": "e2-38",
+    "text": "Di atas, ada jumlah isian yang sesuai, terisi salah satu, dan berbeda."
+  },
+  {
+    "id": "e2-39",
+    "text": "Identitas pasien diambil dari ASIK. Untuk data diri, ASIK yang menjadi acuan."
+  },
+  {
+    "id": "e2-40",
+    "text": "Isian pemeriksaan, seperti tekanan darah dan berat badan, diambil dari SIMPUS."
+  },
+  {
+    "id": "e2-41",
+    "text": "Garis hijau di kiri baris berarti nilainya sama di kedua sumber."
+  },
+  {
+    "id": "e2-42",
+    "text": "Garis kuning berarti isian itu hanya ada di salah satu sumber."
+  },
+  {
+    "id": "e2-43",
+    "text": "Baris merah berarti nilainya berbeda. Untuk Darmawan, tidak ada."
+  },
+  {
+    "id": "e2-44",
+    "text": "Klik satu baris untuk membandingkan nilainya."
+  },
+  {
+    "id": "e2-45",
+    "text": "Kiri nilai di ASIK, kanan nilai di SIMPUS."
+  },
+  {
+    "id": "e2-46",
+    "text": "Klik Kembali. Filter yang tadi dipilih masih tersimpan."
+  },
+  {
+    "id": "e2-47",
+    "text": "Sekarang, pilih status Hanya SIMPUS."
+  },
+  {
+    "id": "e2-48",
+    "text": "Fajar dan Lestari belum pernah terdaftar di ASIK."
+  },
+  {
+    "id": "e2-49",
+    "text": "Karena kunjungannya ditandai CKG, CKG Bot mendaftarkan mereka ke ASIK sebagai pasien baru."
+  },
+  {
+    "id": "e2-50",
+    "text": "Alamat domisilinya memakai alamat default yang disiapkan Rina di episode satu."
+  },
+  {
+    "id": "e2-51",
+    "text": "Buka Fajar. Tab SIMPUS ke ASIK menunjukkan isian SIMPUS dalam bentuk formulir ASIK."
+  },
+  {
+    "id": "e2-52",
+    "text": "Statusnya masih Hanya SIMPUS. Status itu berubah menjadi Cocok setelah CKG Bot membaca ASIK lagi."
+  },
+  {
+    "id": "e2-53",
+    "text": "Kembali, lalu pilih status Hanya ASIK. Ada Ibu Wati."
+  },
+  {
+    "id": "e2-54",
+    "text": "Wati terdaftar CKG di ASIK, tetapi kunjungan CKG-nya tidak ada di SIMPUS pada tanggal itu."
+  },
+  {
+    "id": "e2-55",
+    "text": "CKG Bot tidak mengisi apa pun untuk Wati."
+  },
+  {
+    "id": "e2-56",
+    "text": "Kalau Wati sudah diperiksa, buka kunjungannya di SIMPUS dan nyalakan tanda Kunjungan CKG."
+  },
+  {
+    "id": "e2-57",
+    "text": "Jadwal berikutnya akan mencocokkannya. Kalau Wati belum datang, tidak perlu tindakan apa pun."
+  },
+  {
+    "id": "e2-58",
+    "text": "Terakhir, buka Jobs, lalu Progress Sync."
+  },
+  {
+    "id": "e2-59",
+    "text": "Ini riwayat pengisian ASIK untuk puskesmas Anda. Satu baris untuk setiap pasien."
+  },
+  {
+    "id": "e2-60",
+    "text": "Darmawan, Sumarni, dan Hendra diisi. Fajar dan Lestari didaftarkan dulu, lalu diisi."
+  },
+  {
+    "id": "e2-61",
+    "text": "Statusnya Berhasil. Pemicunya Otomatis, artinya dijalankan oleh jadwal."
+  },
+  {
+    "id": "e2-62",
+    "text": "Kolom Form terisi menunjukkan berapa formulir yang berhasil dikirim ke ASIK."
+  },
+  {
+    "id": "e2-63",
+    "text": "Pada Lestari, satu formulir tertahan. Ini juga kita bahas di episode berikutnya."
+  },
+  {
+    "id": "e2-64",
+    "text": "Bila ada yang gagal, kolom Keterangan menjelaskan sebabnya."
+  },
+  {
+    "id": "e2-65",
+    "text": "Itulah alurnya. Catat sekali di SIMPUS, dan CKG Bot yang mengisi ASIK. Di episode berikutnya, kita bahas konflik dan nilai di luar batas wajar."
+  }
+]

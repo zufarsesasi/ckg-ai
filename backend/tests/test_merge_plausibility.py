@@ -489,3 +489,58 @@ def test_still_out_of_range_keeps_the_sync_stamp(db_conn, monkeypatch):
     )
     assert implausible == held
     assert synced is not None
+
+
+# ── SIMPUS → ASIK preview shows what will really be sent ────────────────────
+
+def test_flag_out_of_range_keeps_form_and_value():
+    from app.services.plausibility import flag_out_of_range
+
+    conv = {FORM: {"Berat Badan (Kg)": 6, "Tinggi Badan": 160}, "x": None}
+    flags = flag_out_of_range(conv, age=40)
+    assert conv[FORM] == {"Berat Badan (Kg)": None, "Tinggi Badan": 160}
+    assert flags == [
+        {"form": FORM, "field": "Berat Badan (Kg)", "value": 6, "lo": 20, "hi": 300}
+    ]
+
+
+def test_asik_preview_blanks_and_lists_out_of_range_values(monkeypatch):
+    # The route itself, not just the helper: a preview showing an impossible
+    # value as one to fill would contradict what sync / CREATE send (§12.3).
+    from types import SimpleNamespace
+
+    from app.api.deps import Principal
+    from app.api.routes import patients as routes
+
+    pid, pk = uuid.uuid4(), uuid.uuid4()
+    obj = SimpleNamespace(
+        id=pid, puskesmas_id=pk, scraped_epus_data=None,
+        birth_date=date(1980, 1, 1), filter_date=date(2026, 12, 1),
+    )
+    db = SimpleNamespace(scalar=lambda stmt: obj)
+    monkeypatch.setattr(routes.simpus_visit_crud, "blobs_for_patients", lambda db, ids: {pid: b"x"})
+    monkeypatch.setattr(routes, "decrypt_json", lambda blob: {})
+    monkeypatch.setattr(routes, "enforce_decrypt_rate_limit", lambda *a: None)
+    monkeypatch.setattr(
+        routes, "simpus_to_asik",
+        lambda simpus: {FORM: {"Berat Badan (Kg)": 6, "Tinggi Badan": 160}},
+    )
+    out = routes.asik_preview(
+        pid, db=db, principal=Principal(typ="user", id=uuid.uuid4(), puskesmas_id=pk)
+    )
+    assert out.forms[FORM] == {"Berat Badan (Kg)": None, "Tinggi Badan": 160}
+    assert [(o.form, o.field, o.value, o.lo, o.hi) for o in out.out_of_range] == [
+        (FORM, "Berat Badan (Kg)", 6, 20, 300)
+    ]
+
+
+def test_merge_reasoning_names_simpus_not_epuskesmas():
+    # SIMPUS is the only source since 2026-12-14 (CLAUDE.md §10).
+    texts = [v for k, v in vars(merge_mod).items() if k.startswith("_REASONING_")]
+    assert len(texts) >= 10
+    assert not [t for t in texts if "ePuskesmas" in t or "is_same_answer" in t]
+    merged = {"sections": {"gizi": [{
+        "merged_key": "Berat Badan (Kg)", "epus_value": 6, "asik_value": None,
+    }]}}
+    _apply_plausibility(merged, 40)
+    assert merged["sections"]["gizi"][0]["reasoning"].startswith("Nilai SIMPUS (6)")

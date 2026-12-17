@@ -5,6 +5,7 @@ guard holds at the boundary. No DB needed; Redis is faked where touched.
 """
 
 import os
+import re
 from datetime import date, timedelta
 from types import SimpleNamespace
 
@@ -510,12 +511,14 @@ def test_prod_surface_is_read_only_or_cache_clear():
 # puskesmas credentials) is internal-admin only via get_internal_admin_principal.
 # Deliberate exceptions (_USER_WRITE_EXCEPTIONS), OWN puskesmas only, via /me:
 # set / clear — write-only — the ASIK credential, set the daily schedule, and
-# set the ASIK default alamat.
+# set the ASIK default alamat; plus the ONE ASIK action a user may trigger, the
+# rate-limited credential check (_USER_ASIK_ACTIONS, decided 2026-12-17).
 _USER_DATA_DEPS = {
     deps.get_principal,
     deps.get_principal_from_query,
     deps.get_dashboard_principal,
     deps.get_current_user_id,
+    deps.get_current_user_id_from_query,
 }
 
 # The COMPLETE set a user token may reach (each handler also scopes the user to
@@ -548,6 +551,10 @@ _EXPECTED_USER_SURFACE = {
     "GET /me/puskesmas/asik-credential",
     "PUT /me/puskesmas/asik-credential",
     "DELETE /me/puskesmas/asik-credential",
+    # Petugas "Cek kredensial": login-only ASIK check of their own puskesmas'
+    # credential, rate-limited, never automatic (decided 2026-12-17) + its SSE.
+    "POST /me/puskesmas/asik-credential/check",
+    "GET /me/puskesmas/asik-credential/check/stream",
     # Petugas own-puskesmas schedule in plain fields (decided 2026-12-15).
     "GET /me/puskesmas/jadwal",
     "PUT /me/puskesmas/jadwal",
@@ -563,35 +570,128 @@ _EXPECTED_USER_SURFACE = {
 _USER_WRITE_EXCEPTIONS = {
     "PUT /me/puskesmas/asik-credential",
     "DELETE /me/puskesmas/asik-credential",
+    "POST /me/puskesmas/asik-credential/check",
     "PUT /me/puskesmas/jadwal",
     "PUT /me/puskesmas/alamat-default",
 }
 
+# Every task a user-reachable route may enqueue, per route. A petugas may
+# trigger exactly ONE kind of ASIK action — the rate-limited credential check
+# (CLAUDE.md §7.15); no scrape / sync / create / run-now / backfill. The
+# conflict-report recompute reads our own DB only (no ASIK). A new entry here
+# needs an explicit decision.
+_USER_ENQUEUES = {
+    "POST /me/puskesmas/asik-credential/check": {"asik_cred.check"},
+    "GET /merge-conflicts/summary": {"report.warm_one"},
+    "DELETE /merge-conflicts/cache": {"report.warm_one"},
+}
+_USER_ASIK_ACTIONS = {"POST /me/puskesmas/asik-credential/check"}
 
-def _user_reachable_surface() -> set[str]:
-    surface: set[str] = set()
-    for path, route, router_deps in _api_routes(app.routes):
-        if (_dep_calls(route.dependant) | router_deps) & _USER_DATA_DEPS:
-            for m in route.methods:
-                if m in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
-                    surface.add(f"{m} {path}")
-    return surface
+_ENQUEUE_RE = re.compile(r"send_task\(|\.delay\(|\.apply_async\(|\.s\(|\.si\(")
+_SEND_TASK_NAME_RE = re.compile(r'send_task\(\s*"([^"]+)"')
 
 
-def test_user_token_surface_is_exactly_the_allowlist():
-    assert _user_reachable_surface() == _EXPECTED_USER_SURFACE
+def _reachable_app_sources(fn, seen: set | None = None) -> list[str]:
+    """Source of fn plus every app.* function it names (transitively, via its
+    globals), so an enqueue moved into a helper is still seen."""
+    import inspect
+    import types
+
+    seen = set() if seen is None else seen
+    fn = inspect.unwrap(fn)
+    if fn in seen or not isinstance(fn, types.FunctionType):
+        return []
+    if not (fn.__module__ or "").startswith("app."):
+        return []
+    seen.add(fn)
+    out = [inspect.getsource(fn)]
+    for name in fn.__code__.co_names:
+        target = fn.__globals__.get(name)
+        if isinstance(target, types.FunctionType):
+            out += _reachable_app_sources(target, seen)
+    return out
 
 
-def test_user_surface_is_read_only_or_cache_clear():
-    # Same rule as prod: only GETs, DELETE on derived /cache keys, and the
-    # read-only POSTs (PII in the body, nothing mutated).
+def test_user_surface_enqueues_only_the_credential_check():
+    # A user token may start exactly the background tasks pinned in
+    # _USER_ENQUEUES — the only ASIK one being the rate-limited credential
+    # check. Any other user-reachable route that enqueues work (an ASIK scrape /
+    # sync / create, a run-now, ...) fails here, even via a helper it calls.
+    endpoints = {}
+    for path, route, _router_deps in _api_routes(app.routes):
+        for m in route.methods:
+            endpoints[f"{m} {path}"] = route.endpoint
+    found = {}
     for entry in _user_reachable_surface():
-        if entry in _PROD_WRITE_EXCEPTIONS or entry in _USER_WRITE_EXCEPTIONS:
-            continue
-        method, path = entry.split(" ", 1)
-        assert method in {"GET", "DELETE"}, f"user can mutate via {entry}"
-        if method == "DELETE":
-            assert path.endswith("/cache"), f"user DELETE on real resource: {entry}"
+        src = "\n".join(_reachable_app_sources(endpoints[entry]))
+        if _ENQUEUE_RE.search(src):
+            # Every enqueue must name its task literally, so it can be pinned.
+            names = set(_SEND_TASK_NAME_RE.findall(src))
+            assert names and len(_ENQUEUE_RE.findall(src)) == len(
+                _SEND_TASK_NAME_RE.findall(src)
+            ), f"{entry}: enqueue without a literal send_task name"
+            found[entry] = names
+    assert found == _USER_ENQUEUES
+    asik_routes = {e for e, names in found.items() if any(n != "report.warm_one" for n in names)}
+    assert asik_routes == _USER_ASIK_ACTIONS
+    assert _USER_ASIK_ACTIONS <= _USER_WRITE_EXCEPTIONS
+
+
+def test_credential_check_is_rate_limited_and_own_puskesmas_only(monkeypatch):
+    # Offline (no DB / Redis): the start route takes the puskesmas from the
+    # user row only (no id parameter), refuses a second start within the window
+    # with 429, and enqueues for that puskesmas alone.
+    import inspect
+
+    from app.api.routes import me as _me
+
+    params = inspect.signature(_me.start_my_asik_credential_check).parameters
+    assert set(params) == {"user_id", "db"}
+
+    class _Redis:
+        def __init__(self):
+            self.kv: dict[str, str] = {}
+
+        def get(self, k):
+            return self.kv.get(k)
+
+        def set(self, k, v, nx=False, ex=None):
+            if nx and k in self.kv:
+                return None
+            self.kv[k] = v
+            return True
+
+        def ttl(self, k):
+            return 240
+
+        def delete(self, *ks):
+            for k in ks:
+                self.kv.pop(k, None)
+
+    own = _uuid.uuid4()
+    fake = _Redis()
+    sent: list = []
+    row = {
+        "puskesmas_id": own, "puskesmas_name": "P", "has_credential": True,
+        "updated_at": None, "updated_by": None, "login_failures": 0,
+        "paused_at": None, "pause_reason": None,
+    }
+    monkeypatch.setattr(_me, "_staff_puskesmas", lambda db, uid: (own, "Petugas"))
+    monkeypatch.setattr(_me, "_status_row", lambda db, pid: dict(row))
+    monkeypatch.setattr(_me, "redis_client", lambda: fake)
+    monkeypatch.setattr(
+        _me.celery_app, "send_task", lambda name, args, **kw: sent.append((name, args, kw))
+    )
+    out = _me.start_my_asik_credential_check(user_id=_uuid.uuid4(), db=None)
+    assert out.last_check.status == "running"
+    assert [(n, a[0]) for n, a, _ in sent] == [("asik_cred.check", str(own))]
+    # the verdict arrives (no longer running) — still inside the 5-minute window
+    fake.kv.pop(f"asik_cred_check:{own}:state")
+    with pytest.raises(HTTPException) as ei:
+        _me.start_my_asik_credential_check(user_id=_uuid.uuid4(), db=None)
+    assert ei.value.status_code == 429
+    assert ei.value.detail == "Kredensial baru saja dicek. Coba lagi dalam 4 menit."
+    assert len(sent) == 1
 
 
 def test_action_endpoints_require_internal_admin():

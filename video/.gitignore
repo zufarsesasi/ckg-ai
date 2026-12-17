@@ -1,0 +1,17 @@
+# Masuk git: kode dan naskah (src/, record/*.mjs|*.py, narasi/*.json,
+# package.json, remotion.config.ts, tsconfig.json, README.md, rancangan-*.md).
+#
+# Tidak masuk git: symlink ke tempat lain. Tanpa garis miring di akhir, supaya
+# pola juga cocok dengan symlink (pola "public/" tidak cocok dengan symlink).
+node_modules
+public
+out
+tmp
+snapshot-db
+
+# Rahasia lokal dari seeder: password akun uji dan daftar ID yang dibuat.
+record/.akun-*.json
+record/.dibuat-*.json
+
+__pycache__
+*.pyc

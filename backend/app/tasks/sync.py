@@ -38,6 +38,7 @@ from app.models.sync_job import SyncJob, SyncStatus
 from app.services import asik_login_breaker as breaker
 from app.services.asik_defaults import build_default_values_map, normalize_label
 from app.services.epus_to_asik import epus_to_asik
+from app.services.sync_failure_reason import HELD_MARKER
 from app.tasks.merge import _values_equal
 from app.tasks.scrape import (
     STDOUT_DRAIN_JOIN_TIMEOUT_SECONDS,
@@ -194,6 +195,23 @@ def _build_config(
 def _held_labels(implausible_fields: list | None) -> list[str]:
     """Field labels from ``patients.implausible_fields`` ([{field, lo, hi}])."""
     return [f["field"] for f in implausible_fields or [] if isinstance(f, dict) and f.get("field")]
+
+
+def _held_forms(forms: list[dict], hold_fields: list[str] | None) -> list[str]:
+    """Layanan of every ``incomplete_data`` form whose unfilled required labels
+    (the runner's ``error``) include a held label — i.e. the form was held back
+    because an out-of-bounds value may not be default-filled."""
+    held = [normalize_label(f) for f in hold_fields or []]
+    if not held:
+        return []
+    out: list[str] = []
+    for f in forms:
+        if f.get("status") != "incomplete_data":
+            continue
+        err = normalize_label(f.get("error") or "")
+        if any(h and h in err for h in held):
+            out.append(str(f.get("layanan") or f.get("kind") or "?"))
+    return out
 
 
 def _count_merged_forms(merged: Any) -> int:
@@ -551,6 +569,15 @@ def _execute_sync(
                 notes_lines.append(f"Patient NIK {patient.nik} not found on ASIK")
             else:
                 notes_lines.append(f"Patient found in tab: {output.get('patient_tab')}")
+                # Forms held back because a required field is a held (out-of-
+                # bounds) value: the staff reason reads this marker
+                # (app/services/sync_failure_reason.py). Kept near the top so
+                # the 4000-char cut never drops it.
+                held_forms = _held_forms(forms, hold_fields)
+                if held_forms:
+                    notes_lines.append(
+                        f"{HELD_MARKER} {len(held_forms)} form: {', '.join(held_forms)}"
+                    )
                 # Shadow measurement for PRUNE_UNCHANGED_FORMS: how many forms
                 # ASIK already fully agrees with. This is the number that decides
                 # whether turning pruning on is worth it, and it is only knowable

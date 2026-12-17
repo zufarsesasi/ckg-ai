@@ -6,9 +6,11 @@ from sqlalchemy import func, or_
 from sqlalchemy import update as sa_update
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import redis_client
 from app.core.security import decrypt_cred, encrypt_cred
 from app.models.puskesmas import Puskesmas
 from app.schemas.puskesmas import CredIn, PuskesmasCreate, PuskesmasUpdate
+from app.services import asik_cred_check as cred_check
 from app.services import asik_login_breaker as breaker
 
 CredKind = Literal["epus", "asik"]
@@ -109,6 +111,8 @@ def _write_cred(
     # Drop the saved ASIK browser session so the next run logs in with the NEW
     # credential (a wrong new password must not hide behind the old session).
     breaker.invalidate_session(puskesmas_id)
+    # The last "Cek kredensial" verdict described the old credential.
+    cred_check.forget(redis_client(), puskesmas_id)
 
 
 def set_cred(

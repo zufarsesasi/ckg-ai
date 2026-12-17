@@ -1,0 +1,23 @@
+{
+  "name": "ckgbot-video",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "narasi": "python3 record/buat_narasi.py",
+    "studio": "TMPDIR=/media/zufar/SESASI/project/sidak/ckg-bot/video/tmp remotion studio src/index.ts",
+    "render": "node record/render.mjs",
+    "typecheck": "tsc --noEmit",
+    "record:ep1": "node record/ep1.mjs"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.549",
+    "@remotion/google-fonts": "^4.0.549",
+    "@types/react": "^19.3.3",
+    "lucide-react": "^1.89.0",
+    "playwright-core": "^1.65.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.549",
+    "typescript": "^7.0.2"
+  }
+}

@@ -118,6 +118,16 @@ def get_current_user_id(
     return uuid.UUID(payload["sub"])
 
 
+def get_current_user_id_from_query(
+    token: str = Query(..., description="JWT access token (for SSE/EventSource clients)"),
+) -> uuid.UUID:
+    """SSE/EventSource variant of get_current_user_id (puskesmas user ONLY)."""
+    payload = _decode(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token))
+    if payload.get("typ") != "user":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "User token required")
+    return uuid.UUID(payload["sub"])
+
+
 class Principal(NamedTuple):
     typ: Literal["admin", "user"]
     id: uuid.UUID

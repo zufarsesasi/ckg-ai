@@ -91,3 +91,76 @@ def test_list_hides_raw_error_from_staff_only(monkeypatch, typ, hidden):
     item = page.items[0]
     assert item.failure_reason == "Login ASIK gagal. Periksa Kredensial ASIK."
     assert (item.error_message is None) is hidden
+
+
+# --- successful job with forms held back (incomplete_data) ----------------------
+S = SyncStatus.SUCCESS
+_FORM_LINES = (
+    "Patient found in tab: x\n"
+    "  pemeriksaan: Gizi → incomplete_data (filled=2, skipped=1)\n"
+    "  pemeriksaan: Tekanan Darah → submitted (filled=3, skipped=0)\n"
+)
+
+
+def test_success_with_held_form_says_why_and_what_to_do():
+    from app.services.sync_failure_reason import HELD_MARKER
+
+    notes = f"Patient found in tab: x\n{HELD_MARKER} 1 form: Gizi\n" + _FORM_LINES
+    assert failure_reason(S, None, 0, notes) == (
+        "1 form ditahan: nilai SIMPUS di luar batas wajar. Perbaiki di SIMPUS."
+    )
+    assert failure_reason(S, None, 1, notes) == (
+        "1 form gagal diisi. "
+        "1 form ditahan: nilai SIMPUS di luar batas wajar. Perbaiki di SIMPUS."
+    )
+
+
+def test_success_with_incomplete_form_without_marker_is_generic():
+    # Rows written before the marker existed, or a required field with no
+    # safe default that is NOT a held value: no SIMPUS-bounds claim.
+    assert failure_reason(S, None, 0, _FORM_LINES) == (
+        "1 form belum dikirim: data wajib belum lengkap di SIMPUS."
+    )
+    assert failure_reason(S, None, 0, "Patient found in tab: x\n  a: b → submitted (…)") is None
+
+
+def test_held_forms_matches_held_label_in_runner_error():
+    from app.tasks.sync import _held_forms
+
+    forms = [
+        {"layanan": "Gizi", "status": "incomplete_data",
+         "error": "required fields with no safe default: Berat Badan (Kg)"},
+        {"layanan": "Lab", "status": "incomplete_data",
+         "error": "required fields with no safe default: Kolesterol Total"},
+        {"layanan": "TD", "status": "submitted"},
+    ]
+    assert _held_forms(forms, ["Berat Badan (Kg)"]) == ["Gizi"]
+    assert _held_forms(forms, None) == []
+
+
+def test_sync_task_writes_the_held_marker_into_notes():
+    # Dropping this would silently turn every held reason back into "—" (§12.3).
+    import inspect
+
+    from app.tasks import sync
+
+    src = inspect.getsource(sync._execute_sync)
+    assert "_held_forms(forms, hold_fields)" in src
+    assert "HELD_MARKER" in src
+    assert "notes=notes," in src
+
+
+def test_list_passes_notes_to_the_reason(monkeypatch):
+    from app.services.sync_failure_reason import HELD_MARKER
+
+    pid = uuid.uuid4()
+    job = _fake_job(pid)
+    job.status, job.error_message, job.forms_failed = SyncStatus.SUCCESS, None, 0
+    job.notes = f"{HELD_MARKER} 1 form: Gizi\n" + _FORM_LINES
+    monkeypatch.setattr(sync_routes, "paginate", lambda db, stmt, params: ([job], 1, 1))
+    page = sync_routes.list_jobs(
+        params=PageParams(page=1, size=20), puskesmas_id=None, patient_id=None,
+        job_status=None, db=None,
+        principal=Principal(typ="user", id=uuid.uuid4(), puskesmas_id=pid),
+    )
+    assert page.items[0].failure_reason.startswith("1 form ditahan")
