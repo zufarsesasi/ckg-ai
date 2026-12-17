@@ -391,6 +391,35 @@ http://127.0.0.1:8000/auth/simpus-sso -H 'Content-Type: application/json' -d
 '{"token":"x"}'` → **401** (key loaded, token rejected). **503** = key missing
 or unreadable.
 
+## One-time: local ASIK captcha solver (FIRST deploy after the change)
+
+ASIK login captcha is now read locally (`scrapers/asik/captcha_local.py`): an
+SVM from `captcha-solver/`, ddddocr two-model agreement when the SVM file is
+unusable. No LLM (`ASIK_CAPTCHA_SOLVER=llm` in `backend/.env` restores the old
+path — an `.env` change, confirm first). Preflight shows a `pyproject.toml` and
+compose change — confirm per HARD RULE 2. Confirm-first, in this order:
+
+1. **Disk first** (`df -h /`): the image grows by several hundred MB
+   (scikit-learn, scikit-image, scipy, onnxruntime, opencv) plus the 127 MB
+   model. Low space is a stop-and-ask (§13), not a cleanup.
+2. **The pip layer rebuilds, and so does the Chromium layer after it**
+   (`playwright install --with-deps chromium`, ~1.2 GB from
+   storage.googleapis.com — see the backend Dockerfile header). If the box
+   cannot resolve that host, the build fails; report it, do not work around it.
+3. **Copy the model** (not in git, >100 MB) from the user's machine to
+   `~/ckg-ai/captcha-solver/models/model_1000.pkl` (ask the user for the file;
+   `scp` it). `celery_worker` mounts `./captcha-solver/models` read-only at
+   `/app/captcha-solver/models`. Without it logins still work via ddddocr
+   (more captcha refreshes) and the scrape log says `CAPTCHA_LOCAL: SVM tidak
+   dipakai (...)`.
+4. After recreating `celery_worker`, check the model loads with the image's
+   scikit-learn (prints `OK` or the reason it is refused):
+   `docker compose exec celery_worker python -c "import sys; sys.path.insert(0,'/app/scrapers/asik'); import captcha_local as L; m,r=L.load_svm('/app/captcha-solver/models/model_1000.pkl'); print('OK' if m else r)"`
+
+A retrained model with another file name → set `ASIK_CAPTCHA_MODEL_PATH`
+(add-only `.env` key, confirm first). Bumping scikit-learn in `pyproject.toml`
+means retraining: an old pickle is refused (→ ddddocr fallback), never used.
+
 ## Base-path migration (separate, confirm-first — NOT part of a normal deploy)
 
 Planned future target: serve the app at `https://simpus.app/ckg-bot` instead of

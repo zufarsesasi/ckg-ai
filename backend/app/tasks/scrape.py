@@ -117,7 +117,17 @@ class LlmConfigUnreadable(RuntimeError):
     """Active llm_config exists but its api_key blob cannot be decrypted."""
 
 
+def _captcha_model_path() -> str:
+    if settings.ASIK_CAPTCHA_MODEL_PATH:
+        return settings.ASIK_CAPTCHA_MODEL_PATH
+    return str(SCRAPERS_ROOT.parent / "captcha-solver" / "models" / "model_1000.pkl")
+
+
 def _build_captcha_solver(db: Session) -> dict[str, Any]:
+    if settings.ASIK_CAPTCHA_SOLVER == "local":
+        # Local SVM, ddddocr fallback (scrapers/asik/captcha_local.py). No
+        # llm_config is read, so no llm_config_id / LLM_USAGE for captcha.
+        return {"type": "local", "model_path": _captcha_model_path(), "min_confidence": 0.7}
     active = llm_config_crud.get_active_for_captcha(db)
     if not active:
         return {"type": "manual", "api_key": ""}

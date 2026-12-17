@@ -202,7 +202,8 @@ sections appear conditionally), which the generic SurveyJS reader handles.
 |--------|-----------|
 | `scraper.py` | CLI parsing, tab iteration, list-claim pagination loop, progress saving. `_deep_scrape_patients` reads patient records from the captured list-claim response and dispatches to `scrape_patient_via_api`. |
 | `patient_scraper.py` | `scrape_patient_via_api` calls `/api/pkg/detail-screening` then batch-opens form URLs in tabs and reads them via `_read_all_form_fields`. When `is_have_tatalaksana`, `scrape_patient_tatalaksana` fetches `/api/pkg/tatalaksana/list-detail` and reads recorded per-row forms. Also `get_mitra_token` / `fetch_detail_screening` / `fetch_tatalaksana_detail` / Indonesian formatter helpers. |
-| `captcha_solver.py` | Decoupled CAPTCHA solver — manual input now, LLM API later |
+| `captcha_solver.py` | Decoupled CAPTCHA solver — dispatches on `captcha_solver.type` (local / llm / agent / manual) |
+| `captcha_local.py` | Local solver: SVM (confidence-gated) + ddddocr agreement fallback |
 | `helpers/auth.py` | Login flow (visible + headless), navigation, popup removal |
 | `helpers/browser.py` | Browser launch, session persistence, API response interception |
 | `helpers/calendar.py` | Date range picker automation |
@@ -241,9 +242,18 @@ sections appear conditionally), which the generic SurveyJS reader handles.
 
 This is deliberately a **separate file** so it can be swapped independently.
 
-- `solve_captcha(image_path, config)` — main entry point
-- Currently: renders CAPTCHA in terminal using Pillow half-block chars, prompts for text input
-- Future: set `config.captcha_solver.type` to `"llm"` and provide `api_key` to auto-solve
+- `solve_captcha(image_path, config)` — main entry point; `config.captcha_solver.type`:
+  - `"local"` (what the backend sends): `captcha_local.py` — SVM from
+    `captcha-solver/` (`model_path`, answers only at `min_confidence` ≥ 0.7,
+    else `""` → refresh), ddddocr two-model agreement when the SVM file is
+    missing / refused. Fed the **original** `<img>` data URL
+    (`helpers/auth.py::_save_captcha_src`), not a screenshot. Prints
+    `CAPTCHA_LOCAL: …` lines. No solver usable → `CaptchaSolverUnavailable`
+    (login fails without `ASIK_LOGIN_EXHAUSTED`).
+  - `"llm"` (OpenAI-compatible vision; backend `ASIK_CAPTCHA_SOLVER=llm`),
+    `"agent"` (handoff file), `"manual"` (terminal half-block render).
+- Preprocessing in `captcha_local.py` must stay identical to
+  `captcha-solver/models/seg2.py`; `tests/test_captcha_local.py` pins it.
 - The solver has **zero Playwright dependency** — it only takes an image path and returns text
 
 ## Output schema

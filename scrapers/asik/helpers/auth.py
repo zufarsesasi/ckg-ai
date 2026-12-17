@@ -11,6 +11,7 @@ Login + navigation + popup removal.
 """
 
 import time
+from pathlib import Path
 
 from playwright.sync_api import Page
 from rich.console import Console
@@ -116,7 +117,7 @@ def login(page: Page, base_url: str, credentials: dict, *,
     page.screenshot(path=str(SCREENSHOT_DIR / "01_login_prefilled.png"))
 
     solver_type = ((config or {}).get("captcha_solver") or {}).get("type")
-    auto_captcha = solver_type == "llm"
+    auto_captcha = solver_type in ("llm", "local")
 
     if not headless and not auto_captcha:
         # ── Visible browser, no LLM solver: user solves CAPTCHA manually ──
@@ -166,8 +167,14 @@ def login(page: Page, base_url: str, credentials: dict, *,
 
         prev_src = page.evaluate("(el) => el.src || ''", captcha_img)
 
-        captcha_path = SCREENSHOT_DIR / f"captcha_attempt_{attempt}.png"
-        captcha_img.screenshot(path=str(captcha_path))
+        captcha_path = None
+        if solver_type == "local":
+            # The local model was trained on the ORIGINAL image ASIK serves
+            # (the <img> data URL), not on an element screenshot — feed it that.
+            captcha_path = _save_captcha_src(prev_src, SCREENSHOT_DIR / f"captcha_attempt_{attempt}")
+        if captcha_path is None:
+            captcha_path = SCREENSHOT_DIR / f"captcha_attempt_{attempt}.png"
+            captcha_img.screenshot(path=str(captcha_path))
 
         # Reject near-uniform shots before spending an LLM call. Real CAPTCHA
         # screenshots have stddev ~30+ (digits on noisy bg); modal-covered or
@@ -194,6 +201,9 @@ def login(page: Page, base_url: str, credentials: dict, *,
         if not answer:
             console.print("  [yellow]Empty answer, skipping attempt[/yellow]")
             if attempt < max_attempts:
+                # A local solver refuses unsure captchas in ~50 ms; pause so
+                # refreshes don't hammer ASIK's captcha endpoint.
+                page.wait_for_timeout(1000)
                 _refresh_captcha(page)
             continue
 
@@ -243,20 +253,36 @@ def login(page: Page, base_url: str, credentials: dict, *,
             page.screenshot(path=str(SCREENSHOT_DIR / "02_after_login.png"))
             return captcha_duration
 
-        console.print("  [yellow]Still on login page — CAPTCHA may have been wrong.[/yellow]")
-        # Backend telemetry (ASIK login breaker): ASIK's wording for a wrong
-        # password vs a wrong CAPTCHA is unknown, so log the modal verbatim.
-        # Plain print, one line — rich would wrap it and parse [..] as markup.
+        console.print("  [yellow]Still on login page — login rejected.[/yellow]")
+        # Backend telemetry: log the modal verbatim (one plain line — rich
+        # would wrap it and parse [..] as markup).
         modal_text = _read_post_submit_modal_text(page)
         if modal_text:
             print(f"ASIK_LOGIN_MODAL: {modal_text}", flush=True)
+        kind, wait_s = _classify_login_modal(modal_text)
+        if kind == "credentials":
+            # Wrong email/password: retrying can't help and walks the real
+            # account into ASIK's 5-failures lockout. Stop now; the marker
+            # feeds the ASIK login breaker exactly like an exhausted loop.
+            print("ASIK_LOGIN_EXHAUSTED", flush=True)
+            raise RuntimeError("Login ASIK ditolak: email atau kata sandi salah.")
         if attempt < max_attempts:
             # Failed submit pops a "Belum berhasil masuk" modal with a backdrop
             # overlay. Without dismissing, the next attempt's submit_btn.click()
             # is blocked by pointer-events for the full 60s Locator timeout and
             # the retry loop dies before reaching attempt 3.
             _dismiss_post_submit_modal(page)
-            _refresh_captcha(page)
+            if kind == "locked":
+                console.print(f"  [yellow]ASIK login locked; waiting {wait_s}s[/yellow]")
+                page.wait_for_timeout(wait_s * 1000)
+            # NO _refresh_captcha here: ASIK's page fetches a fresh captcha by
+            # itself right after every rejected submit (measured live
+            # 2026-12-17, ~0.15 s). Clicking refresh too raced two captchas —
+            # the image we read was no longer the active captcha_id, so even a
+            # correct answer came back "Validasi Captcha gagal atau
+            # kedaluwarsa". The next iteration's _wait_for_captcha_loaded
+            # (src != prev_src) picks up the page's new one, and refreshes
+            # itself if none arrives.
 
     # Backend marker (ASIK login breaker counts runs that print this line).
     print("ASIK_LOGIN_EXHAUSTED", flush=True)
@@ -637,6 +663,57 @@ def _wait_for_submit_enabled(page: Page, timeout_ms: int = 5000) -> bool:
         return True
     except Exception:
         return False
+
+
+def _classify_login_modal(text: str) -> tuple[str, int]:
+    """(kind, wait_seconds) for the dialog ASIK shows after a rejected login.
+
+    Wording observed live 2026-12-17 (also the API ``message``):
+      * "Email atau kata sandi Anda salah. ..."              → "credentials"
+      * "Validasi Captcha gagal atau kedaluwarsa. ..."        → "captcha"
+      * "Anda telah mencapai batas percobaan login. Silakan
+        mencoba login kembali setelah 2 menit" (HTTP 501,
+        after 5 rejected submits)                            → "locked"
+    Anything else → "unknown" (treated like a wrong captcha).
+    """
+    import re
+
+    t = (text or "").lower()
+    if "batas percobaan" in t:
+        m = re.search(r"(\d+)\s*menit", t)
+        minutes = int(m.group(1)) if m else 2
+        return "locked", min(minutes, 10) * 60 + 5
+    if "kata sandi" in t and "salah" in t:
+        return "credentials", 0
+    if "captcha" in t:
+        return "captcha", 0
+    return "unknown", 0
+
+
+def _save_captcha_src(src: str, stem) -> Path | None:
+    """Decode a ``data:image/...;base64,...`` captcha src to ``<stem>.<ext>``.
+
+    Returns the written path, or None when the src is not a base64 data URL
+    (the caller then falls back to an element screenshot).
+    """
+    import base64
+
+    head, sep, b64 = (src or "").partition(",")
+    if not sep or not head.startswith("data:image/") or not head.endswith(";base64"):
+        return None
+    ext = head[len("data:image/"):-len(";base64")].lower()
+    ext = {"jpeg": "jpg"}.get(ext, ext)
+    if ext not in ("jpg", "png", "webp"):
+        return None
+    try:
+        data = base64.b64decode(b64, validate=False)
+    except Exception:
+        return None
+    if not data:
+        return None
+    path = Path(f"{stem}.{ext}")
+    path.write_bytes(data)
+    return path
 
 
 def _screenshot_looks_blank(path) -> bool:

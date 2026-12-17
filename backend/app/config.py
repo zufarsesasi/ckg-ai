@@ -104,6 +104,16 @@ class Settings(BaseSettings):
     # Change this only if Kemenkes moves ASIK.
     ASIK_HOST: str = "sehatindonesiaku.kemkes.go.id"
 
+    # ASIK login captcha. "local" (default): the SVM from captcha-solver/,
+    # ddddocr when that file is unusable — no LLM, no network. "llm": the
+    # captcha-flagged / active llm_config (the old path), kept as an escape
+    # hatch if ASIK changes its captcha style. The SVM file is NOT in git: it is
+    # copied to the server and mounted (docker-compose.yml, celery_worker).
+    ASIK_CAPTCHA_SOLVER: Literal["local", "llm"] = "local"
+    # Default: <repo>/captcha-solver/models/model_1000.pkl (in the image:
+    # /app/captcha-solver/models/model_1000.pkl, the compose mount point).
+    ASIK_CAPTCHA_MODEL_PATH: str | None = None
+
     # Wall-clock ceiling on ONE scraper/sync subprocess.
     #
     # Both task loops wait on `while proc.poll() is None` and only break on the

@@ -4,8 +4,15 @@ Model lokal untuk membaca captcha 4 digit di halaman login ASIK (gambar 150×50
 berwarna dengan garis dan titik sebagai gangguan). Berjalan di CPU, tanpa API
 luar.
 
-**Belum terhubung ke scraper.** Login ASIK masih memakai
-`scrapers/asik/captcha_solver.py`.
+Dipakai scraper saat login ASIK lewat `scrapers/asik/captcha_local.py`
+(mode `local`, default backend): jawaban dikirim hanya kalau skor keyakinan
+≥ 0,7, selain itu minta captcha baru. Kalau file model tidak ada atau dibuat
+dengan scikit-learn versi lain, scraper memakai ddddocr (dua model harus
+sepakat).
+
+Di server, file `.pkl` disalin ke `captcha-solver/models/model_1000.pkl` dan
+di-mount read-only ke `celery_worker` (lihat skill `ckg-deploy`). Nama file
+lain → atur `ASIK_CAPTCHA_MODEL_PATH` di `backend/.env`.
 
 ## Isi folder
 
@@ -30,7 +37,10 @@ python3 -m venv .venv
 ```
 
 Jangan ganti versi scikit-learn tanpa melatih ulang: file `.pkl` belum tentu
-bisa dibuka dengan benar oleh versi lain.
+bisa dibuka dengan benar oleh versi lain. Versi yang sama dipin persis di
+`backend/pyproject.toml` (image worker); scraper menolak model dari versi lain.
+Catatan: `SVC(probability=True)` sudah deprecated sejak scikit-learn 1.9 dan
+dihapus di 1.11, jadi saat naik versi, `train.py` perlu diubah juga.
 
 ## Melatih model
 
@@ -78,9 +88,15 @@ Yang perlu diketahui:
 
 - Menambah data dari 787 ke 1.000 gambar hampir tidak menaikkan akurasi. Untuk
   naik lebih jauh, ganti metodenya (misalnya CNN kecil).
-- Scraper mengambil captcha sebagai **screenshot PNG**, sedangkan dataset ini
-  berisi file gambar asli. Ukuran dan ketajamannya bisa berbeda, jadi uji dulu
-  dengan screenshot dari scraper sebelum model dipakai.
+- Scraper memberi model **gambar asli** dari `src` data URL elemen captcha,
+  bukan screenshot: JPEG 150×50, sama dengan isi dataset. Uji di halaman
+  login ASIK (17 Desember 2026, akun palsu, jadi dialog "kata sandi salah"
+  berarti captcha benar): semua captcha yang dibaca dari halaman yang baru
+  dimuat atau dari refresh otomatis halaman lolos (4 dari 4). Belum diuji
+  dengan akun asli sampai berhasil masuk.
+- Pengolahan gambar disalin ke `scrapers/asik/captcha_local.py`. Kalau
+  `seg2.py` diubah, ubah salinannya juga: tes
+  `scrapers/asik/tests/test_captcha_local.py` gagal kalau keduanya berbeda.
 
 ## Menambah dataset
 

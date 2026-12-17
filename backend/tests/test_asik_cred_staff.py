@@ -117,9 +117,16 @@ def test_scraper_prints_the_markers_the_backend_counts():
     src = (REPO / "scrapers/asik/helpers/auth.py").read_text()
     assert f'print("{breaker.LOGIN_EXHAUSTED_MARKER}", flush=True)' in src
     assert f'print(f"{breaker.LOGIN_MODAL_MARKER} {{modal_text}}", flush=True)' in src
-    # Printed right before the exhaustion raise, not somewhere unrelated.
-    i = src.index(f'print("{breaker.LOGIN_EXHAUSTED_MARKER}"')
-    assert "raise RuntimeError(f\"Login failed after {max_attempts} CAPTCHA attempts.\")" in src[i:i + 200]
+    # Printed right before a login-giving-up raise, never somewhere unrelated.
+    # Two exits print it: the 20-attempt exhaustion and ASIK's "Email atau
+    # kata sandi Anda salah" dialog (stop at once, see _classify_login_modal).
+    marker = f'print("{breaker.LOGIN_EXHAUSTED_MARKER}", flush=True)'
+    tails = [src[i:i + 200] for i in range(len(src)) if src.startswith(marker, i)]
+    assert len(tails) == 2
+    assert all(t[len(marker):].lstrip().startswith("raise RuntimeError(") for t in tails)
+    joined = "".join(tails)
+    assert "raise RuntimeError(f\"Login failed after {max_attempts} CAPTCHA attempts.\")" in joined
+    assert 'if kind == "credentials":' in src[src.index(marker) - 400:src.index(marker)]
 
 
 def test_drain_collects_exhausted_marker_and_still_logs_it():

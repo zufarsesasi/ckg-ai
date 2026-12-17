@@ -23,6 +23,13 @@ dependencies = [
     "Pillow>=10",
     "psutil>=5.9",
     "openpyxl>=3.1",
+    # ASIK login captcha, scrapers/asik/captcha_local.py. scikit-learn is
+    # pinned EXACTLY: the SVM pickle in captcha-solver/ only loads correctly
+    # with the version it was trained on (bump = retrain the model).
+    "scikit-learn==1.10.0",
+    "scikit-image>=0.26",
+    "opencv-python-headless>=4.10",
+    "ddddocr>=1.6.1",
 ]
 
 [project.optional-dependencies]

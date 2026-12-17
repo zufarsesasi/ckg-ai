@@ -90,6 +90,9 @@ services:
       SCRAPER_SESSIONS_ROOT: /data/scraper-sessions
     volumes:
       - ckg_scraper_sessions:/data/scraper-sessions
+      # ASIK captcha SVM (not in git, >100 MB): copy model_1000.pkl to
+      # captcha-solver/models/ on the server. Missing → ddddocr fallback.
+      - ./captcha-solver/models:/app/captcha-solver/models:ro
     depends_on:
       backend:
         condition: service_started

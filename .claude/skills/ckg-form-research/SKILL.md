@@ -119,6 +119,13 @@ the model running this skill can read images** — not every orchestrator can
 (Kimi and other text-only models can't). So the captcha config is no longer
 fixed at "the agent solves it": **self-test first, then branch.**
 
+> **Simplest, any model (since 2026-12-17): `local` mode.** Set
+> `"captcha_solver": {"type": "local", "model_path": "<repo>/captcha-solver/models/model_1000.pkl"}`
+> in `scrapers/asik/config.json` — the local SVM (ddddocr fallback) solves it,
+> no vision, no API key; this is what production uses (root CLAUDE.md §7.15).
+> The branches below remain for when the model file is not on this machine
+> and ddddocr is not installed.
+
 ### Step 0 — can YOU (the running model) read images?  ·  [decide once per session]
 
 ```bash

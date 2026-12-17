@@ -4,6 +4,10 @@ CAPTCHA Solver Module
 Solves image-based CAPTCHAs from the ASIK login page.
 
 Solver types (set via config["captcha_solver"]["type"]):
+  - "local"  : DEFAULT for unattended runs (the backend sends it). Local SVM
+               from captcha-solver/ (confidence-gated), ddddocr two-model
+               agreement when the SVM file is unusable. No network, no LLM.
+               See captcha_local.py.
   - "agent"  : hand the captcha to the orchestrating AGENT (Claude/Kimi/…). The
                scraper upscales + emits the image and blocks until the agent
                writes the answer to a file. Best for agent-driven research —
@@ -48,6 +52,15 @@ def solve_captcha(image_path: Path, config: dict = None) -> str:
     solver_cfg = config.get("captcha_solver", {})
     solver_type = solver_cfg.get("type", "manual")
 
+    if solver_type == "local":
+        from captcha_local import solve_local
+
+        answer = solve_local(image_path, solver_cfg)
+        try:
+            Path(image_path).unlink()
+        except Exception:
+            pass
+        return answer
     if solver_type == "agent":
         return _solve_agent(image_path, solver_cfg)
     if solver_type == "llm":

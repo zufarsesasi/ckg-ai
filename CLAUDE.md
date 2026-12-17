@@ -334,8 +334,15 @@ login page (see "Petugas sign in only via SIMPUS" below).
   match, never over an existing value**. A partial match is only offered to
   petugas as `saran`. No ASIK call in the SSO request path.
 - **ASIK login breaker** (`app/services/asik_login_breaker.py`): the scraper's
-  login loop prints `ASIK_LOGIN_EXHAUSTED` when it gives up (and
-  `ASIK_LOGIN_MODAL: <text>` per failed submit, to learn ASIK's wording). Each
+  login loop prints `ASIK_LOGIN_EXHAUSTED` when it gives up — after 20
+  attempts, or **at once** when ASIK's dialog says "Email atau kata sandi Anda
+  salah" (retrying can't help and would walk the real account into ASIK's
+  lockout: 5 rejected submits → "batas percobaan login … setelah 2 menit",
+  HTTP 501, which the loop waits out). `ASIK_LOGIN_MODAL: <text>` is printed
+  per rejected submit; wording table in `helpers/auth.py::_classify_login_modal`.
+  After a rejected submit the page fetches a fresh captcha **by itself** — the
+  loop must not click refresh too (two racing captchas made correct answers
+  fail as "kedaluwarsa"; measured live 2026-12-17). Each
   ASIK scrape / sync / create run that printed it bumps
   `puskesmas.asik_login_failures`; at 2 ASIK logins are **paused**
   (`asik_login_paused_at`) — tasks fail with `Login ASIK dijeda: …` without
@@ -345,6 +352,23 @@ login page (see "Petugas sign in only via SIMPUS" below).
   `asik_cred_updated_at/_by`, clears the breaker and deletes that puskesmas'
   saved ASIK session dir. Internal admin can lift a pause without new creds:
   `POST /puskesmas/{id}/asik-login/resume`.
+- **ASIK login captcha is solved locally, no LLM** (decided 2026-12-17;
+  `scrapers/asik/captcha_local.py`, backend `_build_captcha_solver`):
+  the SVM trained in `captcha-solver/` answers only at confidence ≥ 0.7
+  (else refresh, never a guess); when its file is missing / refused, ddddocr
+  answers only if its standard + beta models agree on 4 digits. The solver
+  reads the ORIGINAL `<img>` data URL, not a screenshot (the model was trained
+  on originals). The `.pkl` is **not in git**: copied to the server and
+  mounted into `celery_worker` (`ckg-deploy` skill). Its preprocessing must stay
+  identical to `captcha-solver/models/seg2.py` and scikit-learn is pinned
+  exactly in `pyproject.toml` — both pinned by
+  `scrapers/asik/tests/test_captcha_local.py` (outside backend `testpaths`:
+  run `cd scrapers/asik && ../../backend/.venv/bin/python -m pytest tests/`).
+  A model that loads but fails a one-time self-check (wrong feature count,
+  broken OpenCV / scikit-image) is refused like a missing one. No usable solver at all →
+  the login fails **without** `ASIK_LOGIN_EXHAUSTED` (an install problem must
+  not trip the breaker). `ASIK_CAPTCHA_SOLVER=llm` brings back the
+  llm_config path.
 - Base path is build-time: `VITE_BASE_PATH` (default `/admin`, set once in
   `vite.config.ts` as Vite `base`; `BASE_PATH` in `lib/env.ts` = router
   `basename`). The image's nginx config is rendered with the same value, so
