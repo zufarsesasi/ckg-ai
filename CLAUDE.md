@@ -622,7 +622,7 @@ proportional to how quick the command felt.
 
 If you genuinely need prod data:
 
-1. **Ask Akbar first.** Say what you need, why, and how large it will be.
+1. **Ask Zufar first.** Say what you need, why, and how large it will be.
 2. Prefer **not copying it at all** — answer the question with a `psql` query
    that returns counts/aggregates (`docker exec ckg-ai-postgres-1 psql -U ckg_ai
    -d ckg_ai -c "SELECT count(*) …"`). Almost every "I need a dump" is really a
@@ -641,7 +641,7 @@ Also on prod, per `.claude/skills/ckg-deploy/SKILL.md`:
   is full. A full disk is a **stop-and-ask**, not a self-authorized cleanup.
 - **Never delete or modify existing `.env` values**; only add missing keys.
 - **Never silently kill in-flight work** (scrape / merge / warm / cron) — the
-  preflight inventories it; confirm kill-vs-resume with Akbar.
+  preflight inventories it; confirm kill-vs-resume with Zufar.
 
 Report a disk problem. Do not fix it by deleting things.
 
@@ -678,7 +678,7 @@ describe the situation and propose the minimal, named fix. Do not self-authorize
 - Debug/one-off scripts — do not leave them in the repo or on the server. If one
   is genuinely worth keeping, say so explicitly and get a decision.
 
-### 14.3 Akbar owns the branches and the history
+### 14.3 Zufar owns the branches and the history
 
 - **Never create a branch** — not "to be safe", not a backup branch. Work on the
   checked-out branch. If you think a new branch is needed, ask, and say which

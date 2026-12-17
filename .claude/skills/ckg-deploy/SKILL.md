@@ -22,7 +22,7 @@ migrations apply themselves when the backend container restarts.
 ## HARD RULES (do not violate)
 
 1. **Never touch Postgres or Redis.** Do not `build`, `stop`, `rm`, `restart`,
-   `down`, or recreate `postgres` / `redis`. Their data volumes (`ckg_pg_data`,
+   `down`, or recreate `postgres` / `redis`. Their data volumes (`ckg_pg19_data`,
    `ckg_redis_data`) are prod. Only ever name app services explicitly and use
    `--no-deps` so compose never recreates a dependency. After deploy, confirm
    `postgres` uptime is UNCHANGED (proof it wasn't touched).

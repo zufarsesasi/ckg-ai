@@ -1,6 +1,9 @@
 services:
   postgres:
-    image: postgres:16
+    # PG19 since 2026-12-17 (data moved from 16 by dump/restore). PG18+
+    # images keep data under /var/lib/postgresql/<major>/docker, so the mount
+    # moved up one level onto a new volume.
+    image: postgres:19
     environment:
       POSTGRES_USER: ckg
       POSTGRES_PASSWORD: ckg
@@ -8,7 +11,7 @@ services:
     ports:
       - "5433:5432"
     volumes:
-      - ckg_pg_data:/var/lib/postgresql/data
+      - ckg_pg19_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ckg"]
       interval: 5s
@@ -30,4 +33,5 @@ services:
 
 volumes:
   ckg_pg_data:
+  ckg_pg19_data:
   ckg_redis_data:
