@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 import redis
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, load_only
 
@@ -45,6 +45,7 @@ from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import TriggererType
 from app.models.sync_job import SyncJob, SyncStatus
 from app.services import asik_login_breaker as breaker
+from app.services.plausibility import clear_out_of_range
 from app.services.simpus_to_asik import (
     _STATUS_KAWIN,
     _clean_text,
@@ -53,6 +54,7 @@ from app.services.simpus_to_asik import (
     _map_identitas,
     simpus_to_asik,
 )
+from app.tasks.merge import _age_years
 from app.tasks.scrape import (
     LOG_RING_MAX,
     LOG_TTL_SECONDS,
@@ -753,6 +755,23 @@ def create_one_patient(
         f"→ filling exam via sync",
     )
     merged = simpus_to_asik(simpus)
+    # No merge on this path: apply the merge's numeric bounds here, so an
+    # impossible SIMPUS value is never sent to ASIK (decided 2026-12-17).
+    implausible = clear_out_of_range(
+        merged, _age_years(patient.birth_date, patient.filter_date)
+    )
+    if implausible:
+        db.execute(
+            update(Patient)
+            .where(Patient.id == patient.id, Patient.deleted_at.is_(None))
+            .values(implausible_fields=implausible, updated_at=func.now())
+        )
+        db.commit()
+        _log_line(
+            redis_client, log_key, chan,
+            "[create] di luar batas wajar, tidak dikirim: "
+            + ", ".join(f["field"] for f in implausible),
+        )
     forms_total = sum(
         1 for v in (merged or {}).values()
         if isinstance(v, dict) and any(x is not None and x != "" for x in v.values())

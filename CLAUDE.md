@@ -502,7 +502,27 @@ Code review should flag this on first read. Don't merge it.
 
 The merge (`backend/app/tasks/merge.py`) is **backend-deterministic**, not LLM-driven:
 
-- The LLM is given `(converted-source, raw ASIK)` and emits items **only for both-filled
+- **No LLM by default** (decided 2026-12-17): `MERGE_USE_LLM=false` runs the
+  backend passes alone (`_postprocess`) — no `llm_config` is read, a merge job
+  never fails for lack of one. `MERGE_USE_LLM=true` brings back the LLM step
+  below (kept, not removed); everything after it is identical in both modes.
+- **Numeric bounds per field** (`app/services/plausibility.py`, both modes): a
+  source value outside its field's bounds (impossible, not merely abnormal —
+  adult weight 2 kg) takes the ASIK value when ASIK's is in bounds, else
+  `merged_value = null` so sync **never sends it to ASIK**. Flagged as
+  `epus_implausible` with the bounds in `reasoning`, and listed (labels +
+  bounds, no values) in `patients.implausible_fields` (JSONB, `none_as_null` —
+  `None` must be SQL NULL) — the "Nilai di luar batas wajar" card on
+  `/dashboard` and the banner on `/patients` (petugas: own puskesmas) read it
+  via `GET /patients?implausible=true`. Bound labels must be ones the
+  converter emits (pinned by `tests/test_merge_plausibility.py`); units that
+  differ between sources (Trombosit, Berat Lahir) stay out. The CREATE step
+  sends `simpus_to_asik` output without a merge, so it applies the same bounds
+  itself (`clear_out_of_range`, test-pinned). Known gaps: a nulled field that
+  ASIK requires still gets the `asik_defaults` placeholder (logged in
+  `asik_default_fills`), and a SIMPUS correction does not trigger a re-merge
+  (NORMAL cron merges only `merged_at IS NULL`).
+- With the LLM on, the LLM is given `(converted-source, raw ASIK)` and emits items **only for both-filled
   fields it must judge for conflict**. Patient identity is **withheld from the LLM**:
   `_strip_identitas_for_llm` trims `identitas_pasien` to `Jenis Kelamin` / `Tanggal Lahir`
   / `Tempat Lahir` (age/sex context for the plausibility check) and the raw ASIK

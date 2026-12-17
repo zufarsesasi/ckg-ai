@@ -19,8 +19,9 @@ export interface MergedItem {
   reasoning?: string | null;
   is_same_answer?: boolean;
   is_conflict: boolean;
-  /** True when merged_value followed ASIK because the EPUS value was judged
-   *  physically/clinically implausible (e.g. a 2 kg adult weight). */
+  /** True when the SIMPUS/EPUS value broke the merge's numeric bounds (e.g. a
+   *  2 kg adult weight): merged_value is then the ASIK value when that one is
+   *  plausible, else null (not sent to ASIK). */
   epus_implausible?: boolean;
   sub_section_slug?: string | null;
   sub_section_label?: string | null;

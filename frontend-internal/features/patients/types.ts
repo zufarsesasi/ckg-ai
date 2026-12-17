@@ -22,6 +22,15 @@ export const PageSchema = <T extends z.ZodTypeAny>(item: T) =>
 export const MatchStatus = z.enum(["asik_only", "epus_only", "matched"]);
 export type MatchStatus = z.infer<typeof MatchStatus>;
 
+// A field whose SIMPUS value broke the merge's numeric bounds
+// (backend app/services/plausibility.py). Labels + bounds only, no values.
+export const ImplausibleField = z.object({
+  field: z.string(),
+  lo: z.number(),
+  hi: z.number(),
+});
+export type ImplausibleField = z.infer<typeof ImplausibleField>;
+
 export const PatientOut = z.object({
   id: z.string().uuid(),
   puskesmas_id: z.string().uuid(),
@@ -39,6 +48,7 @@ export const PatientOut = z.object({
   birth_date: z.string().nullable(),
   // epus_only + this true = a "create in ASIK" candidate.
   epus_tandai_ckg: z.boolean().nullable().optional(),
+  implausible_fields: z.array(ImplausibleField).nullable().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });

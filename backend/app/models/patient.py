@@ -40,6 +40,15 @@ class Patient(UUIDPKMixin, TimestampMixin, SoftDeleteMixin, Base):
     scraped_epus_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     merged_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     merged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Fields whose source value broke the merge's numeric bounds
+    # (app/services/plausibility.py), written with merged_data: [{field, lo,
+    # hi}], NULL = none. Plaintext on purpose (labels + bounds, never values) so
+    # the dashboard notification can filter without decrypting merged_data.
+    # none_as_null: Python None must be SQL NULL, not JSON 'null' — the
+    # notification filters on IS NOT NULL.
+    implausible_fields: Mapped[list | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True,
+    )
     filter_date: Mapped[date] = mapped_column(Date, nullable=False)
     ruangan: Mapped[str] = mapped_column(String(64), nullable=False, server_default="")
     # Denormalized birth date for the umur/age list filter. EPUS-wins:

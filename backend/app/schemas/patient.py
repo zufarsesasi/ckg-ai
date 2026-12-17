@@ -7,6 +7,14 @@ from pydantic import BaseModel, ConfigDict
 from app.models.patient import MatchStatus
 
 
+class ImplausibleField(BaseModel):
+    """A field whose source value broke the merge's numeric bounds."""
+
+    field: str
+    lo: float
+    hi: float
+
+
 class PatientOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -27,6 +35,8 @@ class PatientOut(BaseModel):
     # CKG "Tandai-CKG" flag (epus_only + this true = a create-in-ASIK candidate).
     epus_tandai_ckg: bool | None = None
     match_group_id: uuid.UUID | None = None
+    # Merge numeric-bounds flags (None = none), see app/services/plausibility.py.
+    implausible_fields: list[ImplausibleField] | None = None
     created_at: datetime
     updated_at: datetime
 

@@ -22,6 +22,8 @@ export type PatientListQuery = {
   merged?: boolean;
   min_age?: number;
   max_age?: number;
+  // Only patients with a value outside the merge's numeric bounds.
+  implausible?: boolean;
 };
 
 export async function listPatients(query: PatientListQuery): Promise<Page<Patient>> {

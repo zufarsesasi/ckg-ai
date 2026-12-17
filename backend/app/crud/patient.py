@@ -604,13 +604,19 @@ def apply_merge(
     patient_id: uuid.UUID,
     merged_blob: bytes,
     merged_at: datetime,
+    implausible_fields: list | None = None,
 ) -> None:
-    # Targeted update: only the two merge cols. Soft-delete auto-filter does not
+    # Targeted update: only the merge cols. Soft-delete auto-filter does not
     # apply to UPDATEs, so the .where guard is explicit (CLAUDE.md §6).
     db.execute(
         update(Patient)
         .where(Patient.id == patient_id, Patient.deleted_at.is_(None))
-        .values(merged_data=merged_blob, merged_at=merged_at, updated_at=func.now())
+        .values(
+            merged_data=merged_blob,
+            merged_at=merged_at,
+            implausible_fields=implausible_fields,
+            updated_at=func.now(),
+        )
     )
 
 

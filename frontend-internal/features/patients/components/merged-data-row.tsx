@@ -50,7 +50,10 @@ export function MergedDataRow({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={cn("w-full text-left transition", ROW_BG[status])}
+        className={cn(
+          "w-full text-left transition",
+          ROW_BG[item.epus_implausible ? "conflict" : status],
+        )}
       >
         <div className="flex cursor-pointer select-none items-start gap-2 px-5 py-3 sm:px-6">
           <div className="flex-1 min-w-0 text-sm leading-snug">
@@ -72,6 +75,12 @@ export function MergedDataRow({
             {isSameMeaning && (
               <div className="mt-1 text-xs font-medium text-[var(--success)]">
                 Jawaban berbeda, makna sama.
+              </div>
+            )}
+            {item.epus_implausible && (
+              <div className="mt-1 text-xs font-medium text-[var(--destructive)]">
+                Nilai SIMPUS di luar batas wajar —{" "}
+                {value === null ? "tidak dikirim ke ASIK." : "memakai nilai ASIK."}
               </div>
             )}
           </div>

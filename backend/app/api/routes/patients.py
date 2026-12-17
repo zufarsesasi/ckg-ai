@@ -50,6 +50,7 @@ def _patient_list_stmt(
     merged: bool | None,
     min_age: int | None,
     max_age: int | None,
+    implausible: bool | None = None,
 ) -> Select:
     stmt = select(
         Patient.id,
@@ -67,6 +68,7 @@ def _patient_list_stmt(
         Patient.birth_date,
         Patient.epus_tandai_ckg,
         Patient.match_group_id,
+        Patient.implausible_fields,
         Patient.created_at,
         Patient.updated_at,
     ).order_by(Patient.created_at.desc())
@@ -85,6 +87,9 @@ def _patient_list_stmt(
         stmt = stmt.where(Patient.merged_at.isnot(None))
     elif merged is False:
         stmt = stmt.where(Patient.merged_at.is_(None))
+    if implausible is True:
+        # Hits partial index ix_patients_implausible.
+        stmt = stmt.where(Patient.implausible_fields.isnot(None))
     # Age (umur) = current age = today - birth_date. NULL birth_date rows are
     # excluded by these range predicates (unknown age never matches a bound).
     if min_age is not None or max_age is not None:
@@ -106,6 +111,9 @@ def list_patients(
     merged: bool | None = Query(None),
     min_age: int | None = Query(None, ge=0, le=150),
     max_age: int | None = Query(None, ge=0, le=150),
+    # Only patients whose merge flagged a value outside the numeric bounds
+    # (the dashboard notification).
+    implausible: bool | None = Query(None),
     db: Session = Depends(get_db),
     principal: Principal = Depends(get_dashboard_principal),
 ) -> Page[PatientOut]:
@@ -115,7 +123,8 @@ def list_patients(
         elif puskesmas_id != principal.puskesmas_id:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Forbidden")
     stmt = _patient_list_stmt(
-        puskesmas_id, match_status, filter_date, q, merged, min_age, max_age
+        puskesmas_id, match_status, filter_date, q, merged, min_age, max_age,
+        implausible,
     )
     items, total, pages = paginate_execute(db, stmt, params)
     return Page[PatientOut](
@@ -150,6 +159,7 @@ def get_patient(
             Patient.birth_date,
             Patient.epus_tandai_ckg,
             Patient.match_group_id,
+            Patient.implausible_fields,
             Patient.created_at,
             Patient.updated_at,
         ).where(Patient.id == id)

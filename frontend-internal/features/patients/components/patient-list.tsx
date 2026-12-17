@@ -32,6 +32,10 @@ import { useIsAdmin } from "@/lib/hooks/use-is-admin";
 import { usePatientsList } from "@/features/patients/use-patients";
 import { usePatientsListStore } from "@/features/patients/patients-list-store";
 import type { MatchStatus } from "@/features/patients/types";
+import {
+  describeFields,
+  ImplausibleBanner,
+} from "@/features/patients/components/implausible-notice";
 
 const MATCH_STATUS_LABEL: Record<MatchStatus, string> = {
   asik_only: "Hanya ASIK",
@@ -104,6 +108,7 @@ export function PatientList() {
   const merged = usePatientsListStore((s) => s.merged);
   const minAge = usePatientsListStore((s) => s.minAge);
   const maxAge = usePatientsListStore((s) => s.maxAge);
+  const implausibleOnly = usePatientsListStore((s) => s.implausibleOnly);
 
   const setPage = usePatientsListStore((s) => s.setPage);
   const setQ = usePatientsListStore((s) => s.setQ);
@@ -131,6 +136,7 @@ export function PatientList() {
         merged === "merged" ? true : merged === "unmerged" ? false : undefined,
       min_age: parseAge(debouncedMinAge),
       max_age: parseAge(debouncedMaxAge),
+      implausible: implausibleOnly || undefined,
     }),
     [
       page,
@@ -141,6 +147,7 @@ export function PatientList() {
       merged,
       debouncedMinAge,
       debouncedMaxAge,
+      implausibleOnly,
     ],
   );
 
@@ -263,6 +270,8 @@ export function PatientList() {
         )}
       </div>
 
+      <ImplausibleBanner puskesmasId={puskesmasId || undefined} />
+
       {patients.error && <ErrorState error={patients.error} />}
 
       {patients.data && (
@@ -297,6 +306,14 @@ export function PatientList() {
                           </Badge>
                           {p.has_merged_data && (
                             <Badge variant="default">Tergabung</Badge>
+                          )}
+                          {p.implausible_fields && (
+                            <Badge
+                              variant="warning"
+                              title={describeFields(p.implausible_fields)}
+                            >
+                              Di luar batas wajar
+                            </Badge>
                           )}
                         </div>
                       </TableCell>

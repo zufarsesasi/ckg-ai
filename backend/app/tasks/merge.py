@@ -27,6 +27,7 @@ from app.models.patient import MatchStatus, Patient
 from app.data.paket_map import LAINNYA_PAKET_NAME, LAINNYA_PAKET_SLUG, paket_for
 from app.crud import simpus_visit as simpus_visit_crud
 from app.services.epus_to_asik import EPUS_BREADCRUMBS, epus_to_asik
+from app.services.plausibility import as_number, out_of_range
 from app.services.simpus_to_asik import SIMPUS_BREADCRUMBS, simpus_to_asik
 
 log = logging.getLogger(__name__)
@@ -51,6 +52,7 @@ _PATIENT_COLS = (
     Patient.id, Patient.nik, Patient.nama, Patient.match_status,
     Patient.scraped_asik_data, Patient.scraped_epus_data,
     Patient.merged_at, Patient.filter_date, Patient.match_group_id,
+    Patient.birth_date,
 )
 
 
@@ -526,6 +528,67 @@ def _complete_source_fields(merged: dict, converted_epus: dict, asik: dict) -> d
         else:
             del sections[sk]
     return merged
+
+
+def _age_years(birth: date | None, on: date | None) -> int | None:
+    if birth is None:
+        return None
+    on = on or date.today()
+    return on.year - birth.year - ((on.month, on.day) < (birth.month, birth.day))
+
+
+def _fmt_num(x: float) -> str:
+    return str(int(x)) if float(x).is_integer() else str(x)
+
+
+def _apply_plausibility(merged: dict, age: int | None) -> list[dict]:
+    """Numeric bounds per field (``app/services/plausibility.py``) on the source
+    (SIMPUS / ePuskesmas) value of every non-identitas item. Runs after
+    :func:`_complete_source_fields`, before status / reasoning are filled.
+
+    Source value out of bounds:
+    - ASIK holds an in-bounds value → ``merged_value`` = ASIK.
+    - otherwise → ``merged_value`` = None: sync skips the field, so an
+      impossible value never reaches ASIK (decided 2026-12-17).
+    Both set ``epus_implausible`` and a reasoning naming the bounds.
+
+    Returns ``[{field, lo, hi}]`` (one per label, no values — the column it is
+    stored in is plaintext) for the dashboard notification.
+    """
+    flagged: dict[str, dict] = {}
+    sections = merged.get("sections")
+    if not isinstance(sections, dict):
+        return []
+    for sk, items in sections.items():
+        if sk == "identitas_pasien" or not isinstance(items, list):
+            continue
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            field = it.get("merged_key")
+            if not isinstance(field, str):
+                continue
+            src, asik = it.get("epus_value"), it.get("asik_value")
+            bad = out_of_range(field, src, age)
+            if bad is None:
+                continue
+            lo, hi = (_fmt_num(b) for b in bad)
+            asik_ok = as_number(asik) is not None and out_of_range(field, asik, age) is None
+            it["epus_implausible"] = True
+            if asik_ok:
+                it["merged_value"] = asik
+                it["reasoning"] = (
+                    f"Nilai sumber ({src}) di luar batas wajar {lo}–{hi}. "
+                    f"Nilai akhir mengikuti ASIK ({asik})."
+                )
+            else:
+                it["merged_value"] = None
+                it["reasoning"] = (
+                    f"Nilai sumber ({src}) di luar batas wajar {lo}–{hi} dan tidak "
+                    "dikirim ke ASIK. Perbaiki datanya di SIMPUS."
+                )
+            flagged.setdefault(field, {"field": field, "lo": bad[0], "hi": bad[1]})
+    return list(flagged.values())
 
 
 # ASIK identitas lives in detail_data, not the form arrays. Field → (block, key).
@@ -1266,16 +1329,7 @@ def _merge_one_patient(
     job_uuid: uuid.UUID,
     pid: uuid.UUID,
     *,
-    provider: str,
-    model: str,
-    base_url: str,
-    api_key: str,
-    in_rate,
-    out_rate,
-    active_id: uuid.UUID,
-    reasoning_effort: str | None,
-    route_order: str | None,
-    prompt_template: str,
+    llm: dict | None,
     force: bool,
     puskesmas_id: uuid.UUID,
     log_key: str,
@@ -1287,6 +1341,9 @@ def _merge_one_patient(
     Source side: the paired SIMPUS visit (``simpus_blob``, pre-fetched in one
     batch by ``run_merge``) when present — SIMPUS replaces ePuskesmas —
     otherwise the EPUS scrape.
+
+    ``llm`` is None in the default deterministic mode (``MERGE_USE_LLM`` off);
+    otherwise the active llm_config's call settings (see ``run_merge``).
 
     Returns None when the patient is done (merged, twin-copied, or skipped) —
     the caller drops it from the retry set. Returns the error string when the
@@ -1317,7 +1374,9 @@ def _merge_one_patient(
     # other side. Skipped when force_remerge is requested.
     if not force and patient.match_group_id is not None:
         twin = db.execute(
-            select(Patient.merged_data, Patient.merged_at).where(
+            select(
+                Patient.merged_data, Patient.merged_at, Patient.implausible_fields
+            ).where(
                 Patient.match_group_id == patient.match_group_id,
                 Patient.id != patient.id,
                 Patient.merged_data.isnot(None),
@@ -1326,7 +1385,9 @@ def _merge_one_patient(
         ).one_or_none()
         if twin is not None:
             now = datetime.now(UTC)
-            patient_crud.apply_merge(db, pid, twin.merged_data, now)
+            patient_crud.apply_merge(
+                db, pid, twin.merged_data, now, twin.implausible_fields
+            )
             merge_job_crud.bump_counters(db, job, processed=1, succeeded=1)
             db.commit()
             _publish_line(
@@ -1353,8 +1414,8 @@ def _merge_one_patient(
             epus = decrypt_json(patient.scraped_epus_data) if patient.scraped_epus_data else {}
             converted = epus_to_asik(epus) if epus else {}
             breadcrumbs = EPUS_BREADCRUMBS
-        # Hybrid stage 2: LLM reconciles the deterministic conversion against
-        # the real ASIK record. Sees ONLY (converted, asik) — raw EPUS withheld.
+        # Optional stage 2 (MERGE_USE_LLM): LLM reconciles the deterministic
+        # conversion against the real ASIK record. Sees ONLY (converted, asik) — raw EPUS withheld.
         # Identity is withheld too: the backend builds the identitas section
         # itself (_rebuild_identitas), so the LLM never needs NIK / Nama / Alamat
         # or the extra PII in ASIK detail_data (phone, guardian, occupation,
@@ -1362,48 +1423,51 @@ def _merge_one_patient(
         # the value-plausibility check. These copies are LLM-only; the
         # deterministic post-processing below still consumes the full
         # `converted` / `asik`.
-        converted_for_llm = _strip_identitas_for_llm(converted)
-        asik_for_llm = {k: v for k, v in asik.items() if k != "detail_data"}
-        user_msg = (
-            f"{prompt_template}\n\n"
-            f"## Converted EPUS-as-ASIK (input 1, canonical)\n"
-            f"```json\n{json.dumps(converted_for_llm, ensure_ascii=False)}\n```\n\n"
-            f"## ASIK (input 2, raw scrape)\n"
-            f"```json\n{json.dumps(asik_for_llm, ensure_ascii=False)}\n```\n"
+        if llm is None:
+            # Deterministic mode: the backend passes below build every row from
+            # the two sources; status from value equality, bounds from
+            # app/services/plausibility.py.
+            merged = {"sections": {}}
+            _publish_line(rc, log_key, chan, f"[run] {nik} {nama}")
+        else:
+            converted_for_llm = _strip_identitas_for_llm(converted)
+            asik_for_llm = {k: v for k, v in asik.items() if k != "detail_data"}
+            user_msg = (
+                f"{llm['prompt_template']}\n\n"
+                f"## Converted EPUS-as-ASIK (input 1, canonical)\n"
+                f"```json\n{json.dumps(converted_for_llm, ensure_ascii=False)}\n```\n\n"
+                f"## ASIK (input 2, raw scrape)\n"
+                f"```json\n{json.dumps(asik_for_llm, ensure_ascii=False)}\n```\n"
+            )
+            _publish_line(rc, log_key, chan, f"[run] {nik} {nama}")
+            merged, resp = _chat_and_parse_with_retry(
+                provider=llm["provider"],
+                base_url=llm["base_url"],
+                api_key=llm["api_key"],
+                model=llm["model"],
+                user_msg=user_msg,
+                base_max_tokens=_base_max_tokens_for_model(llm["model"]),
+                response_format=_json_response_format_for_model(llm["model"]),
+                reasoning_effort=llm["reasoning_effort"],
+                route_order=llm["route_order"],
+                rc=rc,
+                log_key=log_key,
+                chan=chan,
+                nik=nik,
+            )
+        merged, implausible = _postprocess(
+            merged, converted, asik, breadcrumbs,
+            _age_years(patient.birth_date, patient.filter_date),
         )
-        _publish_line(rc, log_key, chan, f"[run] {nik} {nama}")
-        merged, resp = _chat_and_parse_with_retry(
-            provider=provider,
-            base_url=base_url,
-            api_key=api_key,
-            model=model,
-            user_msg=user_msg,
-            base_max_tokens=_base_max_tokens_for_model(model),
-            response_format=_json_response_format_for_model(model),
-            reasoning_effort=reasoning_effort,
-            route_order=route_order,
-            rc=rc,
-            log_key=log_key,
-            chan=chan,
-            nik=nik,
-        )
-        # Normalise LLM section keys then let the BACKEND own field presence +
-        # raw values deterministically (the LLM only judges both-filled conflicts).
-        merged = _slugify_section_keys(merged)
-        merged = _enforce_merged_value(merged)
-        merged = _drop_null_null_entries(merged)
-        merged = _complete_source_fields(merged, converted, asik)
-        merged = _rebuild_identitas(merged, converted, asik)
-        merged = _backfill_asik_questions(merged, _extract_asik_form_names(asik))
-        merged = _overwrite_epus_questions(merged, breadcrumbs)
-        merged = _normalize_status_flags(merged)
-        merged = _fill_template_reasoning(merged)
-        merged = _drop_orphan_conditional_children(merged)
-        merged = _order_by_asik(merged, converted, asik)
-        merged = _group_into_pakets(merged, converted, asik)
         encrypted = encrypt_json(merged)
         now = datetime.now(UTC)
-        patient_crud.apply_merge(db, pid, encrypted, now)
+        patient_crud.apply_merge(db, pid, encrypted, now, implausible)
+        if implausible:
+            _publish_line(
+                rc, log_key, chan,
+                f"[warn] {nik}: di luar batas wajar — "
+                + ", ".join(f["field"] for f in implausible),
+            )
         # Cross-date twin propagation: copy the freshly-computed merged_data to
         # the twin so both sides reflect the same canonical merge.
         if patient.match_group_id is not None:
@@ -1415,34 +1479,36 @@ def _merge_one_patient(
                 ).values(
                     merged_data=encrypted,
                     merged_at=now,
+                    implausible_fields=implausible,
                     updated_at=func.now(),
                 )
             )
-        prompt_cost = _calc_cost(resp.input_tokens, in_rate)
-        completion_cost = _calc_cost(resp.output_tokens, out_rate)
-        total_cost = (
-            prompt_cost + completion_cost
-            if prompt_cost is not None and completion_cost is not None
-            else None
-        )
-        llm_log_crud.record(
-            db,
-            llm_config_id=active_id,
-            source="merge_patient_data",
-            model=model,
-            success=True,
-            merge_job_id=job_uuid,
-            patient_id=pid,
-            puskesmas_id=puskesmas_id,
-            input_tokens=resp.input_tokens,
-            output_tokens=resp.output_tokens,
-            total_tokens=resp.total_tokens,
-            reasoning_tokens=resp.reasoning_tokens,
-            prompt_cost=prompt_cost,
-            completion_cost=completion_cost,
-            total_cost=total_cost,
-            latency_ms=resp.latency_ms,
-        )
+        if llm is not None:
+            prompt_cost = _calc_cost(resp.input_tokens, llm["in_rate"])
+            completion_cost = _calc_cost(resp.output_tokens, llm["out_rate"])
+            total_cost = (
+                prompt_cost + completion_cost
+                if prompt_cost is not None and completion_cost is not None
+                else None
+            )
+            llm_log_crud.record(
+                db,
+                llm_config_id=llm["active_id"],
+                source="merge_patient_data",
+                model=llm["model"],
+                success=True,
+                merge_job_id=job_uuid,
+                patient_id=pid,
+                puskesmas_id=puskesmas_id,
+                input_tokens=resp.input_tokens,
+                output_tokens=resp.output_tokens,
+                total_tokens=resp.total_tokens,
+                reasoning_tokens=resp.reasoning_tokens,
+                prompt_cost=prompt_cost,
+                completion_cost=completion_cost,
+                total_cost=total_cost,
+                latency_ms=resp.latency_ms,
+            )
         merge_job_crud.bump_counters(db, job, processed=1, succeeded=1)
         db.commit()
         _publish_line(rc, log_key, chan, f"[ok] {nik} {nama}")
@@ -1479,27 +1545,51 @@ def _merge_one_patient(
                     pass
         except Exception:
             pass
-        try:
-            llm_log_crud.record(
-                db,
-                llm_config_id=active_id,
-                source="merge_patient_data",
-                model=model,
-                success=False,
-                merge_job_id=job_uuid,
-                patient_id=pid,
-                input_tokens=_dbg_in,
-                output_tokens=_dbg_out,
-                total_tokens=_dbg_total,
-                reasoning_tokens=_dbg_reason,
-                latency_ms=_dbg_lat,
-                error=msg,
-            )
-            db.commit()
-        except Exception:
-            db.rollback()
+        if llm is not None:
+            try:
+                llm_log_crud.record(
+                    db,
+                    llm_config_id=llm["active_id"],
+                    source="merge_patient_data",
+                    model=llm["model"],
+                    success=False,
+                    merge_job_id=job_uuid,
+                    patient_id=pid,
+                    input_tokens=_dbg_in,
+                    output_tokens=_dbg_out,
+                    total_tokens=_dbg_total,
+                    reasoning_tokens=_dbg_reason,
+                    latency_ms=_dbg_lat,
+                    error=msg,
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
         _publish_line(rc, log_key, chan, f"[fail] {nik}: {msg}")
         return msg
+
+
+def _postprocess(
+    merged: dict, converted: dict, asik: dict, breadcrumbs: dict, age: int | None,
+) -> tuple[dict, list[dict] | None]:
+    """The backend half of the merge, identical in both modes: ``merged`` is the
+    LLM's both-filled items (``MERGE_USE_LLM``) or ``{"sections": {}}``. Field
+    presence, raw values, bounds, status and reasoning are all decided here.
+    Returns the final merged dict and the numeric-bounds flags (None = none)."""
+    merged = _slugify_section_keys(merged)
+    merged = _enforce_merged_value(merged)
+    merged = _drop_null_null_entries(merged)
+    merged = _complete_source_fields(merged, converted, asik)
+    implausible = _apply_plausibility(merged, age) or None
+    merged = _rebuild_identitas(merged, converted, asik)
+    merged = _backfill_asik_questions(merged, _extract_asik_form_names(asik))
+    merged = _overwrite_epus_questions(merged, breadcrumbs)
+    merged = _normalize_status_flags(merged)
+    merged = _fill_template_reasoning(merged)
+    merged = _drop_orphan_conditional_children(merged)
+    merged = _order_by_asik(merged, converted, asik)
+    merged = _group_into_pakets(merged, converted, asik)
+    return merged, implausible
 
 
 @celery_app.task(bind=True, name="merge.run")
@@ -1525,57 +1615,64 @@ def run_merge(self, job_id: str) -> None:
                 pass
             return
 
-        active = llm_config_crud.get_active(db)
-        if active is None:
-            merge_job_crud.mark_failed(
-                db, job, "no active llm_config configured", datetime.now(UTC)
-            )
+        # Default: deterministic merge, no llm_config needed (MERGE_USE_LLM off).
+        llm: dict | None = None
+        if settings.MERGE_USE_LLM:
+            active = llm_config_crud.get_active(db)
+            if active is None:
+                merge_job_crud.mark_failed(
+                    db, job, "no active llm_config configured", datetime.now(UTC)
+                )
+                try:
+                    rc.publish(chan, "__failed__")
+                except Exception:
+                    pass
+                return
             try:
-                rc.publish(chan, "__failed__")
-            except Exception:
-                pass
-            return
-        try:
-            api_key = decrypt_json(active.api_key_enc).get("api_key", "")
-        except Exception as exc:
-            merge_job_crud.mark_failed(
-                db, job, f"active llm_config api_key unreadable: {exc}"[:2000], datetime.now(UTC)
-            )
-            try:
-                rc.publish(chan, "__failed__")
-            except Exception:
-                pass
-            return
-        if not api_key:
-            merge_job_crud.mark_failed(
-                db, job, "active llm_config api_key is empty", datetime.now(UTC)
-            )
-            try:
-                rc.publish(chan, "__failed__")
-            except Exception:
-                pass
-            return
+                api_key = decrypt_json(active.api_key_enc).get("api_key", "")
+            except Exception as exc:
+                merge_job_crud.mark_failed(
+                    db, job, f"active llm_config api_key unreadable: {exc}"[:2000], datetime.now(UTC)
+                )
+                try:
+                    rc.publish(chan, "__failed__")
+                except Exception:
+                    pass
+                return
+            if not api_key:
+                merge_job_crud.mark_failed(
+                    db, job, "active llm_config api_key is empty", datetime.now(UTC)
+                )
+                try:
+                    rc.publish(chan, "__failed__")
+                except Exception:
+                    pass
+                return
 
-        try:
-            prompt_template = PROMPT_PATH.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            merge_job_crud.mark_failed(
-                db, job, f"prompt file not found at {PROMPT_PATH}", datetime.now(UTC)
-            )
             try:
-                rc.publish(chan, "__failed__")
-            except Exception:
-                pass
-            return
+                prompt_template = PROMPT_PATH.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                merge_job_crud.mark_failed(
+                    db, job, f"prompt file not found at {PROMPT_PATH}", datetime.now(UTC)
+                )
+                try:
+                    rc.publish(chan, "__failed__")
+                except Exception:
+                    pass
+                return
 
-        provider = active.provider
-        model = active.model
-        base_url = active.base_url
-        in_rate = active.input_price_per_1m
-        out_rate = active.output_price_per_1m
-        active_id = active.id
-        reasoning_effort = active.reasoning_effort
-        route_order = active.route_order
+            llm = {
+                "provider": active.provider,
+                "model": active.model,
+                "base_url": active.base_url,
+                "api_key": api_key,
+                "in_rate": active.input_price_per_1m,
+                "out_rate": active.output_price_per_1m,
+                "active_id": active.id,
+                "reasoning_effort": active.reasoning_effort,
+                "route_order": active.route_order,
+                "prompt_template": prompt_template,
+            }
         puskesmas_id = job.puskesmas_id
         force = bool(job.force_remerge)
         per_patient_id = job.patient_id
@@ -1639,13 +1736,16 @@ def run_merge(self, job_id: str) -> None:
         # next is counted once (failed_count is bumped after all rounds, below).
         remaining = list(target_ids)
         last_errors: dict[uuid.UUID, str] = {}
-        for _round_no in range(1, _MERGE_ROUND_MAX + 1):
+        # Round-retry only helps a flaky LLM provider; a deterministic failure
+        # fails the same way again.
+        max_rounds = _MERGE_ROUND_MAX if llm is not None else 1
+        for _round_no in range(1, max_rounds + 1):
             if not remaining:
                 break
             if _round_no > 1:
                 _publish_line(
                     rc, log_key, chan,
-                    f"[retry {_round_no}/{_MERGE_ROUND_MAX}] {len(remaining)} patient(s) still failing",
+                    f"[retry {_round_no}/{max_rounds}] {len(remaining)} patient(s) still failing",
                 )
                 try:
                     time.sleep(_MERGE_ROUND_BACKOFF_SECONDS)
@@ -1663,16 +1763,7 @@ def run_merge(self, job_id: str) -> None:
                     pass
                 err = _merge_one_patient(
                     db, rc, job, job_uuid, pid,
-                    provider=provider,
-                    model=model,
-                    base_url=base_url,
-                    api_key=api_key,
-                    in_rate=in_rate,
-                    out_rate=out_rate,
-                    active_id=active_id,
-                    reasoning_effort=reasoning_effort,
-                    route_order=route_order,
-                    prompt_template=prompt_template,
+                    llm=llm,
                     force=force,
                     puskesmas_id=puskesmas_id,
                     log_key=log_key,
@@ -1719,7 +1810,7 @@ def run_merge(self, job_id: str) -> None:
             kind = "LLM provider unreachable" if transport_only else "merge failed (incl. non-transport error)"
             err_msg = (
                 f"merge incomplete: {job.failed_count}/{job.total_count} patient(s) unmerged "
-                f"after {_MERGE_ROUND_MAX} round(s) — {kind}: {sample}"
+                f"after {max_rounds} round(s) — {kind}: {sample}"
             )[:2000]
             merge_job_crud.mark_failed(
                 db, job, err_msg, datetime.now(UTC),

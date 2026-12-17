@@ -99,17 +99,9 @@ def run_pipeline(cfg, converted, asik, prompt, nik):
         base_max_tokens=M._base_max_tokens_for_model(cfg["model"]),
         response_format=M._json_response_format_for_model(cfg["model"]),
         rc=rc, log_key=f"verify:{nik}", chan=f"verify:{nik}", nik=nik)
-    merged = M._slugify_section_keys(merged)
-    merged = M._enforce_merged_value(merged)
-    merged = M._drop_null_null_entries(merged)
-    merged = M._complete_source_fields(merged, converted, asik)
-    merged = M._rebuild_identitas(merged, converted, asik)
-    merged = M._backfill_asik_questions(merged, M._extract_asik_form_names(asik))
-    merged = M._overwrite_epus_questions(merged)
-    merged = M._normalize_status_flags(merged)
-    merged = M._fill_template_reasoning(merged)
-    merged = M._drop_orphan_conditional_children(merged)
-    merged = M._group_into_pakets(merged, converted, asik)
+    # The real merge's backend half (incl. numeric bounds) — never a hand copy
+    # of its pass list, which drifts. Age unknown here: adult floors are off.
+    merged, _flags = M._postprocess(merged, converted, asik, M.EPUS_BREADCRUMBS, None)
     return merged, resp
 
 

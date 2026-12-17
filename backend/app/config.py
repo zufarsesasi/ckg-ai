@@ -114,6 +114,12 @@ class Settings(BaseSettings):
     # /app/captcha-solver/models/model_1000.pkl, the compose mount point).
     ASIK_CAPTCHA_MODEL_PATH: str | None = None
 
+    # Patient merge. False (default): fully deterministic — no llm_config needed;
+    # implausible source values are caught by app/services/plausibility.py.
+    # True: the old path — the active llm_config also judges both-filled fields
+    # (the numeric bounds still apply on top).
+    MERGE_USE_LLM: bool = False
+
     # Wall-clock ceiling on ONE scraper/sync subprocess.
     #
     # Both task loops wait on `while proc.poll() is None` and only break on the

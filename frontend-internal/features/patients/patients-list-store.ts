@@ -19,6 +19,8 @@ type State = {
   // resets page to 1 (per the list-filter convention).
   minAge: string;
   maxAge: string;
+  // Only patients whose merge flagged a value outside the numeric bounds.
+  implausibleOnly: boolean;
   setPage: (p: number) => void;
   setQ: (q: string) => void;
   setPuskesmasId: (id: string) => void;
@@ -27,6 +29,8 @@ type State = {
   setMerged: (m: MergedFilter) => void;
   setMinAge: (a: string) => void;
   setMaxAge: (a: string) => void;
+  // Turning it on also clears the date filter: the notification counts every date.
+  setImplausibleOnly: (on: boolean) => void;
   reset: () => void;
 };
 
@@ -39,6 +43,7 @@ const initial = {
   merged: "all" as MergedFilter,
   minAge: "",
   maxAge: "",
+  implausibleOnly: false,
 };
 
 export const usePatientsListStore = create<State>((set) => ({
@@ -51,5 +56,7 @@ export const usePatientsListStore = create<State>((set) => ({
   setMerged: (merged) => set({ merged, page: 1 }),
   setMinAge: (minAge) => set({ minAge, page: 1 }),
   setMaxAge: (maxAge) => set({ maxAge, page: 1 }),
+  setImplausibleOnly: (implausibleOnly) =>
+    set(implausibleOnly ? { implausibleOnly, filterDate: "", page: 1 } : { implausibleOnly, page: 1 }),
   reset: () => set({ ...initial, filterDate: today() }),
 }));

@@ -6,6 +6,7 @@ import { usePuskesmasList } from "@/lib/hooks/use-puskesmas";
 import { useUsersList } from "@/lib/hooks/use-users";
 import { useLlmConfigsList } from "@/lib/hooks/use-llm";
 import { useCapacityStats } from "@/lib/hooks/use-stats";
+import { ImplausibleCard } from "@/features/patients/components/implausible-notice";
 
 const ONE = { page: 1, size: 1 };
 const WINDOWS = [7, 30, 90] as const;
@@ -50,6 +51,8 @@ export default function DashboardPage() {
           loading={configs.isLoading}
         />
       </div>
+
+      <ImplausibleCard />
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
         <h2 className="text-[20px] font-semibold tracking-[-0.022em]">
