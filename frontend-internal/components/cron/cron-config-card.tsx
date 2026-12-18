@@ -150,7 +150,7 @@ export function CronConfigCard({ puskesmasId }: { puskesmasId: string }) {
           <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13px] tabular-nums text-[var(--muted-foreground)]">
             <div>
               <span className="font-medium text-[var(--foreground)]">Jalan berikutnya: </span>
-              {format(parseISO(cfg.next_run_at), "yyyy-MM-dd HH:mm")}
+              {cfg.enabled ? format(parseISO(cfg.next_run_at), "yyyy-MM-dd HH:mm") : "—"}
             </div>
             <div>
               <span className="font-medium text-[var(--foreground)]">Terakhir dijalankan: </span>

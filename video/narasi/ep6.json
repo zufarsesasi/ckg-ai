@@ -37,7 +37,7 @@
   },
   {
     "id": "e6-08",
-    "text": "Kolom Status menunjukkan hasilnya. Kolom Step menunjukkan langkah tempat run berhenti."
+    "text": "Kolom Status menunjukkan hasilnya. Kolom Langkah menunjukkan tempat run berhenti."
   },
   {
     "id": "e6-09",
@@ -77,7 +77,7 @@
   },
   {
     "id": "e6-18",
-    "text": "Klik Run for date range."
+    "text": "Klik Jalankan untuk rentang tanggal."
   },
   {
     "id": "e6-19",
@@ -85,11 +85,11 @@
   },
   {
     "id": "e6-20",
-    "text": "Source menentukan data yang dibaca ulang. Biasanya SIMPUS dan ASIK."
+    "text": "Sumber menentukan data yang dibaca ulang. Biasanya keduanya, SIMPUS dan ASIK."
   },
   {
     "id": "e6-21",
-    "text": "Merge mode Normal hanya menggabungkan pasien yang belum tergabung."
+    "text": "Mode penggabungan Normal hanya menggabungkan pasien yang belum tergabung."
   },
   {
     "id": "e6-22",
@@ -97,15 +97,15 @@
   },
   {
     "id": "e6-23",
-    "text": "Klik Start. Backfill berjalan di latar belakang, tidak perlu ditunggu."
+    "text": "Klik Mulai. Backfill berjalan di latar belakang, tidak perlu ditunggu."
   },
   {
     "id": "e6-24",
-    "text": "Backfill aktif tampil di tab Active, dengan progres dan tanggal yang sedang diproses."
+    "text": "Backfill tampil di tab Aktif, dengan kemajuan dan tanggal yang sedang berjalan."
   },
   {
     "id": "e6-25",
-    "text": "Klik View runs untuk melihat run per tanggal."
+    "text": "Klik Lihat run untuk melihat run per tanggal."
   },
   {
     "id": "e6-26",
@@ -133,11 +133,11 @@
   },
   {
     "id": "e6-32",
-    "text": "Selesai. Kartu di atas merangkum jumlah yang dibaca, ditambahkan, dan diperbarui."
+    "text": "Selesai. Kartu di atas merangkum jumlah data yang terbaca, baru, dan diperbarui."
   },
   {
     "id": "e6-33",
-    "text": "Durasi, CPU, dan RAM ikut dicatat untuk menghitung kapasitas server."
+    "text": "Durasi, pemakaian prosesor, dan memori ikut dicatat untuk menghitung kapasitas server."
   },
   {
     "id": "e6-34",
@@ -149,7 +149,7 @@
   },
   {
     "id": "e6-36",
-    "text": "Baca ASIK manual dimulai dari halaman detail puskesmas, lewat tombol Mulai scrape."
+    "text": "Baca ASIK manual dimulai dari halaman detail puskesmas, lewat tombol Mulai Baca ASIK."
   },
   {
     "id": "e6-37",
@@ -177,31 +177,39 @@
   },
   {
     "id": "e6-43",
-    "text": "Pertanyaan wajib yang kosong diisi nilai default yang aman. Log mencatat jumlahnya."
+    "text": "Pertanyaan wajib yang kosong diisi nilai default yang aman."
   },
   {
     "id": "e6-44",
-    "text": "Selesai. Kartu Submitted, Failed, dan Skipped merangkum hasil per form."
+    "text": "Selesai. Kartu Terkirim, Gagal, dan Dilewati merangkum hasil per form."
   },
   {
     "id": "e6-45",
-    "text": "Form-by-form result merinci status setiap form."
+    "text": "Hasil per form merinci status setiap form."
+  },
+  {
+    "id": "e6-45b",
+    "text": "Kartu Nilai default mencatat setiap pertanyaan yang diisi default, beserta jawabannya."
   },
   {
     "id": "e6-46",
-    "text": "Sekarang kita lihat job lain, dengan satu form yang dilewati."
+    "text": "Sekarang kita lihat job lain, dengan satu form yang ditahan."
   },
   {
     "id": "e6-47",
-    "text": "Skipped bernilai satu. Form itu tidak gagal, tetapi ditahan."
+    "text": "Dilewati bernilai satu. Form itu tidak gagal, tetapi ditahan."
   },
   {
     "id": "e6-48",
-    "text": "Statusnya incomplete_data. Berat badan di SIMPUS di luar batas wajar, jadi tidak dikirim, dan tidak diisi default."
+    "text": "Hasil per form menandai form yang ditahan, karena nilai SIMPUS di luar batas wajar."
   },
   {
     "id": "e6-49",
-    "text": "Form itu terkirim pada jadwal berikutnya, setelah datanya diperbaiki di SIMPUS."
+    "text": "Nilai itu tidak dikirim, dan tidak diisi default. Perbaiki dulu di SIMPUS."
+  },
+  {
+    "id": "e6-49b",
+    "text": "Setelah diperbaiki, form itu dikirim otomatis pada jadwal berikutnya."
   },
   {
     "id": "e6-50",
@@ -237,15 +245,19 @@
   },
   {
     "id": "e6-58",
-    "text": "Anak di bawah enam tahun butuh data wali. CKG Bot melewatinya, dan tidak membuat job."
+    "text": "Anak di bawah enam tahun butuh data wali. CKG Bot melewatinya, tanpa membuat job."
   },
   {
     "id": "e6-59",
-    "text": "Daftarkan pasien seperti itu secara manual di ASIK."
+    "text": "Alasannya tertulis di halaman pasien. Daftarkan pasien seperti itu secara manual di ASIK."
   },
   {
     "id": "e6-60",
-    "text": "Satu pasien juga bisa didaftarkan dari halaman detailnya, lewat tombol Daftarkan ke ASIK."
+    "text": "Kotak di atas menjelaskan mengapa pasien belum didaftarkan otomatis. Di sini, jadwal otomatisnya mati."
+  },
+  {
+    "id": "e6-60b",
+    "text": "Pasien juga bisa didaftarkan satu per satu, lewat tombol Daftarkan ke ASIK."
   },
   {
     "id": "e6-61",
@@ -293,7 +305,7 @@
   },
   {
     "id": "e6-72",
-    "text": "Rata-rata Sumber Daya menunjukkan CPU, RAM, dan durasi job scrape dan merge."
+    "text": "Rata-rata Sumber Daya menunjukkan pemakaian prosesor, memori, dan durasi setiap job."
   },
   {
     "id": "e6-73",
@@ -309,7 +321,7 @@
   },
   {
     "id": "e6-76",
-    "text": "Kedua, LLM kini opsional. LLM hanya dipakai bila dinyalakan di pengaturan server."
+    "text": "Kedua, LLM kini opsional. Penggabungan tanpa LLM, jadi tanpa biaya."
   },
   {
     "id": "e6-77",
@@ -317,7 +329,7 @@
   },
   {
     "id": "e6-78",
-    "text": "Isi jumlah puskesmas dan pasien harian. Kalkulator menghitung core, RAM, dan rekomendasi server."
+    "text": "Isi jumlah puskesmas dan pasien harian. Kalkulator menghitung kebutuhan server."
   },
   {
     "id": "e6-79",

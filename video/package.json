@@ -11,7 +11,10 @@
     "record:ep2-simpus": "node record/ep2_simpus.mjs",
     "record:ep2": "node record/ep2_ckgbot.mjs",
     "record:ep3": "node record/ep3.mjs",
-    "record:ep4": "node record/ep4.mjs"
+    "record:ep4": "node record/ep4.mjs",
+    "record:ep5": "node record/ep5.mjs",
+    "record:ep6": "node record/ep6.mjs",
+    "record:faq": "node record/faq.mjs"
   },
   "dependencies": {
     "@remotion/cli": "^4.0.549",

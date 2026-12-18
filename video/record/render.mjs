@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 /** id episode -> slug nama file. Komposisi di src/Root.tsx memakai id yang sama. */
-const SLUGS = { ep0: "pengantar", ep1: "masuk-dan-persiapan", ep2: "catat-sekali", ep3: "konflik-dan-batas-wajar", ep4: "memantau" };
+const SLUGS = { ep0: "pengantar", ep1: "masuk-dan-persiapan", ep2: "catat-sekali", ep3: "konflik-dan-batas-wajar", ep4: "memantau", ep5: "mengelola-puskesmas", ep6: "menjalankan-dan-memantau", faq: "tanya-jawab" };
 const SCRATCH = "/media/zufar/SESASI/project/sidak/ckg-bot/video/tmp";
 const MIN_ROOT_FREE_GB = 1.5;
 

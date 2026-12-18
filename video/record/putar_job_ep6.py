@@ -3,7 +3,8 @@
 DRAF FASE A — BELUM PERNAH DIJALANKAN. Jalankan hanya di fase B, dari record/ep6.mjs (atau manual saat uji).
 
 Skrip ini tidak pernah menjalankan pekerjaan sungguhan: tidak mengimpor Celery, tidak mengirim tugas, tidak
-membuka browser, tidak menghubungi ASIK/SIMPUS. Ia hanya menulis baris job ke DB `ckg_video` dan log ke Redis
+membuka browser, tidak menghubungi ASIK/SIMPUS. Ia hanya menulis baris job ke DB `ckg_video` (plus satu kolom
+pasien, asik_default_fills pasien A, yang dipulihkan persis oleh `hapus`) dan log ke Redis
 lokal DENGAN CARA YANG SAMA seperti tugas aslinya, sehingga halaman CKG Bot (termasuk log langsung lewat SSE)
 bergerak seperti proses sungguhan:
 
@@ -80,7 +81,7 @@ os.chdir(BACKEND)  # settings membaca backend/.env relatif terhadap cwd
 sys.path.insert(0, str(BACKEND))
 
 import redis  # noqa: E402
-from sqlalchemy import delete, select, update  # noqa: E402
+from sqlalchemy import delete, select, text, update  # noqa: E402
 
 from app.config import settings  # noqa: E402
 
@@ -174,7 +175,8 @@ def task_id() -> str:
 
 
 def ticket(d: date) -> str:
-    return f"CKG{d:%y%m%d}{RNG.randint(100000, 999999)}"
+    # Tidak ada deret >= 11 digit (pemeriksa OCR NIK menganggapnya NIK yang bocor).
+    return f"CKG-{d:%y%m%d}-{RNG.randint(1000, 9999)}"
 
 
 def need(st: dict, *keys: str) -> None:
@@ -253,6 +255,18 @@ def sync_lines(p: dict, tab: str, started_exam: bool = False) -> list[str]:
     for kind, lay, paket, parent in SKIP_FORMS:
         lines.append(f"      skip ({kind}): {lay} (no slug match; tried paket={paket}, parent={parent})")
     return lines
+
+
+# Yang ditulis sync asli ke patients.asik_default_fills (pertanyaan wajib tanpa data SIMPUS). Halaman detail sync
+# menampilkannya di kartu "Nilai default yang diisi CKG Bot" untuk sync terakhir pasien itu.
+_JIWA = "Dalam 2 minggu terakhir, seberapa sering anda "
+DEFAULT_FILLS = [
+    {"kind": "radio", "value": "Tidak sama sekali", "layanan": "Kesehatan Jiwa", "question": _JIWA + q}
+    for q in ("kurang/ tidak bersemangat dalam melakukan kegiatan sehari-hari?",
+              "merasa murung, tertekan, atau putus asa?",
+              "merasa gugup, cemas, atau gelisah?",
+              "tidak mampu mengendalikan rasa khawatir?")
+]
 
 
 def sync_notes(tab_slug: str) -> str:
@@ -498,6 +512,15 @@ def cmd_sync(a) -> None:
         sy.status, sy.finished_at = SyncStatus.SUCCESS, t
         sy.forms_succeeded, sy.forms_failed, sy.forms_skipped = len(FILL_FORMS), 0, 0
         sy.notes = sync_notes("selesai_pemeriksaan")
+        # Satu-satunya tulisan ke baris pasien: kolom ini saja, lewat SQL mentah (updated_at tidak ikut berubah).
+        # Nilai asli (termasuk beda SQL NULL vs JSON null) dicatat dulu dan dipulihkan persis oleh `hapus`.
+        if "fills_asli" not in st:
+            is_null, asli = db.execute(text("SELECT asik_default_fills IS NULL, asik_default_fills::text FROM patients "
+                                            "WHERE id = CAST(:id AS uuid)"), {"id": pa["id"]}).one()
+            st["fills_asli"] = {"id": pa["id"], "sql_null": is_null, "json": asli}
+            save_state(st)
+        db.execute(text("UPDATE patients SET asik_default_fills = CAST(:v AS jsonb) WHERE id = CAST(:id AS uuid)"),
+                   {"v": json.dumps(DEFAULT_FILLS, ensure_ascii=False), "id": pa["id"]})
         for k, v in metrics((t - sy.started_at).total_seconds()).items():
             setattr(sy, k, v)
         db.commit()
@@ -623,6 +646,12 @@ def cmd_hapus(a) -> None:
             if ids(k):
                 n[k] = db.execute(delete(model).where(model.id.in_(ids(k)))
                                   .execution_options(synchronize_session=False)).rowcount
+        fa = st.get("fills_asli")
+        if fa:
+            db.execute(text("UPDATE patients SET asik_default_fills = "
+                            + ("NULL" if fa["sql_null"] else "CAST(:v AS jsonb)") + " WHERE id = CAST(:id AS uuid)"),
+                       {"v": fa["json"], "id": fa["id"]} if not fa["sql_null"] else {"id": fa["id"]})
+            n["fills_dipulihkan"] = 1
         if st.get("backfill_id"):
             n["backfill"] = db.execute(delete(CronBackfill).where(CronBackfill.id == uuid.UUID(st["backfill_id"]))
                                        .execution_options(synchronize_session=False)).rowcount

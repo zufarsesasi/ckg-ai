@@ -18,12 +18,22 @@ import ep3Pagi from "../../public/rekaman/ep3-pagi.json";
 import ep3Simpus from "../../public/rekaman/ep3-simpus.json";
 import ep3Sesudah from "../../public/rekaman/ep3-sesudah.json";
 import ep4Pemantau from "../../public/rekaman/ep4-pemantau.json";
+import ep5Admin from "../../public/rekaman/ep5-admin.json";
+import ep5Lanjutkan from "../../public/rekaman/ep5-lanjutkan.json";
+import ep6Masuk from "../../public/rekaman/ep6-masuk.json";
+import ep6Jadwal from "../../public/rekaman/ep6-jadwal.json";
+import ep6Gabung from "../../public/rekaman/ep6-gabung.json";
+import ep6Dashboard from "../../public/rekaman/ep6-dashboard.json";
+import faqPetugas from "../../public/rekaman/faq-petugas.json";
 
 const raw: Record<string, unknown> = {
   "ep1-simpus": ep1Simpus, "ep1-ckgbot": ep1Ckgbot,
   "ep2-simpus": ep2Simpus, "ep2-simpus-cepat": ep2SimpusCepat, "ep2-rina": ep2Rina, "ep2-ckgbot": ep2Ckgbot,
   "ep3-masuk": ep3Masuk, "ep3-pagi": ep3Pagi, "ep3-simpus": ep3Simpus, "ep3-sesudah": ep3Sesudah,
   "ep4-pemantau": ep4Pemantau,
+  "ep5-admin": ep5Admin, "ep5-lanjutkan": ep5Lanjutkan,
+  "ep6-masuk": ep6Masuk, "ep6-jadwal": ep6Jadwal, "ep6-gabung": ep6Gabung, "ep6-dashboard": ep6Dashboard,
+  "faq-petugas": faqPetugas,
 };
 export type ClipName = string;
 export const clip = (name: ClipName): Clip => {

@@ -1,5 +1,6 @@
 // Ep. 5 — Admin: Mendaftarkan dan Mengelola Puskesmas (rancangan §2, case 5.2–5.5; 5.1 dan pesan SSO = motion).
 // Pakai: npm run record:ep5   (butuh narasi dulu: python3 record/buat_narasi.py ep5)
+// Keadaan awal: ckg_video sesudah Ep. 4 (= latar untuk Sindangsari/Cibening); dikembalikan persis di akhir.
 //
 // Dua klip, akun admin "Tim CKG Bot" lewat form login asli:
 //   ep5-admin     : login → Puskesmas → Sindangsari belum terhubung → tautkan ID SIMPUS (sekali ditolak karena
@@ -104,8 +105,8 @@ function restore(snap) {
   console.log("keadaan awal Sindangsari + Cibening dipulihkan");
 }
 
-// Shared worker: Ep. 1/2 boleh memicu tugas SIMPUS lokal pada saat yang sama; Ep. 5 sendiri tidak memicu apa pun.
-const ALLOWED_TASKS = /^(asik_alamat\.autofill|simpus\.|merge\.)/;
+// Ep. 5 memegang ckg_video sendirian selama rekaman dan tidak memicu tugas apa pun.
+const ALLOWED_TASKS = /^$/;
 function checkTasks(logFile, fromByte) {
   const buf = fs.readFileSync(logFile).subarray(fromByte).toString("utf8");
   const names = [...buf.matchAll(/Task ([\w.]+)\[[^\]]+\] received/g)].map((m) => m[1]);
@@ -127,6 +128,11 @@ const ALLOWED_WRITES = [
 ];
 const refused = [];
 async function guard(page) {
+  // "Cek kredensial" (halaman petugas) login ke ASIK asli: tidak pernah boleh terkirim dari rekaman admin.
+  await page.context().route("**/me/puskesmas/asik-credential/check**", (route) => {
+    refused.push(`cek kredensial ASIK: ${new URL(route.request().url()).pathname}`);
+    return route.abort();
+  });
   await page.context().route("**/*", (route) => {
     const req = route.request();
     const u = new URL(req.url());
@@ -143,6 +149,47 @@ async function guard(page) {
     return route.fallback();
   });
 }
+
+// ───────────────────────── NIK disamarkan (rancangan §3.4) ─────────────────────────
+/** 8 digit terakhir setiap NIK 16 digit ditutup blur di lapisan sendiri (sama dengan ep4.mjs). Dashboard admin
+ *  menampilkan NIK di kartu "Nilai di luar batas wajar". */
+const nikMask = () => {
+  const RE = /(?<!\d)\d{16}(?!\d)/g;
+  let layer;
+  const tick = () => {
+    if (document.body) {
+      if (!layer || !layer.isConnected) {
+        layer = document.createElement("div");
+        layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483646";
+        document.body.appendChild(layer);
+      }
+      const boxes = [];
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        if (n.data.length < 16 || layer.contains(n)) continue;
+        RE.lastIndex = 0;
+        for (let m = RE.exec(n.data); m; m = RE.exec(n.data)) {
+          const r = document.createRange();
+          r.setStart(n, m.index + 8);
+          r.setEnd(n, m.index + 16);
+          for (const b of r.getClientRects()) if (b.width && b.height) boxes.push(b);
+        }
+      }
+      while (layer.childElementCount < boxes.length) {
+        const d = document.createElement("div");
+        d.style.cssText = "position:fixed;border-radius:4px;backdrop-filter:blur(5px);background:rgba(225,225,230,.85)";
+        layer.appendChild(d);
+      }
+      [...layer.children].forEach((d, i) => {
+        const b = boxes[i];
+        if (!b) { d.style.display = "none"; return; }
+        Object.assign(d.style, { display: "block", left: `${b.left - 2}px`, top: `${b.top - 1}px`, width: `${b.width + 4}px`, height: `${b.height + 2}px` });
+      });
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+};
 
 // ───────────────────────── bantuan per blok narasi ─────────────────────────
 const block = (r, id) => {
@@ -168,7 +215,7 @@ const LOG = workerLog();
 const logStart = fs.statSync(LOG).size;
 
 try {
-await recordClip("ep5-admin", { start: `${CKG_URL}/login`, setup: guard, saveState: STATE }, async (r) => {
+await recordClip("ep5-admin", { start: `${CKG_URL}/login`, init: nikMask, setup: guard, saveState: STATE }, async (r) => {
   const { page } = r;
   const dlg = page.getByRole("dialog");
 
@@ -207,8 +254,7 @@ await recordClip("ep5-admin", { start: `${CKG_URL}/login`, setup: guard, saveSta
   end = block(r, "e5-12");
   await r.click(page.getByRole("link", { name: "Kembali" }), "Kembali");
   await ok(page, "Puskesmas Sindangsari");
-  // Tombol di baris: [buka (link)] [pensil] [tempat sampah] → button ke-1 = pensil.
-  await r.click(rowOf(page, "Puskesmas Sindangsari").getByRole("button").nth(0), "pensil Sindangsari");
+  await r.click(page.getByRole("button", { name: "Ubah Puskesmas Sindangsari", exact: true }), "pensil Sindangsari");
   await dlg.getByText("Edit Puskesmas", { exact: true }).waitFor();
   r.mark("form-edit");
   await end(300);
@@ -234,7 +280,7 @@ await recordClip("ep5-admin", { start: `${CKG_URL}/login`, setup: guard, saveSta
   await ok(page, "Puskesmas diperbarui");
   await end(300);
   end = block(r, "e5-17");
-  await toastGone(page);
+  // Tanpa menunggu toast hilang: kamera langsung pindah ke baris (kalau menunggu, layar zoom ke area kosong).
   await r.click(link(page, "Puskesmas Sindangsari"), "buka Sindangsari lagi");
   await ok(page, String(ID_SINDANGSARI));
   r.mark("penuh-tertaut");
@@ -344,7 +390,7 @@ await recordClip("ep5-admin", { start: `${CKG_URL}/login`, setup: guard, saveSta
 restore(snap);
 if (!fs.existsSync(STATE)) throw new Error("storageState admin dari klip ep5-admin tidak ada");
 
-await recordClip("ep5-lanjutkan", { start: `${CKG_URL}/puskesmas/${CIBENING}`, state: STATE, setup: guard }, async (r) => {
+await recordClip("ep5-lanjutkan", { start: `${CKG_URL}/puskesmas/${CIBENING}`, state: STATE, init: nikMask, setup: guard }, async (r) => {
   const { page } = r;
   await banner(page).waitFor();
   r.mark("penuh-cibening2");
@@ -368,7 +414,7 @@ await recordClip("ep5-lanjutkan", { start: `${CKG_URL}/puskesmas/${CIBENING}`, s
   await r.click(page.getByRole("link", { name: "Kembali" }), "Kembali");
   await ok(page, "Puskesmas Sindangsari");
   r.mark("penuh-daftar2");
-  await r.focus(rowOf(page, "Puskesmas Sindangsari").getByRole("button").nth(1), "ikon hapus (tidak diklik)", 2400);
+  await r.focus(page.getByRole("button", { name: "Hapus Puskesmas Sindangsari", exact: true }), "ikon hapus (tidak diklik)", 2400);
   await end();
 });
 } finally {

@@ -17,7 +17,7 @@
 //   - Tidak ada tombol aksi ASIK yang diklik. Start (backfill), Jalankan ulang, Mulai scrape, Daftarkan ke ASIK
 //     hanya DISOROT. Progres "run berjalan" adalah replay (record/putar_job_ep6.py: baris job + log Redis, tanpa
 //     Celery). Selain itu, SEMUA permintaan tulis dari browser diblokir kecuali login admin dan — hanya di klip
-//     ep6-gabung — POST merge (merge lokal, tanpa panggilan luar bila MERGE_USE_LLM mati; dicek di preflight).
+//     ep6-gabung — POST merge (merge lokal, tanpa panggilan luar bila MERGE_USE_LLM mati; dijamin koordinator, llm_logs dicek di akhir).
 //   - Browser hanya boleh menghubungi sidak.test / localhost / 127.0.0.1; host lain diblokir dan dicatat.
 //   - Kata sandi admin dibaca dari .akun-video.json, diketik lewat typeSecret, tidak pernah dicetak.
 //   - Worker hanya boleh menerima tugas merge.*; jumlah llm_logs tidak boleh berubah.
@@ -44,6 +44,9 @@ const PUSKESMAS = process.env.EP6_PUSKESMAS ?? "Puskesmas Cibening";
 const MERGE_PK = "Puskesmas Mekarsari";
 const SIMPAN = process.env.EP6_SIMPAN === "1"; // 1 = baris replay dibiarkan di DB (bawaan: dihapus)
 const STATE = statePath("ep6-admin");
+// EP6_KLIP=gabung,dashboard → rekam ulang klip itu saja (sesi admin dari ep6-masuk sebelumnya dipakai ulang).
+const KLIP = process.env.EP6_KLIP ? new Set(process.env.EP6_KLIP.split(",")) : null;
+const rekam = (k) => !KLIP || KLIP.has(k);
 
 // ───────────────────────── pemeriksaan sebelum/sesudah ─────────────────────────
 const sh = (cmd, args) => execFileSync(cmd, args, { encoding: "utf8" }).trim();
@@ -65,14 +68,14 @@ function preflight() {
   if (psql("SELECT count(*) FROM sync_jobs WHERE status IN ('pending','running')") !== "0") die("ada job sync aktif");
   if (psql("SELECT count(*) FROM merge_jobs WHERE status IN ('pending','running')") !== "0") die("ada job merge aktif");
   if (fs.existsSync(path.join(HERE, ".dibuat-ep6.json"))) die("sisa replay sebelumnya: jalankan putar_job_ep6.py hapus");
-  // Merge harus lokal (tanpa LLM): cek env worker yang sedang jalan dan backend/.env.
-  const env = fs.readFileSync(`/proc/${workerPid()}/environ`, "utf8").split("\0");
-  const dotenv = fs.readFileSync(path.join(REPO, "backend/.env"), "utf8").split("\n");
-  if ([...env, ...dotenv].some((l) => /^MERGE_USE_LLM\s*=\s*(1|true|yes|on)\s*$/i.test(l)))
-    die("MERGE_USE_LLM menyala: penggabungan akan memanggil LLM luar");
-  if (!env.some((l) => l.startsWith("DATABASE_URL=") && l.includes("/ckg_video"))) die("worker tidak memakai ckg_video");
+  // Konfigurasi layanan (ckg_video, MERGE_USE_LLM mati) dijamin koordinator; env proses / .env TIDAK dibaca
+  // (bisa memuat rahasia). Pengaman sisi rekaman: llm_logs tidak boleh bertambah (dicek di akhir).
+  if (!rekam("jadwal")) return; // syarat di bawah hanya untuk replay run berjalan
   if (psql(`SELECT count(*) FROM puskesmas WHERE name = ${lit(PUSKESMAS)} AND asik_login_paused_at IS NULL`) !== "1")
     die(`${PUSKESMAS} tidak ada atau login ASIK-nya masih dijeda: rekam Ep. 5.4 (Lanjutkan login) dulu`);
+  // cron.advance menggagalkan langkah ASIK seketika bila kredensial kosong: cerita "backfill berjalan" butuh kredensial.
+  if (psql(`SELECT count(*) FROM puskesmas WHERE name = ${lit(PUSKESMAS)} AND asik_cred IS NOT NULL`) !== "1")
+    die(`${PUSKESMAS} belum punya kredensial ASIK`);
 }
 
 const ALLOWED_TASKS = /^merge\./;
@@ -117,11 +120,23 @@ const LOCAL = new Set(["sidak.test", "localhost", "127.0.0.1"]);
 const blockedWrites = [];
 let allowMerge = false;
 const READ = new Set(["GET", "HEAD", "OPTIONS"]);
-const WRITE_OK = [/\/api\/admin\/auth\/login$/];
+// POST tanpa efek tulis: dekripsi data pasien untuk ditampilkan (hanya batas laju di Redis) dan pratinjau ASIK.
+const WRITE_OK = [/\/api\/admin\/auth\/login$/, /\/api\/patients\/[^/]+\/(decrypt|asik-preview)$/];
 const MERGE_POST = /\/api\/(puskesmas|patients)\/[^/]+\/merge$/;
 
+// Rute yang memicu kerja ASIK (Celery) dan terlihat dari halaman yang direkam. Semuanya POST, jadi sudah
+// tertolak oleh aturan "tulis" di bawah; daftar ini hanya memberi nama yang jelas di log kegagalan.
+const ASIK_ENQUEUE = /\/api\/(puskesmas\/[^/]+\/scrape\/|patients\/[^/]+\/(scrape\/|sync-asik|create-asik)|admin\/puskesmas\/[^/]+\/cron-config\/run-now|admin\/cron-backfills|admin\/cron-runs\/[^/]+\/retry|llm-logs\/retry-merge|llm-configs\/test)/;
+
 async function guard(page) {
-  // Dipasang setelah rute lib.mjs, jadi diperiksa lebih dulu; yang lolos diteruskan (fallback) ke rute lib.
+  // "Cek kredensial" (satu-satunya aksi ASIK yang bisa dipicu dari halaman petugas): blokir semua metode,
+  // termasuk SSE GET .../check/stream. Halaman ep6 tidak membukanya; kalau sampai terpanggil, take gagal.
+  await page.context().route("**/me/puskesmas/asik-credential/check**", (route) => {
+    blockedWrites.push(`CEK KREDENSIAL ASIK ${new URL(route.request().url()).pathname}`);
+    console.warn("[blokir] cek kredensial ASIK");
+    return route.abort();
+  });
+  // Dipasang setelah rute lib.mjs dan rute di atas, jadi diperiksa paling dulu; yang lolos diteruskan (fallback).
   await page.context().route("**/*", (route) => {
     const req = route.request();
     const u = new URL(req.url());
@@ -133,7 +148,7 @@ async function guard(page) {
     if (!READ.has(req.method())) {
       const ok = WRITE_OK.some((re) => re.test(u.pathname)) || (allowMerge && req.method() === "POST" && MERGE_POST.test(u.pathname));
       if (!ok) {
-        blockedWrites.push(`${req.method()} ${u.pathname}`);
+        blockedWrites.push(`${ASIK_ENQUEUE.test(u.pathname) ? "AKSI ASIK " : ""}${req.method()} ${u.pathname}`);
         console.warn(`[blokir tulis] ${req.method()} ${u.pathname}`);
         return route.abort();
       }
@@ -142,9 +157,10 @@ async function guard(page) {
   });
 }
 
-/** Samarkan 8 digit terakhir setiap NIK (16 digit) di halaman: overlay blur di atas teks, DOM React tak disentuh. */
+/** Samarkan 8 digit terakhir setiap NIK (16 digit) — dan deret angka lain >= 11 digit (mis. No. BPJS) — di halaman:
+ *  overlay blur di atas teks, DOM React tak disentuh. Dibuktikan sesudah rekaman oleh record/ep6_cek_nik.py. */
 const nikMask = () => {
-  const RE = /\b\d{16}\b/g;
+  const RE = /(?<!\d)\d{11,}(?!\d)/g;
   const paint = () => {
     let box = document.getElementById("__nikmask");
     if (!box) {
@@ -155,20 +171,41 @@ const nikMask = () => {
       document.body.appendChild(box);
     }
     const rects = [];
+    // Kotak potong per elemen: perpotongan semua leluhur yang overflow-nya tidak "visible" (kotak log h-96,
+    // tabel bergulir). Tanpa ini, NIK yang sudah tergulir keluar kotak log tetap mendapat tambalan blur di luar.
+    const clipOf = new Map();
+    const clip = (el) => {
+      if (!el || el === document.body || el === document.documentElement)
+        return { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+      if (clipOf.has(el)) return clipOf.get(el);
+      let c = clip(el.parentElement);
+      const cs = getComputedStyle(el);
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+        const b = el.getBoundingClientRect();
+        c = { left: Math.max(c.left, b.left), top: Math.max(c.top, b.top), right: Math.min(c.right, b.right), bottom: Math.min(c.bottom, b.bottom) };
+      }
+      clipOf.set(el, c);
+      return c;
+    };
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) {
-      if (box.contains(n) || !n.nodeValue || n.nodeValue.length < 16) continue;
+      if (box.contains(n) || !n.nodeValue || n.nodeValue.length < 11) continue;
       for (const m of n.nodeValue.matchAll(RE)) {
         const r = document.createRange();
-        r.setStart(n, m.index + 8);
-        r.setEnd(n, m.index + 16);
-        for (const c of r.getClientRects()) if (c.width && c.height) rects.push(c);
+        r.setStart(n, m.index + m[0].length - 8);
+        r.setEnd(n, m.index + m[0].length);
+        const k = clip(n.parentElement);
+        for (const c of r.getClientRects()) {
+          const left = Math.max(c.left - 2, k.left), top = Math.max(c.top - 1, k.top);
+          const right = Math.min(c.right + 2, k.right), bottom = Math.min(c.bottom + 1, k.bottom);
+          if (right - left > 0 && bottom - top > 0) rects.push({ left, top, width: right - left, height: bottom - top });
+        }
       }
     }
     box.replaceChildren(...rects.map((c) => {
       const d = document.createElement("div");
-      d.style.cssText = `position:fixed;left:${c.left - 1}px;top:${c.top - 1}px;width:${c.width + 2}px;height:${c.height + 2}px;` +
-        "backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);background:rgba(127,127,127,.18);border-radius:3px";
+      d.style.cssText = `position:fixed;left:${c.left}px;top:${c.top}px;width:${c.width}px;height:${c.height}px;` +
+        "backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);background:rgba(225,225,230,.85);border-radius:4px";
       return d;
     }));
   };
@@ -199,7 +236,18 @@ async function menu(r, group, name) {
 }
 const row = (scope, ...texts) => texts.reduce((l, t) => l.filter({ hasText: t }), scope.getByRole("row"));
 const liveDone = (page, timeout = 120000) =>
-  page.getByRole("heading", { name: "Live log" }).waitFor({ state: "detached", timeout });
+  page.getByRole("heading", { name: "Log langsung" }).waitFor({ state: "detached", timeout });
+/** Merge lokal sering selesai sebelum halaman berlangganan SSE: event akhir terlewat dan halaman tertahan di
+ *  "Menunggu 0/0" walau lognya sudah "done:". Tunggu baris done, lalu muat ulang bila status belum berganti. */
+async function mergeSelesai(page) {
+  await page.getByText(/done: succeeded=/).first().waitFor({ timeout: 60000 });
+  await page.waitForTimeout(2500);
+  if (await page.getByRole("heading", { name: "Log langsung" }).count()) {
+    await page.reload();
+    await page.getByRole("heading", { name: "Log", exact: true }).waitFor({ timeout: 20000 });
+  }
+  await settle(page);
+}
 /** Isi ulang input angka (Kalkulator): pilih semua lalu ketik, kursor tetap terekam lewat r.click. */
 async function retype(r, loc, text, label) {
   await r.click(loc, label);
@@ -215,10 +263,11 @@ const mergeDate = psql(`SELECT filter_date FROM patients WHERE puskesmas_id = ${
   GROUP BY filter_date ORDER BY count(*) DESC, filter_date DESC LIMIT 1`);
 const mergePatient = psql(`SELECT id FROM patients WHERE puskesmas_id = ${lit(mergePkId)} AND match_status = 'matched'
   AND filter_date = ${lit(mergeDate)} AND merged_at IS NOT NULL ORDER BY nama LIMIT 1`);
-const heldSyncJob = psql(`SELECT s.id FROM sync_jobs s JOIN patients p ON p.id = s.patient_id
-  WHERE p.puskesmas_id = ${lit(mergePkId)} AND s.status = 'success' AND s.forms_skipped > 0
-  AND s.notes LIKE '%incomplete_data%' AND p.implausible_fields IS NOT NULL ORDER BY s.created_at DESC LIMIT 1`);
-if (!mergeDate || !mergePatient || !heldSyncJob) die("data Mekarsari (merge / job ditahan) tidak ditemukan");
+// Job dengan form ditahan (penanda [HELD:out_of_range] dari app/tasks/sync.py) — saat ini milik data Ep. 1/2.
+const heldSyncJob = psql(`SELECT id FROM sync_jobs WHERE status = 'success' AND forms_skipped > 0
+  AND notes LIKE '%[HELD:out_of_range]%' ORDER BY finished_at DESC LIMIT 1`);
+if (!mergeDate || !mergePatient) die("data Mekarsari untuk penggabungan tidak ditemukan");
+if (!heldSyncJob) die("tidak ada job sync dengan form ditahan ([HELD:out_of_range]) untuk adegan 6.5");
 
 // ───────────────────────── rekaman ─────────────────────────
 preflight();
@@ -230,7 +279,7 @@ let replay = false;
 
 try {
 // ── ep6-masuk ──
-await recordClip("ep6-masuk", { start: `${CKG_URL}/login`, init: nikMask, setup: guard, saveState: STATE }, async (r) => {
+if (rekam("masuk")) await recordClip("ep6-masuk", { start: `${CKG_URL}/login`, init: nikMask, setup: guard, saveState: STATE }, async (r) => {
   const { page } = r;
   let end = block(r, "e6-03");
   await r.click(page.getByRole("radio", { name: "Admin" }), "peran Admin");
@@ -249,7 +298,7 @@ await recordClip("ep6-masuk", { start: `${CKG_URL}/login`, init: nikMask, setup:
 });
 
 // ── ep6-jadwal ──
-await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, init: nikMask, setup: guard }, async (r) => {
+if (rekam("jadwal")) await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, init: nikMask, setup: guard }, async (r) => {
   const { page } = r;
   // 6.1 riwayat
   let end = block(r, "e6-06");
@@ -264,11 +313,11 @@ await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, in
   await end();
   end = block(r, "e6-08");
   const gagal = row(runs, PUSKESMAS, "Gagal").first();
-  await r.focus(gagal.getByText("Gagal"), "Status", 1500);
-  await r.focus(gagal.getByText(/\(failed\)/i), "Step", 1500);
+  await r.focus(gagal.getByText("Gagal", { exact: true }), "Status", 1500);
+  await r.focus(gagal.getByText(/\(gagal\)/i), "Langkah", 1500);
   await end();
   end = block(r, "e6-09");
-  await r.click(gagal.getByRole("link", { name: "Open" }), "Open");
+  await r.click(gagal.getByRole("link", { name: "Buka" }), "Buka");
   await ok(page, "Ringkasan");
   await settle(page);
   await end();
@@ -293,17 +342,17 @@ await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, in
   // 6.2 backfill
   end = block(r, "e6-15");
   await r.click(page.getByRole("link", { name: "Kembali" }), "Kembali");
-  await ok(page, "Date-range backfills");
-  await r.focus(page.getByText("Date-range backfills"), "Date-range backfills", 1500);
+  await ok(page, "Backfill rentang tanggal");
+  await r.focus(page.getByText("Backfill rentang tanggal"), "Backfill rentang tanggal", 1500);
   await end();
   end = block(r, "e6-16");
-  await r.focus(page.getByText(/^Run the cron pipeline/), "penjelasan", 2000);
+  await r.focus(page.getByText(/^Jalankan alur jadwal/), "penjelasan", 2000);
   await end();
   end = block(r, "e6-17");
   await r.pause(1500);
   await end();
   end = block(r, "e6-18");
-  await r.click(page.getByRole("button", { name: "Run for date range" }), "Run for date range");
+  await r.click(page.getByRole("button", { name: "Jalankan untuk rentang tanggal" }), "Jalankan untuk rentang tanggal");
   const dlg = page.getByRole("dialog");
   await dlg.waitFor();
   await end(300);
@@ -313,45 +362,45 @@ await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, in
   await r.click(dlg.locator('button[aria-haspopup="listbox"]').first(), "Puskesmas");
   await r.type(page.getByPlaceholder("Cari…"), PUSKESMAS.replace("Puskesmas ", "").slice(0, 5), "cari puskesmas", 90);
   await r.click(page.getByRole("option", { name: PUSKESMAS }), PUSKESMAS);
-  await r.click(dlg.locator("#bf-from"), "Date from");
+  await r.click(dlg.locator("#bf-from"), "Dari tanggal");
   await dlg.locator("#bf-from").fill(dates[0]);
-  await r.click(dlg.locator("#bf-to"), "Date to");
+  await r.click(dlg.locator("#bf-to"), "Sampai tanggal");
   await dlg.locator("#bf-to").fill(dates[2]);
   await end(300);
   end = block(r, "e6-20");
-  await r.focus(dlg.getByText("Both (SIMPUS + ASIK)"), "Source", 2000);
+  await r.focus(dlg.getByText("Keduanya (SIMPUS + ASIK)").first(), "Sumber", 2000);
   await end();
   end = block(r, "e6-21");
-  await r.focus(dlg.getByText("Normal (merge new patients)"), "Merge mode", 2000);
+  await r.focus(dlg.getByText("Normal (gabungkan pasien baru)").first(), "Mode penggabungan", 2000);
   await end();
   end = block(r, "e6-22");
   await r.click(dlg.locator("#bf-create-missing"), "isi pemeriksaan ASIK"); // hanya state form; dialog dibatalkan
   await r.click(dlg.locator("#bf-create-new"), "daftarkan pasien baru");
   await end();
   end = block(r, "e6-23");
-  await r.focus(dlg.getByRole("button", { name: "Start" }), "Start (tidak diklik — replay)", 2200);
+  await r.focus(dlg.getByRole("button", { name: "Mulai", exact: true }), "Mulai (tidak diklik — replay)", 2200);
   await end(200);
   // Di luar segmen: batalkan dialog, siapkan replay backfill yang "baru dimulai", muat ulang halaman.
-  await dlg.getByRole("button", { name: "Cancel" }).click();
+  await dlg.getByRole("button", { name: "Batal", exact: true }).click();
   const s = putar("siapkan", "--puskesmas", PUSKESMAS);
   replay = true;
   await page.reload();
-  await ok(page, "Date-range backfills");
+  await ok(page, "Backfill rentang tanggal");
   await settle(page);
 
   end = block(r, "e6-24");
   const bf = row(page.getByRole("table").first(), PUSKESMAS);
-  await r.focus(bf.getByText("1/3"), "Progress", 1500);
-  await r.focus(bf.getByText(s.dates[1]).first(), "Cursor", 1500);
+  await r.focus(bf.getByText("1/3", { exact: true }), "Kemajuan", 1500);
+  await r.focus(bf.getByText(s.dates[1], { exact: true }), "Tanggal berjalan", 1500);
   await end();
   end = block(r, "e6-25");
-  await r.click(bf.getByRole("button", { name: "View runs" }), "View runs");
+  await r.click(bf.getByRole("button", { name: "Lihat run" }), "Lihat run");
   const runsDlg = page.getByRole("dialog");
   await runsDlg.waitFor();
   await end();
   end = block(r, "e6-26");
   await r.focus(row(runsDlg, s.dates[0]), "tanggal pertama", 1200);
-  await r.click(row(runsDlg, s.dates[1]).getByRole("link", { name: "Open" }), "Open");
+  await r.click(row(runsDlg, s.dates[1]).getByRole("link", { name: "Buka" }), "Buka");
   await page.waitForURL(new RegExp(`/cron-runs/${s.run_id}`));
   await ok(page, "Ringkasan");
   await settle(page);
@@ -359,18 +408,18 @@ await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, in
 
   // Run berjalan + 6.3 Baca ASIK (replay)
   end = block(r, "e6-27");
-  await r.focus(page.getByText("Selesai").first(), "Tarik SIMPUS selesai", 1200);
+  await r.focus(page.getByText("Selesai", { exact: true }).first(), "Tarik SIMPUS selesai", 1200);
   await r.focus(page.getByText("Berjalan").first(), "Baca ASIK berjalan", 1200);
   await end();
   end = block(r, "e6-28");
   await r.click(page.getByRole("link", { name: "Buka" }).first(), "Buka");
   await page.waitForURL(/\/scrape-jobs\//);
-  await page.getByRole("heading", { name: "Live log" }).waitFor();
+  await page.getByRole("heading", { name: "Log langsung" }).waitFor();
   await page.getByText(s.backlog_last).first().waitFor();
   const bacaAsik = putarLatar("baca-asik"); // menunggu 1,5 dtk agar SSE sudah berlangganan, lalu memutar log
   await end(300);
   end = block(r, "e6-29");
-  await r.focus(page.getByRole("heading", { name: "Live log" }), "Live log", 1500);
+  await r.focus(page.getByRole("heading", { name: "Log langsung" }), "Log langsung", 1500);
   await end();
   end = block(r, "e6-30");
   const cap = page.getByText(/CAPTCHA_LOCAL: svm conf=/).first();
@@ -384,13 +433,13 @@ await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, in
   await liveDone(page);
   await settle(page);
   end = block(r, "e6-32");
-  await r.focus(page.getByText("Scraped", { exact: true }), "Scraped", 1200);
-  await r.focus(page.getByText(/^Inserted/), "Inserted/Updated", 1200);
+  await r.focus(page.getByText("Terbaca", { exact: true }), "Terbaca", 1200);
+  await r.focus(page.getByText("Baru / Diperbarui", { exact: true }), "Baru / Diperbarui", 1200);
   await end();
   end = block(r, "e6-33");
-  await r.focus(page.getByText("Duration", { exact: true }).first(), "Duration", 1000);
-  await r.focus(page.getByText(/^CPU avg/).first(), "CPU", 1000);
-  await r.focus(page.getByText(/^RAM avg/).first(), "RAM", 1000);
+  await r.focus(page.getByText("Durasi", { exact: true }).first(), "Durasi", 1000);
+  await r.focus(page.getByText(/^CPU rata-rata/).first(), "CPU", 1000);
+  await r.focus(page.getByText(/^RAM rata-rata/).first(), "RAM", 1000);
   await end();
   const bc = await bacaAsik; // merge replay selesai, job sync pasien A berjalan
 
@@ -406,7 +455,7 @@ await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, in
   await page.goto(`${CKG_URL}/puskesmas/${pkId}`);
   await settle(page);
   end = block(r, "e6-36");
-  await r.focus(page.getByRole("button", { name: "Mulai scrape" }), "Mulai scrape (tidak diklik)", 2500);
+  await r.focus(page.getByRole("button", { name: "Mulai Baca ASIK" }), "Mulai Baca ASIK (tidak diklik)", 2500);
   await end();
 
   await page.goto(`${CKG_URL}/cron-runs/${s.run_id}`);
@@ -417,7 +466,7 @@ await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, in
   await end();
   end = block(r, "e6-38");
   await r.focus(page.getByText("Penggabungan", { exact: true }).last(), "Penggabungan berhasil", 1500);
-  await r.focus(page.getByText(/pasien ·/).first(), "isi ASIK berjalan", 1500);
+  await r.focus(page.getByText(/\d+\/\d+ pasien/).first(), "isi ASIK berjalan", 1500);
   await end();
 
   // 6.5 sync (replay)
@@ -430,9 +479,9 @@ await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, in
   await r.focus(page.getByRole("row").nth(1), "satu pasien", 2000);
   await end();
   end = block(r, "e6-41");
-  await r.click(row(page, "Berjalan").first().getByRole("link", { name: "Open" }), "Open");
+  await r.click(row(page, "Berjalan").first().getByRole("link", { name: "Buka" }), "Buka");
   await page.waitForURL(new RegExp(`/sync-jobs/${bc.sync_job_id}`));
-  await page.getByRole("heading", { name: "Live log" }).waitFor();
+  await page.getByRole("heading", { name: "Log langsung" }).waitFor();
   const sync = putarLatar("sync");
   await end();
   end = block(r, "e6-42");
@@ -448,26 +497,33 @@ await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, in
   const sy = await sync;
   await settle(page);
   end = block(r, "e6-44");
-  for (const k of ["Submitted", "Failed", "Skipped"]) await r.focus(page.getByText(k, { exact: true }).first(), k, 900);
+  for (const k of ["Terkirim", "Gagal", "Dilewati"]) await r.focus(page.getByText(k, { exact: true }).first(), k, 900);
   await end();
   end = block(r, "e6-45");
-  await r.focus(page.getByText("Form-by-form result"), "Form-by-form result", 2000);
+  await r.focus(page.getByText("Hasil per form", { exact: true }), "Hasil per form", 2000);
+  await end();
+  end = block(r, "e6-45b");
+  await r.focus(page.getByText("Nilai default yang diisi CKG Bot"), "Nilai default", 1500);
+  await r.focus(page.getByText("Tidak sama sekali").first(), "jawaban default", 1800);
   await end();
 
   // 6.5 form ditahan (data seeder, langsung)
   await page.goto(`${CKG_URL}/sync-jobs/${heldSyncJob}`);
-  await ok(page, "Form-by-form result");
+  await ok(page, "Hasil per form");
   await settle(page);
   end = block(r, "e6-46");
   await r.pause(1000);
   await end();
   end = block(r, "e6-47");
-  await r.focus(page.getByText("Skipped", { exact: true }).first(), "Skipped 1", 2000);
+  await r.focus(page.getByText("Dilewati", { exact: true }).first(), "Dilewati 1", 2000);
   await end();
   end = block(r, "e6-48");
-  await r.focus(page.getByText(/→ incomplete_data/).first(), "incomplete_data", 3000);
+  await r.focus(page.getByText(/\[HELD:out_of_range\]/).first(), "form ditahan", 3000);
   await end();
   end = block(r, "e6-49");
+  await r.focus(page.getByText(/→ incomplete_data/).first(), "incomplete_data", 2000);
+  await end();
+  end = block(r, "e6-49b");
   await r.pause(1200);
   await end();
 
@@ -483,9 +539,9 @@ await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, in
   await r.focus(row(page, "Berjalan").first(), "job daftarkan", 1500);
   await end();
   end = block(r, "e6-52");
-  await r.click(row(page, "Berjalan").first().getByRole("link", { name: "Open" }), "Open");
+  await r.click(row(page, "Berjalan").first().getByRole("link", { name: "Buka" }), "Buka");
   await page.waitForURL(new RegExp(`/sync-jobs/${sy.create_b}`));
-  await page.getByRole("heading", { name: "Live log" }).waitFor();
+  await page.getByRole("heading", { name: "Log langsung" }).waitFor();
   const daftar = putarLatar("daftarkan");
   await end();
   end = block(r, "e6-53");
@@ -517,6 +573,11 @@ await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, in
   await page.goto(`${CKG_URL}/patients/${pasienBaru}`);
   await settle(page);
   end = block(r, "e6-60");
+  // Kotak alasan "Hanya SIMPUS" (features/patients/components/asik-status-notice.tsx).
+  const alasan = page.getByText("Perlu data wali:").locator("xpath=ancestor::div[contains(@class,'rounded-xl')][1]");
+  await r.focus(alasan, "alasan belum didaftarkan", 2500);
+  await end();
+  end = block(r, "e6-60b");
   await r.focus(page.getByRole("button", { name: "Daftarkan ke ASIK" }), "Daftarkan ke ASIK (tidak diklik)", 2500);
   await end();
   putar("selesai");
@@ -526,13 +587,13 @@ await recordClip("ep6-jadwal", { start: `${CKG_URL}/dashboard`, state: STATE, in
   await r.click(page.getByRole("button", { name: "Muat ulang" }), "Muat ulang");
   await settle(page);
   await r.focus(page.getByText("Berhasil").first(), "run Berhasil", 1500);
-  await r.focus(page.getByText(/pasien ·/).first(), "3/3 pasien", 1500);
+  await r.focus(page.getByText(/\d+\/\d+ pasien/).first(), "3/3 pasien", 1500);
   await end();
 });
 
 // ── ep6-gabung (6.4, langsung) ──
 const mergeBefore = Number(tugasDB());
-await recordClip("ep6-gabung", { start: `${CKG_URL}/dashboard`, state: STATE, init: nikMask, setup: guard }, async (r) => {
+if (rekam("gabung")) await recordClip("ep6-gabung", { start: `${CKG_URL}/dashboard`, state: STATE, init: nikMask, setup: guard }, async (r) => {
   const { page } = r;
   allowMerge = true;
   let end = block(r, "e6-62");
@@ -554,11 +615,10 @@ await recordClip("ep6-gabung", { start: `${CKG_URL}/dashboard`, state: STATE, in
   await r.click(page.getByRole("button", { name: "Gabungkan" }), "Gabungkan");
   await page.waitForURL(/\/merge-with-ai\/[0-9a-f-]{36}/);
   await end();
+  await mergeSelesai(page); // di luar blok: terpotong dari video
   end = block(r, "e6-65");
-  await page.getByText(/^done: succeeded=/).first().waitFor({ timeout: 60000 }).catch(() => {});
-  await liveDone(page, 60000).catch(() => {});
-  await settle(page);
-  await r.focus(page.getByText("Succeeded", { exact: true }).first(), "Succeeded", 1500);
+  await r.focus(page.getByText("Kemajuan", { exact: true }).first(), "Kemajuan", 1500);
+  await r.focus(page.getByText(/done: succeeded=/).first(), "log selesai", 1500);
   await end();
   end = block(r, "e6-66");
   await r.pause(1500);
@@ -569,17 +629,16 @@ await recordClip("ep6-gabung", { start: `${CKG_URL}/dashboard`, state: STATE, in
   await r.click(page.getByRole("button", { name: "Gabungkan ulang" }), "Gabungkan ulang");
   await page.waitForURL(/\/merge-with-ai\/[0-9a-f-]{36}/);
   await end();
+  await mergeSelesai(page);
   end = block(r, "e6-68");
-  await liveDone(page, 60000).catch(() => {});
-  await settle(page);
-  await r.focus(page.getByText("Force re-merge").first(), "Force re-merge: yes", 2000);
+  await r.focus(page.getByText("Gabung ulang paksa").first(), "Gabung ulang paksa: ya", 2000);
   await end();
   allowMerge = false;
 });
-if (Number(tugasDB()) - mergeBefore !== 2) console.warn(`peringatan: ${Number(tugasDB()) - mergeBefore} job merge baru (harap 2)`);
+if (rekam("gabung") && Number(tugasDB()) - mergeBefore !== 2) console.warn(`peringatan: ${Number(tugasDB()) - mergeBefore} job merge baru (harap 2)`);
 
 // ── ep6-dashboard (6.7 + 6.8) ──
-await recordClip("ep6-dashboard", { start: `${CKG_URL}/merge-with-ai`, state: STATE, init: nikMask, setup: guard }, async (r) => {
+if (rekam("dashboard")) await recordClip("ep6-dashboard", { start: `${CKG_URL}/merge-with-ai`, state: STATE, init: nikMask, setup: guard }, async (r) => {
   const { page } = r;
   let end = block(r, "e6-69");
   await r.click(nav(page, "Dashboard"), "Dashboard");
@@ -587,7 +646,7 @@ await recordClip("ep6-dashboard", { start: `${CKG_URL}/merge-with-ai`, state: ST
   await settle(page);
   await end();
   end = block(r, "e6-70");
-  await r.focus(page.getByText("Nilai di luar batas wajar"), "kartu", 1500);
+  await r.focus(page.getByText("Nilai di luar batas wajar", { exact: true }).first(), "kartu", 1500);
   await end();
   end = block(r, "e6-71");
   await r.focus(page.getByRole("link", { name: "Buka" }).first(), "Buka (tidak diklik)", 1200);
@@ -607,12 +666,12 @@ await recordClip("ep6-dashboard", { start: `${CKG_URL}/merge-with-ai`, state: ST
   await ok(page, "Kalkulator Kapasitas");
   await end();
   end = block(r, "e6-78");
-  const input = (label) => page.locator("div.space-y-1\\.5").filter({ has: page.getByText(label, { exact: true }) }).locator("input");
+  const input = (label) => page.getByText(label, { exact: true }).locator("xpath=following-sibling::input[1]");
   await retype(r, input("Puskesmas"), "25", "Puskesmas");
   await retype(r, input("Pasien harian per puskesmas"), "40", "Pasien harian");
-  await r.focus(page.getByText("Core dibutuhkan"), "Core", 900);
-  await r.focus(page.getByText("RAM puncak"), "RAM", 900);
-  await r.focus(page.getByText(/Rekomendasi tier server/), "rekomendasi", 1200);
+  await r.focus(page.getByText("Core dibutuhkan").first(), "Core", 900);
+  await r.focus(page.getByText("RAM puncak").first(), "RAM", 900);
+  await r.focus(page.getByText(/Rekomendasi tier server/).first(), "rekomendasi", 1200);
   await end();
 });
 } finally {
