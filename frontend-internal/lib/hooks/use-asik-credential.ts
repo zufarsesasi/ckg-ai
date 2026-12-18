@@ -1,11 +1,15 @@
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   clearMyAsikCredential,
   getMyAsikCredential,
   setMyAsikCredential,
+  startMyAsikCredentialCheck,
 } from "@/lib/api/asik-credential";
 import type { Jadwal } from "@/lib/api/jadwal";
-import type { AsikCredInput, AsikCredStatus } from "@/lib/api/types";
+import { AsikCredCheck, type AsikCredInput, type AsikCredStatus } from "@/lib/api/types";
+import { readAuth } from "@/lib/auth/storage";
+import { API_URL } from "@/lib/env";
 import { jadwalKeys } from "@/lib/hooks/use-jadwal";
 
 export const asikCredentialKeys = {
@@ -46,4 +50,42 @@ export function useClearMyAsikCredential() {
     mutationFn: clearMyAsikCredential,
     onSuccess: (status) => applyCredStatus(qc, status),
   });
+}
+
+export function useStartMyAsikCredentialCheck() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: startMyAsikCredentialCheck,
+    onSuccess: (status) => applyCredStatus(qc, status),
+  });
+}
+
+// Live verdict of a running credential check over SSE. Patches last_check
+// into the status cache; closes on the verdict (or when nothing runs) and on
+// unmount. An "ok" verdict also reset login_failures server-side, so that one
+// terminal event refetches the status once (§7.1 / §7.8 exception).
+export function useAsikCredentialCheckStream(enabled: boolean) {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!enabled) return;
+    const auth = readAuth();
+    if (!auth) return;
+    const url = new URL(`${API_URL}/me/puskesmas/asik-credential/check/stream`);
+    url.searchParams.set("token", auth.token);
+    const es = new EventSource(url.toString());
+    es.addEventListener("state", (e) => {
+      const parsed = AsikCredCheck.nullable().safeParse(JSON.parse((e as MessageEvent).data));
+      const state = parsed.success ? parsed.data : null;
+      qc.setQueryData<AsikCredStatus>(asikCredentialKeys.mine(), (old) =>
+        old ? { ...old, last_check: state } : old,
+      );
+      if (state === null || state.status !== "running") {
+        es.close();
+        if (state?.status === "ok") {
+          qc.invalidateQueries({ queryKey: asikCredentialKeys.mine() });
+        }
+      }
+    });
+    return () => es.close();
+  }, [enabled, qc]);
 }

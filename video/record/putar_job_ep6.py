@@ -88,7 +88,10 @@ if urlparse(settings.REDIS_URL).hostname not in LOCAL_HOSTS:
     _die("ditolak: REDIS_URL bukan Redis lokal.")
 
 import app.core.soft_delete  # noqa: E402,F401  filter soft-delete global, sama seperti backend
-from app.database import SessionLocal  # noqa: E402
+from app.database import SessionLocal, engine  # noqa: E402
+
+if engine.url.database != "ckg_video" or engine.url.host not in LOCAL_HOSTS:  # yang benar-benar dipakai, bukan hanya env
+    _die(f"ditolak: engine menunjuk {engine.url.host}/{engine.url.database}, bukan ckg_video lokal.")
 from app.models.admin import Admin  # noqa: E402
 from app.models.cron_backfill import CronBackfill, CronBackfillStatus  # noqa: E402
 from app.models.cron_config import CronMergeMode, CronSourceScope, CronSyncMode  # noqa: E402

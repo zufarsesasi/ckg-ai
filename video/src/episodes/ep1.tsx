@@ -121,28 +121,24 @@ const caraMasukScene = (seg: number, last: boolean) => () => {
   );
 };
 
-// ---------- belum terhubung (e1-13) ----------
+// ---------- puskesmas belum terdaftar (e1-13) ----------
+// Menu CKG Bot tampil untuk semua akun admin puskesmas (role 3); puskesmas di luar daftar ditolak ckgbot/launch
+// dan SIMPUS menampilkan toast "Puskesmas Anda belum terdaftar di CKG Bot".
 const BelumTerhubung = () => {
   const { s, out } = useScene();
+  const q = s(at("e1-13", "Muncul") - 2);
   return (
     <AbsoluteFill style={{ fontFamily, color: C.foreground, alignItems: "center", justifyContent: "center", opacity: out }}>
-      <Heading p={s(0)}>Menu tidak muncul, atau ditolak?</Heading>
-      <div style={{ display: "flex", gap: 36, marginTop: 70 }}>
-        {[
-          { t: "Menu CKG Bot tidak ada di SIMPUS", w: "tidak muncul" },
-          { t: "“Puskesmas belum terhubung ke CKG Bot”", w: "Puskesmas belum" },
-        ].map((x) => {
-          const q = s(at("e1-13", x.w) - 6);
-          return (
-            <div key={x.t} style={{ width: 560, borderRadius: 22, background: C.warningSoft, padding: "30px 34px", display: "flex", gap: 20, alignItems: "flex-start", opacity: q, transform: `translateY(${(1 - q) * 24}px)` }}>
-              <AlertTriangle size={36} color={C.warning} style={{ flex: "none", marginTop: 2 }} />
-              <div style={{ fontSize: 32, fontWeight: 600, lineHeight: 1.3 }}>{x.t}</div>
-            </div>
-          );
-        })}
+      <Heading p={s(0)}>Puskesmas belum terdaftar?</Heading>
+      <div style={{ marginTop: 70, width: 900, borderRadius: 22, background: C.warningSoft, padding: "30px 36px", display: "flex", gap: 22, alignItems: "center", opacity: q, transform: `translateY(${(1 - q) * 24}px)` }}>
+        <AlertTriangle size={38} color={C.warning} style={{ flex: "none" }} />
+        <div>
+          <div style={{ fontSize: 22, color: C.mutedForeground }}>Pesan di SIMPUS setelah klik CKG Bot</div>
+          <div style={{ fontSize: 34, fontWeight: 600, marginTop: 6 }}>“Puskesmas Anda belum terdaftar di CKG Bot”</div>
+        </div>
       </div>
       <div style={{ ...card, marginTop: 50, padding: "26px 40px", fontSize: 32, fontWeight: 500, opacity: s(at("e1-13", "Hubungi") - 4) }}>
-        Puskesmas belum diizinkan · <span style={{ fontWeight: 700, color: C.primary }}>hubungi tim CKG Bot</span>
+        <span style={{ fontWeight: 700, color: C.primary }}>Hubungi tim CKG Bot</span> untuk mendaftarkan puskesmas
       </div>
     </AbsoluteFill>
   );

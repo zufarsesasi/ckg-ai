@@ -85,7 +85,9 @@ function snapshot() {
   ).split("|");
   const snap = { cibening: { cred: row[0], at: row[1], by: row[2], failures: row[3], paused: row[4], reason: row[5] } };
   fs.mkdirSync(SCRATCH, { recursive: true });
-  fs.writeFileSync(SNAP, JSON.stringify(snap), { mode: 0o600 }); // cadangan bila proses mati di tengah
+  // Cadangan bila proses mati di tengah (finally tidak sempat jalan): isinya cukup untuk memulihkan
+  // Cibening dengan UPDATE yang sama seperti restore(); Sindangsari cukup simpus_puskesmas_id = NULL.
+  fs.writeFileSync(SNAP, JSON.stringify(snap), { mode: 0o600 });
   return snap;
 }
 
@@ -373,6 +375,7 @@ await recordClip("ep5-lanjutkan", { start: `${CKG_URL}/puskesmas/${CIBENING}`, s
   await closeBrowser();
   restore(snap);
   fs.rmSync(STATE, { force: true }); // token admin hanya untuk sesi ini
+  fs.rmSync(SNAP, { force: true }); // cadangan potret tidak diperlukan lagi setelah pemulihan
   checkTasks(LOG, logStart);
   if (psql("SELECT count(*) FROM cron_configs WHERE enabled") !== "0") die("ada jadwal aktif setelah rekaman");
   if (blockedExternal.length) die(`permintaan ke layanan luar diblokir (lib): ${blockedExternal.join(", ")}`);

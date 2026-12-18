@@ -188,12 +188,12 @@ const ROLES: { name: string; sub: string; user: string; email: string; signIn: s
     ],
   },
   {
-    name: "Pemantau", sub: "Pemantau", user: "dr. Agus Setiawan", email: "agus@contoh.invalid",
+    name: "Pemantau", sub: "Pemantau", user: "dr. Agus Setiawan", email: "agus.setiawan@contoh.example",
     signIn: "Halaman login, pilih Pemantau", scope: "Semua puskesmas, hanya baca",
     nav: [{ label: "Pasien CKG", icon: HeartPulse }, group("Jobs", PlayCircle), child("Progress Sync", RefreshCw), { label: "Analisis Konflik", icon: GitCompareArrows }],
   },
   {
-    name: "Admin", sub: "Admin", user: "Tim CKG Bot", email: "admin@contoh.invalid",
+    name: "Admin", sub: "Admin", user: "Tim CKG Bot", email: "tim.ckgbot@contoh.example",
     signIn: "Halaman login, pilih Admin", scope: "Semua puskesmas, semua menu",
     nav: [
       { label: "Dashboard", icon: LayoutDashboard }, { label: "Pasien CKG", icon: HeartPulse }, { label: "Puskesmas", icon: Stethoscope },

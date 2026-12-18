@@ -39,7 +39,7 @@
 //  e5-23   | L     | sorot "Jalankan sekarang" (TIDAK diklik). Callout: "Dibahas di Episode 6".
 //  e5-24   | L     | klik "Edit" → dialog "Edit jadwal cron".
 //  e5-25   | L     | sorot "Jam (0–23)" lalu "Tanggal target" (offset jadwal: Kemarin (D-1) / Hari ini (D)).
-//  e5-26   | L     | sorot "Jendela lookback (hari)".
+//  e5-26   | L     | sorot "Jendela lookback (hari)" (Mekarsari: 1; narasi tidak menyebut angka bawaan).
 //  e5-27   | L     | sorot keterangan lookback. Callout: "Koreksi SIMPUS di luar jendela: perlu backfill".
 //  e5-28   | L     | sorot "Mode merge".  (Keterangan di bawahnya masih menyebut LLM: lihat laporan Fase A.)
 //  e5-29   | L     | sorot dua kotak centang ASIK.

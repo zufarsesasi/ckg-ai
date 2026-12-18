@@ -163,7 +163,7 @@ react-hook-form + zod resolver. Schemas live in `lib/api/types.ts` next to the A
 
 ### 7.6 Auth & API client
 - JWT stored in `localStorage["ckg.auth"]` as `{ token, exp, kind }` (see §7.15). Read via `useAuth()` from the zustand store hydrated by `useAuthHydration()` in the providers.
-- Single axios instance in `lib/api/client.ts` attaches `Authorization: Bearer <token>`. On 401 it clears auth and redirects to `/login` (kind `"user"`: to `SIMPUS_URL`, §7.15).
+- Single axios instance in `lib/api/client.ts` attaches `Authorization: Bearer <token>`. On 401 it clears auth and redirects to `/login` (kind `"user"`: to `SIMPUS_URL`, §7.15). An expired session is deleted on read, so `readAuth()` first stores its kind in `localStorage["ckg.auth.expiredKind"]`; the interceptor, `RequireAuth` and the root page use `readAuth()?.kind ?? takeExpiredKind()` — otherwise an expired petugas lands on `/login` (bug fixed 2026-12-17). `writeAuth` clears it.
 - Per-resource API modules in `lib/api/*.ts` parse responses through zod. Never call `axios` directly from a component.
 
 ### 7.7 Error responses (one shape, many messages)
@@ -321,9 +321,32 @@ login page (see "Petugas sign in only via SIMPUS" below).
      puskesmas' SIMPUS region resolved live to ASIK's own list, while no alamat
      is set. For the picker, `GET /asik-locations/{level}` (public ASIK data)
      is open to user tokens too.
-  No SIMPUS/ePus credential, no scrape, no run-now for petugas. Pinned by
-  `_USER_WRITE_EXCEPTIONS` in `test_security_hardening.py` — do not add a
-  fourth user write without an explicit decision.
+  **The ONE petugas-triggered ASIK action: "Cek kredensial"** (decided
+  2026-12-17, `app/services/asik_cred_check.py`, task `asik_cred.check`):
+  `POST /me/puskesmas/asik-credential/check` + SSE
+  `GET …/check/stream?token=`. One login-only run (`scraper.py --login-only`:
+  a FRESH login in a new context, session saved on success, no navigation, no
+  scraping), own puskesmas only. Refused (409) without a credential, while
+  ASIK login is paused, while a check runs, and while that puskesmas has ASIK
+  work pending/running (ASIK `ScrapeJob`, any `SyncJob` incl. create, or a
+  `CronRun` at an ASIK/SYNC/CREATE step — a fresh login would end that job's
+  ASIK session; one batched EXISTS query); **rate-limited** to 1 per 5 min per
+  puskesmas (Redis `SET NX EX 300` → 429, taken last so refusals don't burn
+  it). The slot deliberately survives a credential change (ASIK locks the
+  account after 5 rejected submits); the 429 says so. 120 s wall clock. **Never
+  automatic** — saving a credential never logs into ASIK (tutorial recordings
+  save on camera). It **does not trip the breaker**: wrong / failed verdicts
+  never count, `ok` only resets the counter (never lifts a pause). Verdict
+  (`running | ok | wrong_credentials | failed`) lives in Redis 1 day, exposed as
+  `AsikCredStatus.last_check`; every credential set/clear drops it. "Failed"
+  (captcha / network / no solver / timeout) never says the credential is wrong.
+  Test it only against the fake ASIK (`scrapers/asik/tests/fake_asik.py`).
+  Everything else stays forbidden for petugas: no SIMPUS/ePus credential, no
+  scrape, no sync, no create, no run-now, no backfill. Pinned by
+  `_USER_WRITE_EXCEPTIONS` and `_USER_ENQUEUES` (exactly which task each
+  user-reachable route may enqueue, helpers included) in
+  `test_security_hardening.py` — do not add a fourth user write or a second
+  petugas-triggered ASIK action without an explicit decision.
 - **Alamat auto-fill from SIMPUS** (`app/services/asik_alamat_resolver.py`,
   task `asik_alamat.autofill`): the launch token carries a `wilayah` claim
   (puskesmas prov/kab/kec/kel from SIMPUS `master_puskesmas`), stored in
@@ -592,7 +615,8 @@ monitoring, Analisis Konflik (conflicts), and sync progress. The internal admin 
 everything. Exceptions: petugas may set / clear (write-only) their own
 puskesmas' ASIK credential, guarded by the ASIK login breaker, manage their
 own puskesmas' daily schedule in plain language, and set its default ASIK
-domicile for new patients (§7.15).
+domicile for new patients; the one ASIK action they may trigger is the
+rate-limited, login-only credential check (§7.15).
 
 ---
 

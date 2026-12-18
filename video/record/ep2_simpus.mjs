@@ -159,8 +159,17 @@ async function kunjungan(r, p, b, slow) {
   end = b("e2-06");
   await r.click(page.getByRole("button", { name: "Simpan", exact: true }), "Simpan pendaftaran");
   await page.getByText("Nomor RM Anda").waitFor({ timeout: 15000 });
-  if (slow) await r.pause(1500);
+  await r.pause(slow ? 1500 : 1200);
   await r.click(page.getByRole("button", { name: "OK", exact: true }), "OK");
+  // Sekali terlihat halaman SIMPUS kosong setelah OK di bagian cepat: muat ulang bila menu samping hilang.
+  const menuAntrian = page.getByText("Data Antrian", { exact: true }).first();
+  if (!(await menuAntrian.waitFor({ timeout: 8000 }).then(() => true, () => false))) {
+    console.warn(`${p.nama}: halaman kosong setelah OK pendaftaran, dimuat ulang`);
+    r.mark(`${p.key}-muat-ulang`);
+    await page.reload();
+    await settle(page);
+    await menuAntrian.waitFor({ timeout: 20000 });
+  }
   await end();
 
   // Data Antrian → Proses

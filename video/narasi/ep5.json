@@ -26,7 +26,7 @@
   {"id": "e5-23", "text": "Jalankan sekarang langsung memulai proses, termasuk login ASIK. Tombol ini dibahas di episode enam."},
   {"id": "e5-24", "text": "Klik Edit untuk melihat pengaturan lengkapnya."},
   {"id": "e5-25", "text": "Jam dan menit, lalu Tanggal target: kemarin, atau hari ini."},
-  {"id": "e5-26", "text": "Jendela lookback: berapa hari ke belakang diproses ulang setiap kali jalan. Bawaannya tiga hari."},
+  {"id": "e5-26", "text": "Jendela lookback: berapa hari ke belakang diproses ulang setiap kali jadwal berjalan."},
   {"id": "e5-27", "text": "Koreksi di SIMPUS hanya diproses ulang otomatis dalam jendela ini. Yang lebih lama perlu backfill."},
   {"id": "e5-28", "text": "Mode merge: Normal untuk sehari-hari. Merge ulang paksa memproses ulang semua pasien."},
   {"id": "e5-29", "text": "Di bawahnya, dua pilihan ASIK: isi pemeriksaan, dan buat pasien baru."},

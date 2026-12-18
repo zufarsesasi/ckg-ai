@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { AlertTriangle, KeyRound, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  ShieldCheck,
+  Trash2,
+  XCircle,
+} from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { id as localeId } from "date-fns/locale/id";
 import { toast } from "sonner";
@@ -12,15 +20,18 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AsikCredentialDialog } from "@/components/asik-credential/asik-credential-dialog";
 import {
+  useAsikCredentialCheckStream,
   useClearMyAsikCredential,
   useMyAsikCredential,
+  useStartMyAsikCredentialCheck,
 } from "@/lib/hooks/use-asik-credential";
 import { asApiError } from "@/lib/api/client";
+import type { AsikCredCheck } from "@/lib/api/types";
 
 const NOTES = [
   "Kredensial dipakai CKG Bot untuk login ke ASIK atas nama puskesmas Anda; pastikan akun ASIK puskesmas yang benar.",
   "Password tidak dapat dilihat lagi setelah disimpan — hanya bisa diganti atau dihapus.",
-  "Kredensial tidak bisa dicek otomatis (login ASIK memakai captcha); kesalahan baru terlihat saat sinkronisasi gagal.",
+  "Tombol “Cek kredensial” mencoba login ke ASIK sekali dengan kredensial tersimpan (paling sering 5 menit sekali). Menyimpan kredensial tidak otomatis mengeceknya.",
   "Login gagal berulang dapat mengunci akun ASIK; CKG Bot menjeda login ASIK setelah 2 kali gagal berturut-turut sampai kredensial diganti.",
   "Menghapus kredensial menghentikan pengisian otomatis ASIK untuk puskesmas Anda.",
 ] as const;
@@ -29,9 +40,39 @@ function formatDateTime(iso: string): string {
   return format(parseISO(iso), "d MMMM yyyy HH:mm", { locale: localeId });
 }
 
+const CHECK_STYLE = {
+  ok: { box: "bg-[var(--success-soft)]", icon: "text-[var(--success)]", Icon: CheckCircle2 },
+  wrong_credentials: {
+    box: "bg-[var(--destructive-soft)]",
+    icon: "text-[var(--destructive)]",
+    Icon: XCircle,
+  },
+  failed: { box: "bg-[var(--warning-soft)]", icon: "text-[var(--warning)]", Icon: AlertTriangle },
+} as const;
+
+function CheckResult({ check }: { check: AsikCredCheck }) {
+  if (check.status === "running") return null;
+  const { box, icon, Icon } = CHECK_STYLE[check.status];
+  return (
+    <div role="status" className={`flex gap-3 rounded-xl px-4 py-3 text-sm text-[var(--foreground)] ${box}`}>
+      <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${icon}`} />
+      <div className="space-y-1">
+        <p className="font-semibold">{check.message}</p>
+        {check.checked_at && (
+          <p className="text-[13px] text-[var(--muted-foreground)]">
+            Terakhir dicek {formatDateTime(check.checked_at)}
+            {check.checked_by ? ` oleh ${check.checked_by}` : ""}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function KredensialAsikPage() {
   const status = useMyAsikCredential();
   const clear = useClearMyAsikCredential();
+  const startCheck = useStartMyAsikCredentialCheck();
   const [editOpen, setEditOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -46,6 +87,17 @@ export default function KredensialAsikPage() {
   };
 
   const data = status.data;
+  const lastCheck = data?.last_check ?? null;
+  const checking = lastCheck?.status === "running";
+  useAsikCredentialCheckStream(checking);
+
+  const handleCheck = async () => {
+    try {
+      await startCheck.mutateAsync();
+    } catch (err) {
+      toast.error(asApiError(err).message);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -63,9 +115,7 @@ export default function KredensialAsikPage() {
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--destructive)]" />
           <div className="space-y-1">
-            <p className="font-semibold">
-              Sinkronisasi ke ASIK dijeda
-            </p>
+            <p className="font-semibold">Login ASIK dijeda</p>
             {data.pause_reason && <p>{data.pause_reason}</p>}
             <p>Simpan kredensial yang benar untuk melanjutkan.</p>
           </div>
@@ -112,6 +162,20 @@ export default function KredensialAsikPage() {
               <KeyRound className="h-4 w-4" />
               {data?.has_credential ? "Ganti kredensial" : "Isi kredensial"}
             </Button>
+            {data?.has_credential && !data.paused_at && (
+              <Button
+                variant="secondary"
+                onClick={handleCheck}
+                disabled={checking || startCheck.isPending}
+              >
+                {checking || startCheck.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="h-4 w-4" />
+                )}
+                {checking || startCheck.isPending ? "Mengecek login ASIK…" : "Cek kredensial"}
+              </Button>
+            )}
             {data?.has_credential && (
               <Button
                 variant="destructive"
@@ -123,6 +187,7 @@ export default function KredensialAsikPage() {
               </Button>
             )}
           </div>
+          {data?.has_credential && lastCheck && <CheckResult check={lastCheck} />}
         </CardContent>
       </Card>
 

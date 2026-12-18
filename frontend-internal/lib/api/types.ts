@@ -116,6 +116,16 @@ export const CredOut = CredIn;
 
 // ASIK credential status (staff `/me/puskesmas/asik-credential` and the admin
 // resume endpoint). Write-only: the stored value is never returned.
+// Last petugas "Cek kredensial" (login-only ASIK check, backend
+// app/services/asik_cred_check.py). checked_at = start time while running.
+export const AsikCredCheck = z.object({
+  status: z.enum(["running", "ok", "wrong_credentials", "failed"]),
+  message: z.string(),
+  checked_at: z.string().nullable(),
+  checked_by: z.string().nullable(),
+});
+export type AsikCredCheck = z.infer<typeof AsikCredCheck>;
+
 export const AsikCredStatus = z.object({
   puskesmas_id: z.string().uuid(),
   puskesmas_name: z.string(),
@@ -125,6 +135,7 @@ export const AsikCredStatus = z.object({
   login_failures: z.number().int(),
   paused_at: z.string().nullable(),
   pause_reason: z.string().nullable(),
+  last_check: AsikCredCheck.nullable().optional(),
 });
 export type AsikCredStatus = z.infer<typeof AsikCredStatus>;
 

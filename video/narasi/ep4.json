@@ -1,7 +1,7 @@
 [
   {"id": "e4-00", "text": "Episode empat. Memantau pengisian CKG di seluruh puskesmas, sebagai Pemantau."},
   {"id": "fiktif", "text": "Semua data dalam video ini fiktif dan hanya untuk contoh."},
-  {"id": "e4-01", "text": "Ini dr. Agus Setiawan dari Dinas Kesehatan Kabupaten. Perannya di CKG Bot adalah Pemantau."},
+  {"id": "e4-01", "text": "Ini Dokter Agus Setiawan dari Dinas Kesehatan Kabupaten. Perannya di CKG Bot adalah Pemantau."},
   {"id": "e4-02", "text": "Pemantau melihat data semua puskesmas, tetapi hanya untuk dibaca."},
   {"id": "e4-03", "text": "Tidak ada tombol untuk mengubah data atau menjalankan proses. Pemantau melihat, lalu menyampaikan temuannya."},
   {"id": "e4-04", "text": "Buka halaman login CKG Bot. Petugas puskesmas tidak memakai halaman ini. Mereka masuk dari SIMPUS."},
