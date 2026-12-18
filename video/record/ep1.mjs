@@ -98,9 +98,16 @@ const captchaHook = () => {
 };
 
 let popup, a;
+// "Cek kredensial" login ke ASIK SUNGGUHAN lewat worker: jangan pernah sampai ke backend.
+const checkAttempts = [];
+const guardCheck = (ctx) => ctx.route("**/me/puskesmas/asik-credential/check**", (route) => {
+  checkAttempts.push(route.request().url());
+  return route.abort();
+});
 try {
 a = await recordClip("ep1-simpus", { start: `${SIMPUS_URL}/`, init: captchaHook, keepOpen: true, deferEncode: true }, async (r) => {
   const { page } = r;
+  await guardCheck(page.context());
   // Token peluncuran ditahan sebentar agar tab baru sempat direkam sebelum SSO selesai.
   await page.context().route("**/ckgbot/launch", async (route) => {
     const res = await route.fetch();
@@ -193,7 +200,7 @@ await recordClip("ep1-ckgbot", { page: popup }, async (r) => {
   await end(300);
   end = block(r, "e1-19");
   await r.focus(page.getByText("Perlu diperhatikan", { exact: true }), "Perlu diperhatikan", 1500);
-  await r.focus(page.getByText(/^Kredensial tidak bisa dicek otomatis/), "catatan captcha", 2500);
+  await r.focus(page.getByText(/^Tombol “Cek kredensial”/), "catatan cek", 2500);
   await end(300);
   end = block(r, "e1-20");
   await r.focus(page.getByText(/^Login gagal berulang/), "catatan jeda", 3000);
@@ -221,6 +228,10 @@ await recordClip("ep1-ckgbot", { page: popup }, async (r) => {
   await end();
   end = block(r, "e1-24");
   await r.focus(page.getByText(/^Terakhir diubah/), "jejak audit", 2500);
+  await end();
+  // Tombol Cek kredensial hanya ditunjuk (hover), TIDAK diklik.
+  end = block(r, "e1-24b");
+  await r.focus(page.getByRole("button", { name: "Cek kredensial" }), "tombol Cek kredensial", 3000);
   await end();
 
   // 1.4 ganti, lalu hapus
@@ -356,13 +367,15 @@ await recordClip("ep1-ckgbot", { page: popup }, async (r) => {
   await end();
 
   end = block(r, "e1-47");
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "smooth" }));
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await page.waitForFunction(() => window.scrollY === 0);
   r.mark("penuh-atas");
-  await r.pause(1500);
+  await r.pause(700);
   if (await alamatBanner.count()) throw new Error("banner alamat masih tampil setelah alamat disimpan");
+  await r.focus(page.getByRole("heading", { name: "Jadwal Otomatis" }), "judul tanpa peringatan", 1500);
   await end();
   end = block(r, "e1-48");
-  await r.focus(page.getByText("Jadwal", { exact: true }), "kartu Jadwal", 2000);
+  await r.focus(page.getByText(/^Atur kapan CKG Bot mengisi ASIK/), "area peringatan", 2000);
   await end();
 
   end = block(r, "e1-49");
@@ -375,6 +388,27 @@ await recordClip("ep1-ckgbot", { page: popup }, async (r) => {
   await r.focus(page.getByText(/^Data tersebut diisikan ke ASIK/), "cara 2", 2500);
   await r.focus(page.getByText(/^Hasilnya dapat dilihat/), "cara 3", 2000);
   await end();
+
+  // Tangkapan layar penuh untuk verifikasi UI (tab lain, tidak terekam).
+  {
+    const dir = path.join(HERE, "../tmp/cek-ui");
+    fs.mkdirSync(dir, { recursive: true });
+    const p2 = await page.context().newPage();
+    const base = new URL(page.url()).origin + "/ckg-bot";
+    for (const [slug, url, text] of [
+      ["kredensial-asik", "/kredensial-asik", "Perlu diperhatikan"],
+      ["jadwal-otomatis", "/jadwal-otomatis", "Cara kerja"],
+      ["pasien-ckg", "/patients", "Pasien CKG"],
+      ["progress-sync", "/sync-jobs", "Progress Sync"],
+    ]) {
+      await p2.goto(base + url);
+      await p2.getByText(text, { exact: true }).first().waitFor();
+      await p2.waitForLoadState("networkidle");
+      await p2.screenshot({ path: path.join(dir, `${slug}.png`), fullPage: true });
+    }
+    await p2.close();
+    await page.bringToFront();
+  }
 
   // 1.7 keluar
   end = block(r, "e1-51");
@@ -404,6 +438,7 @@ await recordClip("ep1-ckgbot", { page: popup }, async (r) => {
   await closeBrowser();
   scheduleOff();
   checkTasks(LOG, logStart);
+  if (checkAttempts.length) die(`percobaan "Cek kredensial" diblokir: ${checkAttempts.join(", ")}`);
   if (blockedExternal.length) die(`permintaan ke layanan luar diblokir: ${blockedExternal.join(", ")}`);
   console.log("permintaan layanan luar yang diblokir: 0");
 }

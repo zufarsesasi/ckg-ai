@@ -253,7 +253,7 @@ const specs: SegSpec[] = [
   ...ids(5, 8).map((id) => clipSeg("ep1-simpus", id)),
   ...ids(9, 12).map((id) => clipSeg("ep1-ckgbot", id)),
   { id: "e1-13", motion: BelumTerhubung, pad: 0.8 },
-  ...ids(14, 52).map((id) => clipSeg("ep1-ckgbot", id)),
+  ...[...ids(14, 24), "e1-24b", ...ids(25, 52)].map((id) => clipSeg("ep1-ckgbot", id)),
   { id: "e1-53", motion: prasyaratScene(0, false), pad: 0.3 },
   { id: "e1-54", motion: prasyaratScene(1, true), pad: 0.8 },
   { id: "e1-55", motion: malamScene(0, false), pad: 0.3 },
