@@ -1,5 +1,10 @@
 import { http } from "./client";
-import { SyncJobOut, type SyncJob } from "@/features/sync/types";
+import {
+  SyncJobDetailOut,
+  SyncJobOut,
+  type SyncJob,
+  type SyncJobDetail,
+} from "@/features/sync/types";
 import { SyncJobLogOut } from "./types";
 
 export async function startSyncAsik(
@@ -24,9 +29,9 @@ export async function startCreateAsik(
   return SyncJobOut.parse(data);
 }
 
-export async function getSyncJob(jobId: string): Promise<SyncJob> {
+export async function getSyncJob(jobId: string): Promise<SyncJobDetail> {
   const { data } = await http.get(`/sync/jobs/${jobId}`);
-  return SyncJobOut.parse(data);
+  return SyncJobDetailOut.parse(data);
 }
 
 export async function getSyncJobLog(jobId: string, tail = 200) {

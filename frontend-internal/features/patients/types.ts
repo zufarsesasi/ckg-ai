@@ -51,6 +51,8 @@ export const PatientOut = z.object({
   // epus_only + this true = a "create in ASIK" candidate.
   epus_tandai_ckg: z.boolean().nullable().optional(),
   implausible_fields: z.array(ImplausibleField).nullable().optional(),
+  // List endpoint only.
+  puskesmas_name: z.string().nullable().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });
@@ -75,5 +77,18 @@ export type PatientDecrypted = z.infer<typeof PatientDecryptedOut>;
 export const AsikPreviewOut = z.object({
   id: z.string().uuid(),
   forms: z.record(z.string(), z.record(z.string(), z.unknown())),
+  // Values outside their field's numeric bounds: blanked in `forms` by the
+  // backend (never sent to ASIK) and listed here with the original value.
+  out_of_range: z
+    .array(
+      z.object({
+        form: z.string(),
+        field: z.string(),
+        value: z.unknown(),
+        lo: z.number(),
+        hi: z.number(),
+      }),
+    )
+    .default([]),
 });
 export type AsikPreview = z.infer<typeof AsikPreviewOut>;

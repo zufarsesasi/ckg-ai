@@ -38,9 +38,9 @@ const ACTIVE_STATUSES: CronBackfillStatus[] = ["pending", "running"];
 
 const SOURCE_SCOPE_LABEL: Record<CronSourceScopeT, string> = {
   both: "SIMPUS + ASIK",
-  epus_only: "SIMPUS only",
-  asik_only: "ASIK only",
-  none: "Sync only (no rescrape)",
+  epus_only: "SIMPUS saja",
+  asik_only: "ASIK saja",
+  none: "Isi ASIK saja (tanpa baca ulang)",
 };
 
 type Tab = "active" | "all";
@@ -97,7 +97,7 @@ export function CronBackfillListSection() {
     if (!cancelFor) return;
     try {
       await cancel.mutateAsync(cancelFor.id);
-      toast.success("Backfill cancelled");
+      toast.success("Backfill dibatalkan");
       setCancelFor(null);
     } catch (err) {
       toast.error(asApiError(err).message);
@@ -108,10 +108,10 @@ export function CronBackfillListSection() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-[17px] font-semibold tracking-[-0.022em]">Date-range backfills</h2>
+          <h2 className="text-[17px] font-semibold tracking-[-0.022em]">Backfill rentang tanggal</h2>
           <p className="mt-0.5 text-[13px] text-[var(--muted-foreground)]">
-            Run the cron pipeline (SIMPUS → ASIK → Merge) forward across a
-            range of dates for one puskesmas.
+            Jalankan alur jadwal (SIMPUS → ASIK → penggabungan) untuk rentang
+            tanggal pada satu puskesmas.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -120,13 +120,13 @@ export function CronBackfillListSection() {
             setPage(1);
           }}>
             <TabsList>
-              <TabsTrigger value="active">Active</TabsTrigger>
-              <TabsTrigger value="all">All</TabsTrigger>
+              <TabsTrigger value="active">Aktif</TabsTrigger>
+              <TabsTrigger value="all">Semua</TabsTrigger>
             </TabsList>
           </Tabs>
           <Button onClick={() => setFormOpen(true)}>
             <Plus className="h-4 w-4" />
-            Run for date range
+            Jalankan untuk rentang tanggal
           </Button>
         </div>
       </div>
@@ -138,12 +138,12 @@ export function CronBackfillListSection() {
           <TableHeader>
             <TableRow>
               <TableHead>Puskesmas</TableHead>
-              <TableHead>Range</TableHead>
-              <TableHead>Source</TableHead>
-              <TableHead>Progress</TableHead>
-              <TableHead>Cursor</TableHead>
+              <TableHead>Rentang</TableHead>
+              <TableHead>Sumber</TableHead>
+              <TableHead>Kemajuan</TableHead>
+              <TableHead>Tanggal berjalan</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead className="text-right">Aksi</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -178,7 +178,7 @@ export function CronBackfillListSection() {
                         size="sm"
                         onClick={() => setDetailFor(b)}
                       >
-                        View runs
+                        Lihat run
                       </Button>
                       {isActive && (
                         <Button
@@ -186,7 +186,7 @@ export function CronBackfillListSection() {
                           size="sm"
                           onClick={() => setCancelFor(b)}
                         >
-                          Cancel
+                          Batalkan
                         </Button>
                       )}
                     </div>
@@ -201,8 +201,8 @@ export function CronBackfillListSection() {
             <EmptyState
               title={
                 tab === "active"
-                  ? "No active backfills"
-                  : "No backfills yet"
+                  ? "Tidak ada backfill aktif"
+                  : "Belum ada backfill"
               }
             />
           </div>
@@ -227,13 +227,13 @@ export function CronBackfillListSection() {
       <ConfirmDialog
         open={!!cancelFor}
         onOpenChange={(v) => !v && setCancelFor(null)}
-        title="Cancel backfill?"
+        title="Batalkan backfill?"
         description={
           cancelFor
-            ? `Stops the backfill for ${cancelFor.puskesmas_name}. Already-completed dates' data is preserved.`
+            ? `Menghentikan backfill untuk ${cancelFor.puskesmas_name}. Data tanggal yang sudah selesai tetap tersimpan.`
             : ""
         }
-        confirmLabel="Cancel backfill"
+        confirmLabel="Batalkan backfill"
         destructive
         loading={cancel.isPending}
         onConfirm={onCancelConfirm}

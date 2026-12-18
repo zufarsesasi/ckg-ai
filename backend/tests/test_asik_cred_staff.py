@@ -313,8 +313,9 @@ def test_staff_set_and_clear_own_credential_db(client, real_db, sessions_root):
     assert "Rahasia!9" not in r.text and "nip-123456" not in r.text
     assert set(body) == {
         "puskesmas_id", "puskesmas_name", "has_credential", "updated_at", "updated_by",
-        "login_failures", "paused_at", "pause_reason",
+        "login_failures", "paused_at", "pause_reason", "last_check",
     }
+    assert body["last_check"] is None  # a save drops the last check, never runs one
     assert body["puskesmas_id"] == str(pk_id)
     assert body["has_credential"] is True
     assert body["updated_by"] == "Petugas Uji"

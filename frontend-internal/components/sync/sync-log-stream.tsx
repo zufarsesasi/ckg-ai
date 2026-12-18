@@ -17,6 +17,16 @@ const STATUS_VARIANT: Record<
   error: "destructive",
 };
 
+const STATUS_LABEL: Record<StreamStatus, string> = {
+  idle: "Diam",
+  connecting: "Menghubungkan",
+  streaming: "Berjalan",
+  done: "Selesai",
+  failed: "Gagal",
+  cancelled: "Dibatalkan",
+  error: "Terputus",
+};
+
 function LogBox({
   lines,
   emptyText,
@@ -65,10 +75,10 @@ export function SyncLogStream({
   return (
     <Card className="space-y-4 p-5 sm:p-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-[17px] font-semibold tracking-[-0.022em]">Live log</h2>
-        <Badge variant={STATUS_VARIANT[status]}>{status}</Badge>
+        <h2 className="text-[17px] font-semibold tracking-[-0.022em]">Log langsung</h2>
+        <Badge variant={STATUS_VARIANT[status]}>{STATUS_LABEL[status]}</Badge>
       </div>
-      <LogBox lines={lines} emptyText="Waiting for output…" autoScroll />
+      <LogBox lines={lines} emptyText="Menunggu keluaran…" autoScroll />
     </Card>
   );
 }
@@ -86,7 +96,7 @@ export function SyncLogHistory({ jobId }: { jobId: string }) {
       </div>
       <LogBox
         lines={lines}
-        emptyText={q.isLoading ? "Loading…" : "No log lines"}
+        emptyText={q.isLoading ? "Memuat…" : "Belum ada baris log"}
         autoScroll={false}
       />
     </Card>

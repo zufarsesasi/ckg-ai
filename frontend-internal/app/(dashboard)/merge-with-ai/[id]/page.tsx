@@ -24,7 +24,7 @@ export default function MergeJobDetailPage() {
   const handleCancel = async () => {
     try {
       await cancel.mutateAsync(id);
-      toast.success("Job cancelled");
+      toast.success("Job dibatalkan");
     } catch (err) {
       toast.error(asApiError(err).message);
     }
@@ -41,7 +41,7 @@ export default function MergeJobDetailPage() {
       <Button variant="ghost" size="sm" asChild className="h-8 -ml-2 px-2">
         <Link to="/merge-with-ai">
           <ArrowLeft className="h-4 w-4" />
-          Back
+          Kembali
         </Link>
       </Button>
 
@@ -50,7 +50,7 @@ export default function MergeJobDetailPage() {
         description={
           job.data
             ? `${job.data.puskesmas_name} • ${job.data.date_filter ?? (job.data.patient_nik ? `NIK ${job.data.patient_nik}` : "—")}${job.data.force_remerge ? " • force" : ""}`
-            : "Loading…"
+            : "Memuat…"
         }
         actions={
           cancellable ? (
@@ -60,7 +60,7 @@ export default function MergeJobDetailPage() {
               disabled={cancel.isPending}
             >
               <Ban className="h-4 w-4" />
-              Cancel
+              Batalkan
             </Button>
           ) : undefined
         }
@@ -77,7 +77,7 @@ export default function MergeJobDetailPage() {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Progress</CardTitle>
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Kemajuan</CardTitle>
           </CardHeader>
           <CardContent className="text-xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data
@@ -87,7 +87,7 @@ export default function MergeJobDetailPage() {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Succeeded</CardTitle>
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Berhasil</CardTitle>
           </CardHeader>
           <CardContent className="text-xl font-semibold tracking-[-0.02em] tabular-nums text-[var(--success)]">
             {job.data?.succeeded_count ?? "—"}
@@ -95,7 +95,7 @@ export default function MergeJobDetailPage() {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Failed</CardTitle>
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Gagal</CardTitle>
           </CardHeader>
           <CardContent className="text-xl font-semibold tracking-[-0.02em] tabular-nums text-[var(--destructive)]">
             {job.data?.failed_count ?? "—"}
@@ -103,7 +103,7 @@ export default function MergeJobDetailPage() {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Skipped</CardTitle>
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Dilewati</CardTitle>
           </CardHeader>
           <CardContent className="text-xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.skipped_count ?? "—"}
@@ -111,7 +111,7 @@ export default function MergeJobDetailPage() {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">CPU avg / peak</CardTitle>
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">CPU rata-rata / puncak</CardTitle>
           </CardHeader>
           <CardContent className="text-xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.cpu_avg_pct != null
@@ -126,7 +126,7 @@ export default function MergeJobDetailPage() {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">RAM avg / peak</CardTitle>
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">RAM rata-rata / puncak</CardTitle>
           </CardHeader>
           <CardContent className="text-xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.mem_avg_mb != null
@@ -145,7 +145,7 @@ export default function MergeJobDetailPage() {
         <div className="flex gap-3 rounded-xl bg-[var(--destructive-soft)] px-4 py-3 text-sm">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--destructive)]" />
           <div className="min-w-0 space-y-1">
-            <p className="font-medium">Error</p>
+            <p className="font-medium">Galat</p>
             <p className="font-mono text-xs whitespace-pre-wrap break-words">{job.data.error_message}</p>
           </div>
         </div>
@@ -160,18 +160,18 @@ export default function MergeJobDetailPage() {
       {job.data && (
         <Card className="p-5 sm:p-6">
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
-          <Meta label="Started" value={fmt(job.data.started_at)} />
-          <Meta label="Finished" value={fmt(job.data.finished_at)} />
+          <Meta label="Mulai" value={fmt(job.data.started_at)} />
+          <Meta label="Selesai" value={fmt(job.data.finished_at)} />
           <Meta
-            label="Duration"
+            label="Durasi"
             value={
               job.data.duration_seconds != null
                 ? `${job.data.duration_seconds.toFixed(1)}s`
                 : "—"
             }
           />
-          <Meta label="Triggered by" value={job.data.triggered_by_type} />
-          <Meta label="Force re-merge" value={job.data.force_remerge ? "yes" : "no"} />
+          <Meta label="Pemicu" value={job.data.triggered_by_type} />
+          <Meta label="Gabung ulang paksa" value={job.data.force_remerge ? "ya" : "tidak"} />
           <Meta label="Celery task" value={job.data.celery_task_id ?? "—"} />
           </dl>
         </Card>

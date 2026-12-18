@@ -1,6 +1,6 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { API_URL, BASE_PATH, SIMPUS_URL } from "@/lib/env";
-import { readAuth, clearAuth } from "@/lib/auth/storage";
+import { readAuth, clearAuth, takeExpiredKind } from "@/lib/auth/storage";
 
 export const http = axios.create({
   baseURL: API_URL,
@@ -20,8 +20,9 @@ http.interceptors.response.use(
   (err: AxiosError) => {
     if (err.response?.status === 401) {
       // Read the kind before clearing: puskesmas staff can only sign in from
-      // SIMPUS, so send them back there instead of to /login.
-      const kind = readAuth()?.kind;
+      // SIMPUS, so send them back there instead of to /login. An expired
+      // session is already gone from storage: fall back to its remembered kind.
+      const kind = readAuth()?.kind ?? takeExpiredKind();
       clearAuth();
       const path = typeof window !== "undefined" ? window.location.pathname : "";
       // Not on /login (would loop) nor /sso (a failed SSO exchange shows its own error).

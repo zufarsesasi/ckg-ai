@@ -17,6 +17,7 @@ from app.core.security import decrypt_json
 from app.crud import patient as crud
 from app.crud import simpus_visit as simpus_visit_crud
 from app.models.patient import MatchStatus, Patient
+from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import ScrapeKind
 from app.schemas.patient import AsikPreviewOut, PatientDecryptedOut, PatientOut
 from app.services.epus_to_asik import epus_to_asik
@@ -74,7 +75,12 @@ def _patient_list_stmt(
         Patient.implausible_fields,
         Patient.created_at,
         Patient.updated_at,
-    ).order_by(Patient.created_at.desc())
+        # For the admin "Semua puskesmas" view. One LEFT JOIN, no per-row
+        # lookup; OUTER so the row count never depends on the puskesmas row.
+        Puskesmas.name.label("puskesmas_name"),
+    ).outerjoin(Puskesmas, Puskesmas.id == Patient.puskesmas_id).order_by(
+        Patient.created_at.desc()
+    )
     if puskesmas_id is not None:
         stmt = stmt.where(Patient.puskesmas_id == puskesmas_id)
     if match_status is not None:

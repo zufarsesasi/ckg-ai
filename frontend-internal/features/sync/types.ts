@@ -40,3 +40,22 @@ export const SyncJobOut = z.object({
   updated_at: z.string(),
 });
 export type SyncJob = z.infer<typeof SyncJobOut>;
+
+// GET /sync/jobs/{id} only. Optional so a SyncJob from a mutation can sit in
+// the same detail cache entry. The patient keeps only its latest sync's
+// defaults, so they are null for an older job.
+export const SyncJobDetailOut = SyncJobOut.extend({
+  asik_default_fills: z
+    .array(
+      z.object({
+        layanan: z.string().nullable(),
+        question: z.string().nullable(),
+        value: z.unknown(),
+        kind: z.string().nullable(),
+      }),
+    )
+    .nullable()
+    .optional(),
+  asik_default_fills_is_latest: z.boolean().optional(),
+});
+export type SyncJobDetail = z.infer<typeof SyncJobDetailOut>;

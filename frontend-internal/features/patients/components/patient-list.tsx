@@ -282,6 +282,7 @@ export function PatientList() {
                 <TableRow>
                   <TableHead>NIK</TableHead>
                   <TableHead>Nama</TableHead>
+                  {isAdmin && <TableHead>Puskesmas</TableHead>}
                   <TableHead>Umur</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Tanggal</TableHead>
@@ -296,6 +297,11 @@ export function PatientList() {
                     <TableRow key={p.id}>
                       <TableCell className="font-mono text-[13px] tabular-nums">{p.nik}</TableCell>
                       <TableCell className="font-medium">{p.nama}</TableCell>
+                      {isAdmin && (
+                        <TableCell className="text-[13px] text-[var(--muted-foreground)]">
+                          {p.puskesmas_name ?? "—"}
+                        </TableCell>
+                      )}
                       <TableCell className="text-[13px] tabular-nums text-[var(--muted-foreground)]">
                         {age === null ? "—" : age}
                       </TableCell>

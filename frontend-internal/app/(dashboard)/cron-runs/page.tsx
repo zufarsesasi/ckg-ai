@@ -92,7 +92,7 @@ export default function CronRunsPage() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All statuses</SelectItem>
+              <SelectItem value="all">Semua status</SelectItem>
               {STATUSES.map((s) => (
                 <SelectItem key={s} value={s}>
                   {s}
@@ -112,10 +112,10 @@ export default function CronRunsPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Puskesmas</TableHead>
-                  <TableHead>Target date</TableHead>
+                  <TableHead>Tanggal data</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Step</TableHead>
-                  <TableHead>Started</TableHead>
+                  <TableHead>Langkah</TableHead>
+                  <TableHead>Mulai</TableHead>
                   <TableHead></TableHead>
                 </TableRow>
               </TableHeader>
@@ -131,9 +131,9 @@ export default function CronRunsPage() {
                     </TableCell>
                     <TableCell className="text-[13px] text-[var(--muted-foreground)] uppercase">
                       {r.status === "failed" && r.failed_step
-                        ? `${r.failed_step} (failed)`
+                        ? `${r.failed_step} (gagal)`
                         : r.current_step
-                          ? `${r.current_step} (try ${r.current_step_attempt})`
+                          ? `${r.current_step} (percobaan ${r.current_step_attempt})`
                           : "—"}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-[13px] tabular-nums text-[var(--muted-foreground)]">
@@ -144,7 +144,7 @@ export default function CronRunsPage() {
                     <TableCell>
                       <Button variant="ghost" size="sm" asChild>
                         <Link to={`/cron-runs/${r.id}`}>
-                          Open
+                          Buka
                         </Link>
                       </Button>
                     </TableCell>
@@ -154,7 +154,7 @@ export default function CronRunsPage() {
             </Table>
             {runs.data.items.length === 0 && (
               <div className="p-6">
-                <EmptyState title="No cron runs" />
+                <EmptyState title="Belum ada proses harian" />
               </div>
             )}
           </Card>

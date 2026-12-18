@@ -10,7 +10,7 @@ import type { ImplausibleField } from "@/features/patients/types";
 // (backend app/services/plausibility.py). The backend scopes the list: a
 // petugas only ever sees their own puskesmas.
 
-function fmtNum(n: number): string {
+export function fmtNum(n: number): string {
   return Number.isInteger(n) ? String(n) : String(n).replace(".", ",");
 }
 

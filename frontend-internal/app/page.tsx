@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { homeFor, useAuth } from "@/lib/hooks/use-auth";
+import { redirectSignedOut } from "@/components/auth/require-auth";
 
 export default function RootPage() {
   const { auth, hydrated } = useAuth();
@@ -8,7 +9,8 @@ export default function RootPage() {
 
   useEffect(() => {
     if (!hydrated) return;
-    navigate(auth ? homeFor(auth.kind) : "/login", { replace: true });
+    if (auth) navigate(homeFor(auth.kind), { replace: true });
+    else redirectSignedOut(navigate, "/login");
   }, [hydrated, auth, navigate]);
 
   return (

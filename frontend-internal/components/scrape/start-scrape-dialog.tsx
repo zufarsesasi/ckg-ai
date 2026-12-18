@@ -53,7 +53,7 @@ export function StartScrapeDialog({
         kind,
         input: { date: date || null },
       });
-      toast.success("Scrape started");
+      toast.success("Baca ASIK dimulai");
       onOpenChange(false);
       navigate(`/scrape-jobs/${job.id}`);
     } catch (err) {
@@ -65,14 +65,14 @@ export function StartScrapeDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Start scrape</DialogTitle>
+          <DialogTitle>Mulai baca ASIK</DialogTitle>
           <DialogDescription>
-            Runs a scraper for the given date. Defaults to today (Jakarta time).
+            Membaca data untuk tanggal yang dipilih. Bawaan: hari ini (WIB).
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>Source</Label>
+            <Label>Sumber</Label>
             <Select value={kind} onValueChange={(v) => setKind(v as ScrapeKind)}>
               <SelectTrigger>
                 <SelectValue />
@@ -83,7 +83,7 @@ export function StartScrapeDialog({
             </Select>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="scrape-date">Date</Label>
+            <Label htmlFor="scrape-date">Tanggal</Label>
             <Input
               id="scrape-date"
               type="date"
@@ -98,10 +98,10 @@ export function StartScrapeDialog({
             onClick={() => onOpenChange(false)}
             disabled={start.isPending}
           >
-            Cancel
+            Batal
           </Button>
           <Button onClick={onSubmit} disabled={start.isPending}>
-            {start.isPending ? "Starting…" : "Start"}
+            {start.isPending ? "Memulai…" : "Mulai"}
           </Button>
         </DialogFooter>
       </DialogContent>

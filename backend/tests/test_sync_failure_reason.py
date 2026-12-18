@@ -26,6 +26,8 @@ F = SyncStatus.FAILED
          "Pasien sudah tercatat menerima layanan"),
         ("dukcapil_invalid: Dukcapil validation failed (NIK / name / DOB mismatch)",
          "NIK, nama, atau tanggal lahir tidak cocok"),
+        ("puskesmas has no ASIK default alamat configured — cannot register",
+         "Alamat default pasien baru belum diisi"),
         ("cannot create via own NIK — under 6 at exam date (age 3) — ASIK requires wali data"
          " (wali flow not yet supported)", "Pasien perlu didaftarkan dengan data wali"),
     ],
@@ -164,3 +166,13 @@ def test_list_passes_notes_to_the_reason(monkeypatch):
         principal=Principal(typ="user", id=uuid.uuid4(), puskesmas_id=pid),
     )
     assert page.items[0].failure_reason.startswith("1 form ditahan")
+
+
+def test_default_alamat_rule_matches_the_create_task_message():
+    # The rule is a substring of the task's message; rewording either side
+    # silently falls back to "Gangguan teknis" (§12.3).
+    import inspect
+
+    from app.tasks import create_patient
+
+    assert "no ASIK default alamat configured" in inspect.getsource(create_patient)

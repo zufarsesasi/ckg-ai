@@ -9,7 +9,7 @@ function OpenJob(job: SyncJob) {
   return (
     <Button variant="ghost" size="sm" asChild>
       <Link to={`/sync-jobs/${job.id}`}>
-        Open
+        Buka
       </Link>
     </Button>
   );

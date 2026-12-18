@@ -138,7 +138,8 @@ def start_my_asik_credential_check(
 ) -> AsikCredStatus:
     """Start one login-only ASIK check of the stored credential. Guards in
     this order (the rate-limit slot is taken last, so a refusal never burns
-    it): no credential, paused, already running, 1 per 5 min per puskesmas."""
+    it): no credential, paused, already running, an ASIK job of this puskesmas
+    pending / running, 1 per 5 min per puskesmas."""
     puskesmas_id, label = _staff_puskesmas(db, user_id)
     row = _status_row(db, puskesmas_id)
     if not row["has_credential"]:
@@ -149,6 +150,9 @@ def start_my_asik_credential_check(
     current = cred_check.read_state(rc, puskesmas_id)
     if current is not None and current["status"] == cred_check.RUNNING:
         raise HTTPException(status.HTTP_409_CONFLICT, cred_check.MSG_ALREADY_RUNNING)
+    # A fresh login would kick a running ASIK job's session.
+    if cred_check.asik_job_running(db, puskesmas_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, cred_check.MSG_ASIK_BUSY)
     rate_key = cred_check.rate_key(puskesmas_id)
     if not rc.set(rate_key, "1", nx=True, ex=cred_check.RATE_LIMIT_SECONDS):
         ttl = rc.ttl(rate_key)

@@ -107,7 +107,7 @@ export function CronBackfillFormDialog({
   const onSubmit = form.handleSubmit(async (values) => {
     try {
       await create.mutateAsync(values);
-      toast.success("Backfill started");
+      toast.success("Backfill dimulai");
       onOpenChange(false);
     } catch (err) {
       applyApiErrorToForm(err, form.setError, KNOWN_FIELDS);
@@ -120,11 +120,11 @@ export function CronBackfillFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Run for date range</DialogTitle>
+          <DialogTitle>Jalankan untuk rentang tanggal</DialogTitle>
           <DialogDescription>
-            Scrapes the selected source(s) and runs Merge for each date in the
-            range, forward, one day at a time. Cancellation preserves data for
-            already-completed dates.
+            Membaca sumber yang dipilih lalu menggabungkan data untuk setiap
+            tanggal dalam rentang, maju satu hari demi satu hari. Jika
+            dibatalkan, data tanggal yang sudah selesai tetap tersimpan.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4">
@@ -140,7 +140,7 @@ export function CronBackfillFormDialog({
               }
               useOptions={usePuskesmasOptions}
               selectedLabel={pkDetail.data?.name}
-              placeholder="Select a puskesmas…"
+              placeholder="Pilih puskesmas…"
             />
             {form.formState.errors.puskesmas_id && (
               <p className="text-xs text-[var(--destructive)]">
@@ -151,7 +151,7 @@ export function CronBackfillFormDialog({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="bf-from">Date from</Label>
+              <Label htmlFor="bf-from">Dari tanggal</Label>
               <Input
                 id="bf-from"
                 type="date"
@@ -164,7 +164,7 @@ export function CronBackfillFormDialog({
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="bf-to">Date to</Label>
+              <Label htmlFor="bf-to">Sampai tanggal</Label>
               <Input id="bf-to" type="date" {...form.register("date_to")} />
               {form.formState.errors.date_to && (
                 <p className="text-xs text-[var(--destructive)]">
@@ -178,9 +178,9 @@ export function CronBackfillFormDialog({
             <div className="space-y-1">
               <Label htmlFor="bf-mandiri">Pemeriksaan Mandiri saja</Label>
               <p className="text-xs text-[var(--muted-foreground)]">
-                Only scrapes the Pemeriksaan Mandiri (self-exam) forms for
-                patients already in our DB who still lack it — Nakes/Tatalaksana
-                are left untouched. Forces source to ASIK.
+                Hanya membaca form Pemeriksaan Mandiri untuk pasien yang sudah
+                ada di CKG Bot tetapi belum memilikinya — Nakes/Tatalaksana tidak
+                disentuh. Sumber otomatis ASIK.
               </p>
             </div>
             <Switch
@@ -204,7 +204,7 @@ export function CronBackfillFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label>Source</Label>
+            <Label>Sumber</Label>
             <Select
               value={form.watch("source_scope")}
               onValueChange={(v) => {
@@ -229,23 +229,23 @@ export function CronBackfillFormDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="both">Both (SIMPUS + ASIK)</SelectItem>
-                <SelectItem value="epus_only">SIMPUS only</SelectItem>
-                <SelectItem value="asik_only">ASIK only</SelectItem>
-                <SelectItem value="none">None (no rescrape — sync only)</SelectItem>
+                <SelectItem value="both">Keduanya (SIMPUS + ASIK)</SelectItem>
+                <SelectItem value="epus_only">SIMPUS saja</SelectItem>
+                <SelectItem value="asik_only">ASIK saja</SelectItem>
+                <SelectItem value="none">Tanpa baca ulang (isi ASIK saja)</SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-[var(--muted-foreground)]">
               {mandiriOnly
-                ? "Locked to ASIK for a Pemeriksaan Mandiri backfill."
+                ? "Dikunci ke ASIK untuk backfill Pemeriksaan Mandiri."
                 : isNone
-                  ? "No rescrape: merges any matched-but-unmerged patients from existing data, then pushes to ASIK. Requires ASIK sync on; runs alone (no other backfill for this puskesmas)."
-                  : "Pick one source to pull it alone (e.g. re-pull SIMPUS, then merge). A SIMPUS-only and an ASIK-only run can run at the same time for one puskesmas. To run both single-source over the same dates, set one side to “No merge” (or use non-overlapping ranges) so the two merges don’t collide."}
+                  ? "Tanpa baca ulang: menggabungkan pasien cocok yang belum digabung dari data yang ada, lalu mengisi ASIK. Wajib dengan isi ASIK aktif; berjalan sendiri (tidak boleh ada backfill lain untuk puskesmas ini)."
+                  : "Pilih satu sumber untuk membacanya saja (mis. tarik ulang SIMPUS, lalu gabungkan). Backfill SIMPUS saja dan ASIK saja boleh berjalan bersamaan untuk satu puskesmas. Agar keduanya tidak bertabrakan pada tanggal yang sama, setel salah satunya ke “Tanpa penggabungan” (atau pakai rentang yang tidak bertumpuk)."}
             </p>
           </div>
 
           <div className="space-y-2">
-            <Label>Merge mode</Label>
+            <Label>Mode penggabungan</Label>
             <Select
               value={form.watch("merge_mode")}
               onValueChange={(v) =>
@@ -258,22 +258,22 @@ export function CronBackfillFormDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="normal">Normal (merge new patients)</SelectItem>
+                <SelectItem value="normal">Normal (gabungkan pasien baru)</SelectItem>
                 <SelectItem value="force_remerge">
-                  Force re-merge (re-merge all)
+                  Gabung ulang semua
                 </SelectItem>
                 {!isNone && (
                   <SelectItem value="no_merge">
-                    No merge (scrape only — skip merge)
+                    Tanpa penggabungan (baca data saja)
                   </SelectItem>
                 )}
               </SelectContent>
             </Select>
             <p className="text-xs text-[var(--muted-foreground)]">
-              Force re-merge re-runs the LLM on already-merged patients (extra
-              cost). No merge scrapes only — use it while the LLM provider is
-              down, then merge later.
-              {isNone ? " No merge is unavailable for a sync-only (no-rescrape) run." : ""}
+              Gabung ulang semua memproses lagi pasien yang sudah digabung (mis.
+              setelah konverter berubah). Tanpa penggabungan hanya membaca data;
+              penggabungan bisa dijalankan nanti.
+              {isNone ? " Tanpa penggabungan tidak tersedia untuk backfill tanpa baca ulang." : ""}
             </p>
           </div>
 
@@ -285,13 +285,13 @@ export function CronBackfillFormDialog({
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
                 <Label htmlFor="bf-create-missing">
-                  Also fill the ASIK exam for patients already in ASIK
+                  Isi juga pemeriksaan ASIK untuk pasien yang sudah ada di ASIK
                 </Label>
                 <p className="text-xs text-[var(--muted-foreground)]">
-                  After each date&apos;s merge, fill the ASIK exam for patients
-                  already in ASIK (NIK matched SIMPUS + ASIK). Ignored when merge
-                  mode is No merge.
-                  {isNone ? " Required (and can’t be off) for a sync-only run." : ""}
+                  Setelah penggabungan tiap tanggal, isi pemeriksaan ASIK untuk
+                  pasien yang sudah ada di ASIK (NIK cocok di SIMPUS + ASIK).
+                  Diabaikan bila mode penggabungan Tanpa penggabungan.
+                  {isNone ? " Wajib (tidak bisa dimatikan) untuk backfill tanpa baca ulang." : ""}
                 </p>
               </div>
               <Switch
@@ -329,7 +329,7 @@ export function CronBackfillFormDialog({
                   htmlFor="bf-sync-force"
                   className="cursor-pointer text-sm"
                 >
-                  Re-fill patients already synced (force re-sync)
+                  Isi ulang pasien yang sudah pernah diisi (paksa isi ulang)
                 </Label>
               </div>
             )}
@@ -338,13 +338,13 @@ export function CronBackfillFormDialog({
           <div className="flex items-start justify-between gap-4 rounded-xl bg-[var(--muted)]/60 p-4">
             <div className="space-y-1">
               <Label htmlFor="bf-create-new">
-                Also create new patients in ASIK
+                Daftarkan juga pasien baru di ASIK
               </Label>
               <p className="text-xs text-[var(--muted-foreground)]">
-                After syncing each date, register SIMPUS-only patients marked
-                Tandai-CKG that are not yet in ASIK — creating them from scratch,
-                then filling their exam. Requires &ldquo;fill exam&rdquo; on
-                and a default alamat set on the puskesmas.
+                Setelah pengisian tiap tanggal, daftarkan pasien SIMPUS bertanda
+                Tandai-CKG yang belum ada di ASIK, lalu isi pemeriksaannya. Perlu
+                &ldquo;isi pemeriksaan&rdquo; aktif dan alamat default puskesmas
+                sudah diisi.
               </p>
               {form.formState.errors.create_new && (
                 <p className="text-xs text-[var(--destructive)]">
@@ -369,10 +369,10 @@ export function CronBackfillFormDialog({
               onClick={() => onOpenChange(false)}
               disabled={pending}
             >
-              Cancel
+              Batal
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? "Starting…" : "Start"}
+              {pending ? "Memulai…" : "Mulai"}
             </Button>
           </DialogFooter>
         </form>

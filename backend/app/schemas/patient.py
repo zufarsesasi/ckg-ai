@@ -39,6 +39,8 @@ class PatientOut(BaseModel):
     match_group_id: uuid.UUID | None = None
     # Merge numeric-bounds flags (None = none), see app/services/plausibility.py.
     implausible_fields: list[ImplausibleField] | None = None
+    # List endpoint only (None on the detail endpoint).
+    puskesmas_name: str | None = None
     created_at: datetime
     updated_at: datetime
 

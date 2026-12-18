@@ -60,7 +60,7 @@ export default function PuskesmasPage() {
     <div className="space-y-6">
       <PageHeader
         title="Puskesmas"
-        description="Pusat kesehatan dan kredensial scraper-nya."
+        description="Puskesmas peserta CKG Bot dan kredensial Baca ASIK-nya."
         actions={
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="h-4 w-4" />
@@ -107,6 +107,7 @@ export default function PuskesmasPage() {
                       size="icon"
                       asChild
                       className="h-8 w-8"
+                      aria-label={`Buka detail ${p.name}`}
                     >
                       <Link to={`/puskesmas/${p.id}`}>
                         <ExternalLink className="h-4 w-4" />
@@ -117,6 +118,7 @@ export default function PuskesmasPage() {
                       size="icon"
                       onClick={() => setEditing(p)}
                       className="h-8 w-8"
+                      aria-label={`Ubah ${p.name}`}
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>
@@ -125,6 +127,7 @@ export default function PuskesmasPage() {
                       size="icon"
                       onClick={() => setDeleting(p)}
                       className="h-8 w-8 text-[var(--destructive)]"
+                      aria-label={`Hapus ${p.name}`}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -174,7 +177,7 @@ export default function PuskesmasPage() {
         title="Hapus puskesmas?"
         description={
           deleting
-            ? `"${deleting.name}" akan dihapus beserta seluruh data terkait.`
+            ? `"${deleting.name}" dihapus dari daftar dan petugasnya tidak bisa lagi masuk lewat SIMPUS. Ini permanen: tidak ada cara memulihkannya dari aplikasi, dan login SIMPUS berikutnya tidak membuatnya ulang.`
             : undefined
         }
         confirmLabel="Hapus"

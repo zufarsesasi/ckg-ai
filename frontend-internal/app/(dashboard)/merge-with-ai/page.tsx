@@ -233,7 +233,7 @@ export default function MergeWithAiPage() {
                 {asApiError(preview.error).message}
               </span>
             ) : matched === 0 ? (
-              "Tidak ada pasien yang cocok pada tanggal ini — pilih tanggal lain atau jalankan scrape terlebih dahulu."
+              "Tidak ada pasien yang cocok pada tanggal ini — pilih tanggal lain atau jalankan Baca ASIK terlebih dahulu."
             ) : force ? (
               <>
                 <span className="font-medium text-[var(--foreground)] tabular-nums">{matched}</span> pasien yang
@@ -260,7 +260,7 @@ export default function MergeWithAiPage() {
       </Card>
 
       <div className="space-y-4">
-        <h2 className="text-[17px] font-semibold tracking-[-0.022em]">Recent merge jobs</h2>
+        <h2 className="text-[17px] font-semibold tracking-[-0.022em]">Job penggabungan terbaru</h2>
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-64 max-w-full space-y-1.5">
             <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Puskesmas</Label>
@@ -269,12 +269,12 @@ export default function MergeWithAiPage() {
               onChange={(v) => setPuskesmasId(v ?? "")}
               useOptions={usePuskesmasOptions}
               selectedLabel={filterPkDetail.data?.name}
-              placeholder="Select a puskesmas…"
-              allOptionLabel="All puskesmas"
+              placeholder="Pilih puskesmas…"
+              allOptionLabel="Semua puskesmas"
             />
           </div>
           <div className="w-44 max-w-full space-y-1.5">
-            <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Date</Label>
+            <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Tanggal</Label>
             <div className="flex gap-1">
               <Input
                 type="date"
@@ -288,7 +288,8 @@ export default function MergeWithAiPage() {
                   size="sm"
                   className="h-9 px-2 text-[var(--muted-foreground)]"
                   onClick={() => setDateFilter("")}
-                  title="Clear date filter"
+                  title="Hapus filter tanggal"
+                  aria-label="Hapus filter tanggal"
                 >
                   ×
                 </Button>
@@ -304,20 +305,20 @@ export default function MergeWithAiPage() {
               }
             >
               <SelectTrigger className="h-9">
-                <SelectValue placeholder="All statuses" />
+                <SelectValue placeholder="Semua status" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All statuses</SelectItem>
-                <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="running">Running</SelectItem>
-                <SelectItem value="success">Success</SelectItem>
-                <SelectItem value="failed">Failed</SelectItem>
-                <SelectItem value="cancelled">Cancelled</SelectItem>
+                <SelectItem value="all">Semua status</SelectItem>
+                <SelectItem value="pending">Menunggu</SelectItem>
+                <SelectItem value="running">Berjalan</SelectItem>
+                <SelectItem value="success">Berhasil</SelectItem>
+                <SelectItem value="failed">Gagal</SelectItem>
+                <SelectItem value="cancelled">Dibatalkan</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div className="w-44 max-w-full space-y-1.5">
-            <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Scope</Label>
+            <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Cakupan</Label>
             <Select
               value={scope}
               onValueChange={(v) => setScope(v as MergeJobScope)}
@@ -326,9 +327,9 @@ export default function MergeWithAiPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All</SelectItem>
-                <SelectItem value="puskesmas">Puskesmas-wide</SelectItem>
-                <SelectItem value="patient">Per-NIK</SelectItem>
+                <SelectItem value="all">Semua</SelectItem>
+                <SelectItem value="puskesmas">Satu puskesmas</SelectItem>
+                <SelectItem value="patient">Per NIK</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -344,12 +345,12 @@ export default function MergeWithAiPage() {
                   <TableRow>
                     <TableHead>Puskesmas</TableHead>
                     <TableHead>NIK</TableHead>
-                    <TableHead>Date</TableHead>
+                    <TableHead>Tanggal</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead>Progress</TableHead>
-                    <TableHead>Force</TableHead>
-                    <TableHead>Started</TableHead>
-                    <TableHead>Duration</TableHead>
+                    <TableHead>Kemajuan</TableHead>
+                    <TableHead>Paksa ulang</TableHead>
+                    <TableHead>Mulai</TableHead>
+                    <TableHead>Durasi</TableHead>
                     <TableHead></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -372,7 +373,7 @@ export default function MergeWithAiPage() {
                           : "—"}
                       </TableCell>
                       <TableCell className="text-[13px]">
-                        {j.force_remerge ? "yes" : "no"}
+                        {j.force_remerge ? "ya" : "tidak"}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-[13px] tabular-nums text-[var(--muted-foreground)]">
                         {j.started_at
@@ -389,7 +390,7 @@ export default function MergeWithAiPage() {
                           <Link
                             to={`/merge-with-ai/${j.id}`}
                           >
-                            Open
+                            Buka
                           </Link>
                         </Button>
                       </TableCell>
@@ -399,7 +400,7 @@ export default function MergeWithAiPage() {
               </Table>
               {jobs.data.items.length === 0 && (
                 <div className="p-6">
-                  <EmptyState title="No merge jobs yet" />
+                  <EmptyState title="Belum ada job penggabungan" />
                 </div>
               )}
             </Card>

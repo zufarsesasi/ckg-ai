@@ -121,7 +121,10 @@ export function countSectionStats(items: MergedItem[]): MergedStats {
     gray = 0;
   for (const item of items) {
     const s = getItemStatus(item);
-    if (s === "match" || s === "same_answer") green++;
+    // A flagged SIMPUS value is red whatever the sources say (the row is
+    // drawn red, see MergedDataRow) — count it where it is shown.
+    if (item.epus_implausible) red++;
+    else if (s === "match" || s === "same_answer") green++;
     else if (s === "one_source") yellow++;
     else if (s === "both_empty") gray++;
     else red++;

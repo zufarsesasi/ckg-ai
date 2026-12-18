@@ -14,6 +14,7 @@ import { ErrorState } from "@/components/common/error-state";
 import { SyncStatusBadge } from "@/features/sync/components/sync-status-badge";
 import { SyncLogStream, SyncLogHistory } from "@/components/sync/sync-log-stream";
 import { useCancelSyncJob, useSyncJob } from "@/lib/hooks/use-sync";
+import type { SyncJobDetail } from "@/features/sync/types";
 import { asApiError } from "@/lib/api/client";
 
 export default function SyncJobDetailPage() {
@@ -24,7 +25,7 @@ export default function SyncJobDetailPage() {
   const handleCancel = async () => {
     try {
       await cancel.mutateAsync(id);
-      toast.success("Sync cancelled");
+      toast.success("Sync dibatalkan");
     } catch (err) {
       toast.error(asApiError(err).message);
     }
@@ -45,7 +46,7 @@ export default function SyncJobDetailPage() {
           }
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to patient
+          Kembali ke pasien
         </Link>
       </Button>
 
@@ -54,7 +55,7 @@ export default function SyncJobDetailPage() {
         description={
           job.data
             ? `${job.data.patient_name} • NIK ${job.data.patient_nik} • ${job.data.puskesmas_name}`
-            : "Loading…"
+            : "Memuat…"
         }
         actions={
           cancellable ? (
@@ -64,7 +65,7 @@ export default function SyncJobDetailPage() {
               disabled={cancel.isPending}
             >
               <Ban className="h-4 w-4" />
-              Cancel
+              Batalkan
             </Button>
           ) : undefined
         }
@@ -84,7 +85,7 @@ export default function SyncJobDetailPage() {
         <Card>
           <CardHeader className="pb-1">
             <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
-              Forms total
+              Total form
             </CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
@@ -94,7 +95,7 @@ export default function SyncJobDetailPage() {
         <Card>
           <CardHeader className="pb-1">
             <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
-              Submitted
+              Terkirim
             </CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums text-[var(--success)]">
@@ -104,7 +105,7 @@ export default function SyncJobDetailPage() {
         <Card>
           <CardHeader className="pb-1">
             <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
-              Failed
+              Gagal
             </CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums text-[var(--destructive)]">
@@ -114,7 +115,7 @@ export default function SyncJobDetailPage() {
         <Card>
           <CardHeader className="pb-1">
             <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
-              Skipped
+              Dilewati
             </CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
@@ -124,7 +125,7 @@ export default function SyncJobDetailPage() {
         <Card>
           <CardHeader className="pb-1">
             <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
-              Duration
+              Durasi
             </CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
@@ -139,7 +140,7 @@ export default function SyncJobDetailPage() {
         <div className="flex gap-3 rounded-xl bg-[var(--destructive-soft)] px-4 py-3 text-sm">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--destructive)]" />
           <div className="min-w-0 space-y-1">
-            <p className="font-medium">Error</p>
+            <p className="font-medium">Galat</p>
             <p className="font-mono text-xs whitespace-pre-wrap break-words">
               {job.data.error_message}
             </p>
@@ -151,7 +152,7 @@ export default function SyncJobDetailPage() {
         <Card>
           <CardHeader className="pb-1">
             <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
-              Form-by-form result
+              Hasil per form
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -160,6 +161,10 @@ export default function SyncJobDetailPage() {
             </pre>
           </CardContent>
         </Card>
+      )}
+
+      {job.data && !live && job.data.status === "success" && (
+        <DefaultFillsCard job={job.data} />
       )}
 
       {live ? (
@@ -171,15 +176,63 @@ export default function SyncJobDetailPage() {
       {job.data && (
         <Card className="p-5 sm:p-6">
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
-          <Meta label="Started" value={fmt(job.data.started_at)} />
-          <Meta label="Finished" value={fmt(job.data.finished_at)} />
-          <Meta label="Triggered by" value={job.data.triggered_by_type} />
+          <Meta label="Mulai" value={fmt(job.data.started_at)} />
+          <Meta label="Selesai" value={fmt(job.data.finished_at)} />
+          <Meta label="Pemicu" value={job.data.triggered_by_type} />
           <Meta label="Celery task" value={job.data.celery_task_id ?? "—"} />
           </dl>
         </Card>
       )}
     </div>
   );
+}
+
+// Required ASIK questions CKG Bot answered with a safe default because SIMPUS
+// had no value (patients.asik_default_fills). Only the patient's latest sync
+// keeps this list.
+function DefaultFillsCard({ job }: { job: SyncJobDetail }) {
+  const fills = job.asik_default_fills ?? [];
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader className="pb-1">
+        <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">
+          Nilai default yang diisi CKG Bot
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {!job.asik_default_fills_is_latest ? (
+          <p className="text-[13px] text-[var(--muted-foreground)]">
+            Daftar nilai default hanya tersimpan untuk sync terakhir pasien ini.
+          </p>
+        ) : fills.length === 0 ? (
+          <p className="text-[13px] text-[var(--muted-foreground)]">
+            Tidak ada pertanyaan wajib yang diisi dengan nilai default.
+          </p>
+        ) : (
+          <div className="divide-y divide-[var(--hairline)] rounded-xl bg-[var(--muted)]/60">
+            {fills.map((f, i) => (
+              <div
+                key={`${f.layanan}-${f.question}-${i}`}
+                className="grid gap-3 px-4 py-2.5 text-[13px]"
+                style={{ gridTemplateColumns: "1fr 2fr 1fr" }}
+              >
+                <span className="text-[var(--muted-foreground)]">{f.layanan ?? "—"}</span>
+                <span>{f.question ?? "—"}</span>
+                <span className="font-medium">{fmtFill(f.value)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function fmtFill(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "—";
+  if (typeof v === "string" || typeof v === "number") return String(v);
+  if (typeof v === "boolean") return v ? "Ya" : "Tidak";
+  return JSON.stringify(v);
 }
 
 function fmt(iso: string | null) {

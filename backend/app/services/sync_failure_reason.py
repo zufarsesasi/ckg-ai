@@ -31,6 +31,8 @@ _RULES: tuple[tuple[str, str], ...] = (
     ("already_served:", "Pasien sudah tercatat menerima layanan di ASIK."),
     ("dukcapil_invalid:", "NIK, nama, atau tanggal lahir tidak cocok dengan Dukcapil. Periksa identitas pasien di SIMPUS."),
     ("wali flow not yet supported", "Pasien perlu didaftarkan dengan data wali. Daftarkan manual di ASIK."),
+    ("no ASIK default alamat configured",
+     "Alamat default pasien baru belum diisi. Isi di menu Jadwal Otomatis."),
 )
 
 

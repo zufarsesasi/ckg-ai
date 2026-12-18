@@ -130,10 +130,10 @@ export function CronConfigCard({ puskesmasId }: { puskesmasId: string }) {
                     : ""}
                 {cfg.sync_mode !== "off"
                   ? cfg.sync_mode === "force_resync"
-                    ? " · Buat yang belum ada (paksa)"
-                    : " · Buat yang belum ada"
+                    ? " · Isi pemeriksaan ASIK (paksa ulang)"
+                    : " · Isi pemeriksaan ASIK"
                   : ""}
-                {cfg.create_new ? " · Buat baru" : ""}
+                {cfg.create_new ? " · Buat pasien baru di ASIK" : ""}
               </CardDescription>
             </div>
             <Button
@@ -214,9 +214,7 @@ export function CronConfigCard({ puskesmasId }: { puskesmasId: string }) {
           cfg.merge_mode === "no_merge" ? "" : " dan Merge"
         } untuk ${
           cfg.target_offset_days === 0 ? "hari ini" : "kemarin"
-        } sekarang juga. Memakan waktu scraper${
-          cfg.merge_mode === "no_merge" ? "" : " + LLM"
-        }.`}
+        } sekarang juga. Butuh beberapa menit, tergantung jumlah pasien.`}
         confirmLabel="Jalankan sekarang"
         loading={runNow.isPending}
         onConfirm={onRunNow}

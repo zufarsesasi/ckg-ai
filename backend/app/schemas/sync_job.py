@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -42,6 +43,23 @@ class SyncJobOut(BaseModel):
     failure_reason: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class AsikDefaultFill(BaseModel):
+    """One required ASIK question the sync filled with a safe default
+    (``patients.asik_default_fills`` entry)."""
+
+    layanan: str | None = None
+    question: str | None = None
+    value: Any = None
+    kind: str | None = None
+
+
+class SyncJobDetailOut(SyncJobOut):
+    # The patient keeps only its LATEST sync's defaults (overwritten each
+    # sync), so they are returned only when this job is that sync.
+    asik_default_fills: list[AsikDefaultFill] | None = None
+    asik_default_fills_is_latest: bool = False
 
 
 class SyncJobLogOut(BaseModel):

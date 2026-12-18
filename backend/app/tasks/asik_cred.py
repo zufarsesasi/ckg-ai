@@ -65,8 +65,20 @@ def _run_login_only(cfg_json: str, session_dir: Path) -> tuple[int | None, str, 
             return proc.returncode, out or "", False
         except subprocess.TimeoutExpired:
             proc.kill()
-            out, _ = proc.communicate()
+            try:
+                out, _ = proc.communicate(timeout=10)
+            except subprocess.TimeoutExpired:  # a child still holds the pipe
+                out = ""
             return None, out or "", True
+
+
+def _redact(text: str, creds: dict[str, str]) -> str:
+    """Scraper output with the credential blanked, before it is ever logged
+    (a Playwright error's call log can echo a fill() value)."""
+    for secret in (creds.get("password"), creds.get("email")):
+        if secret:
+            text = text.replace(secret, "***")
+    return text
 
 
 @celery_app.task(name="asik_cred.check")
@@ -119,7 +131,7 @@ def run_check(puskesmas_id: str, check_id: str, checked_by: str) -> str:
         )
         status, message = check.classify(returncode, output, timed_out)
         if status != check.OK:
-            tail = "\n".join(output.splitlines()[-15:])
+            tail = "\n".join(_redact(output, creds).splitlines()[-15:])
             log.info("credential check %s for %s: %s\n%s", check_id, pk_id, status, tail)
         if status == check.OK:
             try:

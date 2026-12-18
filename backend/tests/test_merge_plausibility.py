@@ -333,6 +333,7 @@ def test_patient_list_implausible_filter(db_conn):
 
     from app.api.routes.patients import _patient_list_stmt
     from app.models.patient import Patient
+    from app.models.puskesmas import Puskesmas
 
     s = Session(bind=db_conn, join_transaction_mode="create_savepoint")
     pk_id, pid, _ = _seed_patient(s, asik_form={})
@@ -344,6 +345,11 @@ def test_patient_list_implausible_filter(db_conn):
         return [r.id for r in s.execute(stmt)]
 
     assert _ids(True) == [pid]
+    # The list carries the puskesmas name (admin "Semua puskesmas" column).
+    stmt = _patient_list_stmt(pk_id, None, None, None, None, None, None, True)
+    assert [r.puskesmas_name for r in s.execute(stmt)] == [
+        s.get(Puskesmas, pk_id).name
+    ]
     s.execute(update(Patient).where(Patient.id == pid).values(implausible_fields=None))
     assert _ids(True) == []
     assert _ids(None) == [pid]

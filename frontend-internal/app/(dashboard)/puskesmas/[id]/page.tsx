@@ -70,11 +70,11 @@ export default function PuskesmasDetailPage() {
 
       <PageHeader
         title={detail.data?.name ?? "Memuat…"}
-        description="Kelola kredensial dan jalankan scrape."
+        description="Kelola kredensial dan jalankan Baca ASIK."
         actions={
           <Button onClick={() => setScrapeOpen(true)} disabled={!detail.data}>
             <PlayCircle className="h-4 w-4" />
-            Mulai scrape
+            Mulai Baca ASIK
           </Button>
         }
       />
@@ -164,7 +164,7 @@ export default function PuskesmasDetailPage() {
       </div>
 
       <div className="space-y-3">
-        <h2 className="text-[20px] font-semibold tracking-[-0.022em]">Job scrape terbaru</h2>
+        <h2 className="text-[20px] font-semibold tracking-[-0.022em]">Baca ASIK terbaru</h2>
         {jobs.error && <ErrorState error={jobs.error} />}
         <Card className="overflow-hidden">
           <Table>
@@ -188,7 +188,7 @@ export default function PuskesmasDetailPage() {
                   </TableCell>
                   <TableCell className="text-xs tabular-nums text-[var(--muted-foreground)]">
                     {j.scraped_count != null
-                      ? `${j.scraped_count} ter-scrape • ${j.inserted_count ?? 0}+/${j.updated_count ?? 0}~`
+                      ? `${j.scraped_count} terbaca • ${j.inserted_count ?? 0}+/${j.updated_count ?? 0}~`
                       : "—"}
                   </TableCell>
                   <TableCell className="text-xs tabular-nums text-[var(--muted-foreground)]">
@@ -209,7 +209,7 @@ export default function PuskesmasDetailPage() {
           </Table>
           {jobs.data && jobs.data.items.length === 0 && (
             <div className="p-6">
-              <EmptyState title="Belum ada job scrape" />
+              <EmptyState title="Belum ada Baca ASIK" />
             </div>
           )}
         </Card>

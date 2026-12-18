@@ -27,7 +27,7 @@ from app.models.patient import MatchStatus, Patient
 from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import TriggererType
 from app.models.sync_job import SyncJob, SyncStatus
-from app.schemas.sync_job import SyncJobLogOut, SyncJobOut, SyncStart
+from app.schemas.sync_job import SyncJobDetailOut, SyncJobLogOut, SyncJobOut, SyncStart
 from app.services.sync_failure_reason import failure_reason
 from app.tasks.sync import ALLOW_EPUS_ONLY_SYNC
 
@@ -334,12 +334,12 @@ def list_jobs(
     )
 
 
-@router.get("/sync/jobs/{job_id}", response_model=SyncJobOut)
+@router.get("/sync/jobs/{job_id}", response_model=SyncJobDetailOut)
 def get_job(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
     principal: Principal = Depends(get_principal),
-) -> SyncJobOut:
+) -> SyncJobDetailOut:
     obj = db.scalar(
         select(SyncJob)
         .join(SyncJob.puskesmas)
@@ -347,18 +347,34 @@ def get_job(
         .options(
             load_only(*_JOB_OUT_COLS),
             contains_eager(SyncJob.puskesmas).load_only(Puskesmas.name),
-            contains_eager(SyncJob.patient).load_only(Patient.nama, Patient.nik),
+            contains_eager(SyncJob.patient).load_only(
+                Patient.nama, Patient.nik, Patient.asik_default_fills,
+            ),
         )
         .where(SyncJob.id == job_id)
     )
     if obj is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
     _authorize_job(principal, obj)
-    return _to_job_out(
+    # patients.asik_default_fills is overwritten by every successful sync, so
+    # it describes this job only when this job is the patient's latest one.
+    latest_id = db.scalar(
+        select(SyncJob.id)
+        .where(SyncJob.patient_id == obj.patient_id, SyncJob.status == SyncStatus.SUCCESS)
+        .order_by(SyncJob.finished_at.desc().nulls_last())
+        .limit(1)
+    )
+    is_latest = latest_id == obj.id
+    out = _to_job_out(
         obj,
         puskesmas_name=obj.puskesmas.name,
         patient_name=obj.patient.nama,
         patient_nik=obj.patient.nik,
+    )
+    return SyncJobDetailOut(
+        **out.model_dump(),
+        asik_default_fills=obj.patient.asik_default_fills if is_latest else None,
+        asik_default_fills_is_latest=is_latest,
     )
 
 

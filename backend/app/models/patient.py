@@ -85,8 +85,11 @@ class Patient(UUIDPKMixin, TimestampMixin, SoftDeleteMixin, Base):
     # data for. List of {layanan, question, value, kind}. Unencrypted — it's
     # metadata about what we auto-filled, not clinical data. NULL = never synced /
     # no defaults needed. Overwritten on each successful sync. See
-    # app/services/asik_defaults.py + ASIK_DEFAULT_FILLS.md.
-    asik_default_fills: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # app/services/asik_defaults.py + ASIK_DEFAULT_FILLS.md. none_as_null: a sync
+    # with no defaults writes SQL NULL, not JSON 'null' (migration 0048).
+    asik_default_fills: Mapped[list | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True,
+    )
     # Timestamp of the last SUCCESSFUL ASIK sync (manual button or cron sync step).
     # NULL = never synced. The cron sync step in NORMAL mode skips patients whose
     # asik_synced_at is set; FORCE_RESYNC ignores it. Set on sync success only.

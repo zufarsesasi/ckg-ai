@@ -250,9 +250,9 @@ export function CronConfigFormDialog({
               </SelectContent>
             </Select>
             <p className="text-xs text-[var(--muted-foreground)]">
-              Merge ulang paksa menjalankan ulang LLM pada pasien yang sudah
-              di-merge (biaya tambahan). Tanpa merge hanya scrape — pakai saat
-              provider LLM sedang down, lalu merge kemudian.
+              Merge ulang paksa memproses lagi pasien yang sudah di-merge (mis.
+              setelah konverter berubah). Tanpa merge hanya membaca data —
+              merge bisa dijalankan kemudian.
             </p>
           </div>
 

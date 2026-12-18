@@ -60,7 +60,7 @@ export default function ScrapeJobDetailPage() {
               disabled={cancel.isPending}
             >
               <Ban className="h-4 w-4" />
-              Cancel
+              Batalkan
             </Button>
           ) : undefined
         }
@@ -77,7 +77,7 @@ export default function ScrapeJobDetailPage() {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Scraped</CardTitle>
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Terbaca</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.scraped_count ?? "—"}
@@ -85,7 +85,7 @@ export default function ScrapeJobDetailPage() {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Inserted/Updated</CardTitle>
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Baru / Diperbarui</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data
@@ -95,7 +95,7 @@ export default function ScrapeJobDetailPage() {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Duration</CardTitle>
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">Durasi</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.duration_seconds != null
@@ -105,7 +105,7 @@ export default function ScrapeJobDetailPage() {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">CPU avg / peak</CardTitle>
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">CPU rata-rata / puncak</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.cpu_avg_pct != null
@@ -120,7 +120,7 @@ export default function ScrapeJobDetailPage() {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">RAM avg / peak</CardTitle>
+            <CardTitle className="text-[13px] font-medium tracking-normal text-[var(--muted-foreground)]">RAM rata-rata / puncak</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold tracking-[-0.02em] tabular-nums">
             {job.data?.mem_avg_mb != null
@@ -139,7 +139,7 @@ export default function ScrapeJobDetailPage() {
         <div className="flex gap-3 rounded-xl bg-[var(--destructive-soft)] px-4 py-3 text-sm">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--destructive)]" />
           <div className="min-w-0 space-y-1">
-            <p className="font-medium">Error</p>
+            <p className="font-medium">Galat</p>
             <p className="font-mono text-xs whitespace-pre-wrap break-words">{job.data.error_message}</p>
           </div>
         </div>
@@ -154,9 +154,9 @@ export default function ScrapeJobDetailPage() {
       {job.data && (
         <Card className="p-5 sm:p-6">
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
-          <Meta label="Started" value={fmt(job.data.started_at)} />
-          <Meta label="Finished" value={fmt(job.data.finished_at)} />
-          <Meta label="Triggered by" value={job.data.triggered_by_type} />
+          <Meta label="Mulai" value={fmt(job.data.started_at)} />
+          <Meta label="Selesai" value={fmt(job.data.finished_at)} />
+          <Meta label="Pemicu" value={job.data.triggered_by_type} />
           <Meta label="Celery task" value={job.data.celery_task_id ?? "—"} />
           </dl>
         </Card>

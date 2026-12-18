@@ -1,8 +1,10 @@
 import { useMemo } from "react";
+import { AlertTriangle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorState } from "@/components/common/error-state";
 import { useAsikPreview } from "@/features/patients/use-patients";
+import { fmtNum } from "./implausible-notice";
 import {
   FormCard,
   StatPill,
@@ -26,13 +28,22 @@ export function EpusToAsikDetail({
 
   const blocks = useMemo<FormBlock[]>(() => {
     if (!data) return [];
+    const rejected = new Map(
+      data.out_of_range.map((o) => [`${o.form}\u0000${o.field}`, o]),
+    );
     return Object.entries(data.forms).map(([name, fields]) => {
       const displayName =
         name === "identitas_pasien" ? "Identitas Pasien" : name;
-      const rows: FieldRow[] = Object.entries(fields).map(([label, value]) => ({
-        label,
-        value: formatValue(value),
-      }));
+      const rows: FieldRow[] = Object.entries(fields).map(([label, value]) => {
+        const bad = rejected.get(`${name}\u0000${label}`);
+        return {
+          label,
+          value: formatValue(value),
+          note: bad
+            ? `${formatValue(bad.value) ?? "—"}: di luar batas wajar ${fmtNum(bad.lo)}–${fmtNum(bad.hi)}, tidak dikirim`
+            : undefined,
+        };
+      });
       const filled = rows.filter((r) => r.value !== null).length;
       return { name: displayName, filled, total: rows.length, rows };
     });
@@ -105,6 +116,16 @@ export function EpusToAsikDetail({
           </div>
         </CardContent>
       </Card>
+
+      {data.out_of_range.length > 0 && (
+        <div className="flex items-start gap-3 rounded-xl bg-[var(--destructive-soft)] px-4 py-3">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--destructive)]" />
+          <p className="text-[13px]">
+            {data.out_of_range.length} nilai SIMPUS di luar batas wajar dan tidak
+            dikirim ke ASIK. Perbaiki datanya di SIMPUS.
+          </p>
+        </div>
+      )}
 
       {blocks.length === 0 && (
         <Card>

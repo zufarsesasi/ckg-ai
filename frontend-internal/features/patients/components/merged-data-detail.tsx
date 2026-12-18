@@ -82,12 +82,12 @@ export function MergedDataDetail({
               <div className="mt-3 space-y-0.5">
                 {filterDate && (
                   <div className="text-xs tabular-nums text-[var(--muted-foreground)]">
-                    Scrape: {filterDate}
+                    Tanggal kunjungan: {filterDate}
                   </div>
                 )}
                 {mergedAtDisplay && (
                   <div className="text-xs tabular-nums text-[var(--muted-foreground)]">
-                    Merged: {mergedAtDisplay}
+                    Digabung: {mergedAtDisplay}
                   </div>
                 )}
               </div>
@@ -99,7 +99,7 @@ export function MergedDataDetail({
                 value={total.yellow}
                 tone="yellow"
               />
-              <StatPill label="Berbeda" value={total.red} tone="red" />
+              <StatPill label="Perlu Dicek" value={total.red} tone="red" />
               {rightSlot}
             </div>
           </div>
@@ -141,7 +141,7 @@ function SectionCard({ section }: { section: MergedSection }) {
           </h3>
           <div className="flex items-center gap-1.5 flex-wrap">
             {stats.red > 0 && (
-              <Pill label={`${stats.red} berbeda`} tone="red" />
+              <Pill label={`${stats.red} perlu dicek`} tone="red" />
             )}
             {stats.yellow > 0 && (
               <Pill label={`${stats.yellow} Terisi Salah Satu`} tone="yellow" />
@@ -201,7 +201,7 @@ function SubSectionBlock({
                   : "yellow"
             }
           />
-          {stats.red > 0 && <Pill label={`${stats.red} berbeda`} tone="red" />}
+          {stats.red > 0 && <Pill label={`${stats.red} perlu dicek`} tone="red" />}
         </div>
       </div>
       <div>

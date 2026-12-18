@@ -144,9 +144,11 @@ export default function DashboardPage() {
                 : undefined
             }
             subtext={
+              // Merge runs without an LLM by default (MERGE_USE_LLM=false,
+              // CLAUDE.md §9): the cost is then $0, so say why.
               merge?.total_llm_cost_usd != null
-                ? `total $${merge.total_llm_cost_usd.toFixed(4)}`
-                : undefined
+                ? `total $${merge.total_llm_cost_usd.toFixed(4)} · $0 bila merge tanpa LLM (bawaan)`
+                : "Merge tanpa LLM (bawaan): tanpa biaya"
             }
             loading={stats.isLoading}
           />

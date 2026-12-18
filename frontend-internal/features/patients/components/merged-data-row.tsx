@@ -139,9 +139,15 @@ export function MergedDataRow({
               </div>
             </div>
             <div className="flex flex-wrap items-start gap-2 border-t border-[var(--hairline)] p-3">
-              <Badge variant={STATUS_BADGE[status]} className="shrink-0">
-                {STATUS_LABEL[status]}
-              </Badge>
+              {item.epus_implausible ? (
+                <Badge variant="destructive" className="shrink-0">
+                  Di Luar Batas Wajar
+                </Badge>
+              ) : (
+                <Badge variant={STATUS_BADGE[status]} className="shrink-0">
+                  {STATUS_LABEL[status]}
+                </Badge>
+              )}
               {isSameMeaning && (
                 <span className="text-xs text-[var(--success)]">
                   ASIK dan SIMPUS berisi jawaban berbeda, tetapi maknanya sama.

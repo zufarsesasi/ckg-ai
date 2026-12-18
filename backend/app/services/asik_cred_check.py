@@ -26,7 +26,12 @@ import uuid
 from datetime import UTC, datetime
 
 from redis import RedisError
+from sqlalchemy import exists, or_, select
+from sqlalchemy.orm import Session
 
+from app.models.cron_run import CronRun, CronRunStatus, CronStep
+from app.models.scrape_job import ScrapeJob, ScrapeKind, ScrapeStatus
+from app.models.sync_job import SyncJob, SyncStatus
 from app.services import asik_login_breaker as breaker
 
 log = logging.getLogger(__name__)
@@ -67,11 +72,46 @@ MSG_LOST = f"Pengecekan tidak berjalan. {_NOT_WRONG}"
 MSG_NO_CRED = "Kredensial ASIK belum disimpan."
 MSG_PAUSED = "Login ASIK sedang dijeda. Simpan ulang kredensial untuk membuka jeda, lalu cek lagi."
 MSG_ALREADY_RUNNING = "Pengecekan kredensial sedang berjalan."
+MSG_ASIK_BUSY = (
+    "Proses ASIK puskesmas ini sedang berjalan. Cek kredensial setelah proses selesai."
+)
 
 
 def msg_rate_limited(seconds_left: int) -> str:
+    # The slot deliberately survives a credential change: ASIK locks the
+    # account after 5 rejected submits in a short window.
     minutes = max(1, -(-int(seconds_left) // 60))
-    return f"Kredensial baru saja dicek. Coba lagi dalam {minutes} menit."
+    return (
+        "Pengecekan dibatasi sekali per 5 menit untuk mencegah akun ASIK terkunci. "
+        f"Coba lagi dalam {minutes} menit."
+    )
+
+
+_ASIK_CRON_STEPS = (CronStep.ASIK, CronStep.SYNC, CronStep.CREATE)
+
+
+def asik_job_running(db: Session, puskesmas_id: uuid.UUID) -> bool:
+    """True while this puskesmas has ASIK work pending / running: an ASIK
+    scrape, a sync or create (both SyncJob), or a cron run at an ASIK / SYNC /
+    CREATE step. A fresh login would end that job's ASIK session ("login dari
+    perangkat lain"). One round-trip; the soft-delete auto-filter drops
+    deleted rows."""
+    return bool(db.scalar(select(or_(
+        exists(select(ScrapeJob.id).where(
+            ScrapeJob.puskesmas_id == puskesmas_id,
+            ScrapeJob.kind == ScrapeKind.ASIK,
+            ScrapeJob.status.in_((ScrapeStatus.PENDING, ScrapeStatus.RUNNING)),
+        )),
+        exists(select(SyncJob.id).where(
+            SyncJob.puskesmas_id == puskesmas_id,
+            SyncJob.status.in_((SyncStatus.PENDING, SyncStatus.RUNNING)),
+        )),
+        exists(select(CronRun.id).where(
+            CronRun.puskesmas_id == puskesmas_id,
+            CronRun.status.in_((CronRunStatus.PENDING, CronRunStatus.RUNNING)),
+            CronRun.current_step.in_(_ASIK_CRON_STEPS),
+        )),
+    ))))
 
 
 def state_key(puskesmas_id: uuid.UUID | str) -> str:

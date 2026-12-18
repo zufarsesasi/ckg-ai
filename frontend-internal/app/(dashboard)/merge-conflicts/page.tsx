@@ -83,13 +83,13 @@ export default function MergeConflictsPage() {
               onChange={(v) => setPuskesmasId(v)}
               useOptions={usePuskesmasOptions}
               selectedLabel={pkDetail.data?.name}
-              placeholder="Select a puskesmas…"
-              allOptionLabel="All puskesmas"
+              placeholder="Pilih puskesmas…"
+              allOptionLabel="Semua puskesmas"
             />
           </div>
         )}
         <div className="space-y-1.5">
-          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Top</Label>
+          <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Tampilkan</Label>
           <Select
             value={String(top)}
             onValueChange={(v) => setTop(Number(v))}
@@ -100,7 +100,7 @@ export default function MergeConflictsPage() {
             <SelectContent>
               {TOP_OPTIONS.map((n) => (
                 <SelectItem key={n} value={String(n)}>
-                  Top {n}
+                  {n} teratas
                 </SelectItem>
               ))}
             </SelectContent>
@@ -114,17 +114,17 @@ export default function MergeConflictsPage() {
             <span className="font-medium tabular-nums text-[var(--foreground)]">
               {data.total_patients.toLocaleString()}
             </span>{" "}
-            matched patients (last 12 months)
+            pasien cocok (12 bulan terakhir)
           </span>
           <span className="inline-flex items-center gap-2">
             <span>
-              Computed{" "}
+              Dihitung{" "}
               {format(parseISO(data.computed_at!), "yyyy-MM-dd HH:mm")}
-              {data.cache_hit ? " · cached" : " · fresh"}
+              {data.cache_hit ? " · dari cache" : " · baru"}
               {summaryRefreshing && (
                 <span className="ml-2 inline-flex items-center gap-1">
                   <Loader2 className="h-3 w-3 animate-spin" />
-                  refreshing…
+                  memperbarui…
                 </span>
               )}
             </span>
@@ -139,7 +139,7 @@ export default function MergeConflictsPage() {
                 <RefreshCw
                   className={`h-3 w-3 ${clearCache.isPending ? "animate-spin" : ""}`}
                 />
-                Clear cache
+                Hitung ulang
               </Button>
             )}
           </span>
@@ -153,11 +153,11 @@ export default function MergeConflictsPage() {
           <Loader2 className="h-6 w-6 animate-spin text-[var(--muted-foreground)]" />
           <div className="text-center">
             <div className="font-medium text-[var(--foreground)]">
-              Loading conflict analysis…
+              Memuat analisis konflik…
             </div>
             <div className="mt-1 max-w-md text-[13px]">
-              First-time computation scans every matched patient&apos;s merged
-              data for the selected scope. Result is cached for 24 hours.
+              Perhitungan pertama memeriksa data gabungan setiap pasien cocok
+              pada cakupan ini. Hasilnya disimpan selama 24 jam.
             </div>
           </div>
         </Card>
@@ -169,9 +169,9 @@ export default function MergeConflictsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className="w-8"></TableHead>
-                <TableHead>Section</TableHead>
-                <TableHead>Merged Key</TableHead>
-                <TableHead className="text-right">Affected Patients</TableHead>
+                <TableHead>Bagian</TableHead>
+                <TableHead>Pertanyaan</TableHead>
+                <TableHead className="text-right">Pasien terdampak</TableHead>
                 <TableHead className="text-right">%</TableHead>
               </TableRow>
             </TableHeader>
@@ -238,11 +238,11 @@ export default function MergeConflictsPage() {
           {data.conflicts.length === 0 && (
             <div className="p-6">
               <EmptyState
-                title="No conflicts found"
+                title="Tidak ada konflik"
                 description={
                   data.total_patients === 0
-                    ? "No matched patients with merged data in the selected scope."
-                    : "All matched patients agree on every question for this scope."
+                    ? "Belum ada pasien cocok dengan data gabungan pada cakupan ini."
+                    : "Semua pasien cocok memiliki jawaban yang sama di SIMPUS dan ASIK."
                 }
               />
             </div>

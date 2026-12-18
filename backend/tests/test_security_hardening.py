@@ -587,13 +587,52 @@ _USER_ENQUEUES = {
 }
 _USER_ASIK_ACTIONS = {"POST /me/puskesmas/asik-credential/check"}
 
+def _user_reachable_surface() -> set[str]:
+    surface: set[str] = set()
+    for path, route, router_deps in _api_routes(app.routes):
+        if (_dep_calls(route.dependant) | router_deps) & _USER_DATA_DEPS:
+            for m in route.methods:
+                if m in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+                    surface.add(f"{m} {path}")
+    return surface
+
+
+def test_user_token_surface_is_exactly_the_allowlist():
+    assert _user_reachable_surface() == _EXPECTED_USER_SURFACE
+
+
+def test_user_surface_is_read_only_or_cache_clear():
+    # Same rule as prod: only GETs, DELETE on derived /cache keys, and the
+    # read-only POSTs (PII in the body, nothing mutated).
+    for entry in _user_reachable_surface():
+        if entry in _PROD_WRITE_EXCEPTIONS or entry in _USER_WRITE_EXCEPTIONS:
+            continue
+        method, path = entry.split(" ", 1)
+        assert method in {"GET", "DELETE"}, f"user can mutate via {entry}"
+        if method == "DELETE":
+            assert path.endswith("/cache"), f"user DELETE on real resource: {entry}"
+
+
 _ENQUEUE_RE = re.compile(r"send_task\(|\.delay\(|\.apply_async\(|\.s\(|\.si\(")
 _SEND_TASK_NAME_RE = re.compile(r'send_task\(\s*"([^"]+)"')
 
 
+def _code_names(code) -> set[str]:
+    """Every global / attribute name a code object uses, nested functions
+    (e.g. an SSE generator) included."""
+    import types
+
+    names = set(code.co_names)
+    for const in code.co_consts:
+        if isinstance(const, types.CodeType):
+            names |= _code_names(const)
+    return names
+
+
 def _reachable_app_sources(fn, seen: set | None = None) -> list[str]:
-    """Source of fn plus every app.* function it names (transitively, via its
-    globals), so an enqueue moved into a helper is still seen."""
+    """Source of fn plus every app.* function it can reach (transitively),
+    whether imported by name (``helper()``) or called through an app.* module
+    (``crud.set_cred()``), so an enqueue moved into a helper is still seen."""
     import inspect
     import types
 
@@ -605,11 +644,30 @@ def _reachable_app_sources(fn, seen: set | None = None) -> list[str]:
         return []
     seen.add(fn)
     out = [inspect.getsource(fn)]
-    for name in fn.__code__.co_names:
-        target = fn.__globals__.get(name)
-        if isinstance(target, types.FunctionType):
-            out += _reachable_app_sources(target, seen)
+    names = _code_names(fn.__code__)
+    modules = [
+        g for n in names
+        if isinstance(g := fn.__globals__.get(n), types.ModuleType)
+        and g.__name__.startswith("app.")
+    ]
+    for name in names:
+        targets = [fn.__globals__.get(name)] + [getattr(m, name, None) for m in modules]
+        for target in targets:
+            if isinstance(target, types.FunctionType):
+                out += _reachable_app_sources(target, seen)
     return out
+
+
+def test_enqueue_walk_follows_module_calls_and_nested_functions():
+    # Guard the guard: the walk must see through `crud.set_cred(...)` (module
+    # attribute) down to `_write_cred`, and into the SSE route's generator.
+    from app.api.routes import me as _me
+
+    src = "\n".join(_reachable_app_sources(_me.set_my_asik_credential))
+    assert "def _write_cred(" in src
+    src = "\n".join(_reachable_app_sources(_me.start_my_asik_credential_check))
+    assert 'send_task(\n            "asik_cred.check"' in src or '"asik_cred.check"' in src
+    assert _code_names(_me.stream_my_asik_credential_check.__code__) >= {"pubsub", "get_message"}
 
 
 def test_user_surface_enqueues_only_the_credential_check():
@@ -647,6 +705,10 @@ def test_credential_check_is_rate_limited_and_own_puskesmas_only(monkeypatch):
 
     params = inspect.signature(_me.start_my_asik_credential_check).parameters
     assert set(params) == {"user_id", "db"}
+    # The busy-ASIK-job guard runs before the slot is taken (a refusal must
+    # not burn the 5 minutes).
+    src = inspect.getsource(_me.start_my_asik_credential_check)
+    assert src.index("asik_job_running(") < src.index("nx=True")
 
     class _Redis:
         def __init__(self):
@@ -678,6 +740,7 @@ def test_credential_check_is_rate_limited_and_own_puskesmas_only(monkeypatch):
     }
     monkeypatch.setattr(_me, "_staff_puskesmas", lambda db, uid: (own, "Petugas"))
     monkeypatch.setattr(_me, "_status_row", lambda db, pid: dict(row))
+    monkeypatch.setattr(_me.cred_check, "asik_job_running", lambda db, pid: False)
     monkeypatch.setattr(_me, "redis_client", lambda: fake)
     monkeypatch.setattr(
         _me.celery_app, "send_task", lambda name, args, **kw: sent.append((name, args, kw))
@@ -690,7 +753,10 @@ def test_credential_check_is_rate_limited_and_own_puskesmas_only(monkeypatch):
     with pytest.raises(HTTPException) as ei:
         _me.start_my_asik_credential_check(user_id=_uuid.uuid4(), db=None)
     assert ei.value.status_code == 429
-    assert ei.value.detail == "Kredensial baru saja dicek. Coba lagi dalam 4 menit."
+    assert ei.value.detail == (
+        "Pengecekan dibatasi sekali per 5 menit untuk mencegah akun ASIK terkunci. "
+        "Coba lagi dalam 4 menit."
+    )
     assert len(sent) == 1
 
 

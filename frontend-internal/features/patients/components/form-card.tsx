@@ -5,6 +5,9 @@ import { cn } from "@/lib/utils";
 export type FieldRow = {
   label: string;
   value: string | null;
+  /** Shown instead of the value, in the destructive tone (e.g. a SIMPUS value
+   *  outside its numeric bounds that is not sent to ASIK). */
+  note?: string;
 };
 
 export type FormBlock = {
@@ -69,16 +72,22 @@ export function FormCard({
               <span className="text-[13px] text-[var(--muted-foreground)]">
                 {row.label}
               </span>
-              <span
-                className={cn(
-                  "text-sm",
-                  row.value === null
-                    ? "text-[var(--muted-foreground)]"
-                    : "font-medium text-[var(--foreground)]",
-                )}
-              >
-                {row.value ?? "—"}
-              </span>
+              {row.note ? (
+                <span className="text-[13px] font-medium text-[var(--destructive)]">
+                  {row.note}
+                </span>
+              ) : (
+                <span
+                  className={cn(
+                    "text-sm",
+                    row.value === null
+                      ? "text-[var(--muted-foreground)]"
+                      : "font-medium text-[var(--foreground)]",
+                  )}
+                >
+                  {row.value ?? "—"}
+                </span>
+              )}
             </div>
           ))}
         </div>
