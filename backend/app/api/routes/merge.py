@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 import uuid
@@ -24,6 +25,7 @@ from app.config import settings
 from app.core.rate_limit import redis_client
 from app.crud import merge_job as crud
 from app.crud import simpus_visit as simpus_visit_crud
+from app.database import SessionLocal
 from app.models.merge_job import MergeJob, MergeStatus
 from app.models.patient import MatchStatus, Patient
 from app.models.puskesmas import Puskesmas
@@ -499,6 +501,21 @@ def get_job_log(
     return MergeJobLogOut(lines=lines)
 
 
+_FINISHED_EVENT = {
+    MergeStatus.SUCCESS: "done",
+    MergeStatus.FAILED: "failed",
+    MergeStatus.CANCELLED: "cancelled",
+}
+
+
+def _finished_event(job_id: uuid.UUID) -> str | None:
+    """SSE terminal event for a job that already ended, else None. Own session:
+    runs inside the streaming generator, after the request's session is done."""
+    with SessionLocal() as s:
+        st = s.scalar(select(MergeJob.status).where(MergeJob.id == job_id))
+    return _FINISHED_EVENT.get(st)
+
+
 @router.get("/merge/jobs/{job_id}/stream")
 async def stream_job(
     job_id: uuid.UUID,
@@ -524,15 +541,22 @@ async def stream_job(
         KEEPALIVE_S = 15.0
         client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
         try:
-            if backlog > 0:
-                history = await client.lrange(log_key, -backlog, -1)
-                if history:
-                    block = "\n".join(f"data: {line}" for line in history)
-                    yield f"event: line\n{block}\n\n"
-
+            # Subscribe BEFORE reading the backlog and the job status: a job that
+            # finished before this stream opened published its terminal event to
+            # nobody, and the page sat on "Menunggu" until reloaded (2026-12-18).
             pubsub = client.pubsub()
             await pubsub.subscribe(chan)
             try:
+                if backlog > 0:
+                    history = await client.lrange(log_key, -backlog, -1)
+                    if history:
+                        block = "\n".join(f"data: {line}" for line in history)
+                        yield f"event: line\n{block}\n\n"
+                finished = await asyncio.to_thread(_finished_event, job_id)
+                if finished is not None:
+                    yield f"event: {finished}\ndata: __{finished}__\n\n"
+                    return
+
                 buf: list[str] = []
                 last_flush = time.monotonic()
                 last_keepalive = last_flush
