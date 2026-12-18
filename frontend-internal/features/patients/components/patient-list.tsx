@@ -31,7 +31,7 @@ import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useIsAdmin } from "@/lib/hooks/use-is-admin";
 import { usePatientsList } from "@/features/patients/use-patients";
 import { usePatientsListStore } from "@/features/patients/patients-list-store";
-import type { MatchStatus } from "@/features/patients/types";
+import type { MatchStatus, Patient } from "@/features/patients/types";
 import {
   describeFields,
   ImplausibleBanner,
@@ -51,6 +51,37 @@ const MATCH_STATUS_VARIANT: Record<
   epus_only: "secondary",
   matched: "success",
 };
+
+// ASIK delivery, next to the match status. "Hanya SIMPUS" rows carry
+// asik_status (backend app/services/create_skip_reason.py): registered and
+// waiting for the next ASIK read, or not registered automatically and why.
+// menunggu_jadwal (registered at the next run) shows nothing.
+function AsikBadge({ p }: { p: Patient }) {
+  if (p.match_status === "matched" && p.asik_synced_at) {
+    return (
+      <Badge
+        variant="success"
+        title={`Dikirim ${format(parseISO(p.asik_synced_at), "yyyy-MM-dd")}`}
+      >
+        Terkirim ke ASIK
+      </Badge>
+    );
+  }
+  if (p.match_status !== "epus_only" || !p.asik_status) return null;
+  if (p.asik_status === "terdaftar_menunggu_baca") {
+    return (
+      <Badge variant="info" title="Menunggu CKG Bot membaca ASIK lagi">
+        Terdaftar di ASIK
+      </Badge>
+    );
+  }
+  if (p.asik_status === "menunggu_jadwal") return null;
+  return (
+    <Badge variant="warning" title={p.asik_status_alasan ?? undefined}>
+      Tidak didaftarkan otomatis
+    </Badge>
+  );
+}
 
 // Upper bound for the umur filter. MUST stay in sync with the backend's
 // Query(..., le=150) on min_age/max_age in routes/patients.py — a value above it
@@ -313,6 +344,7 @@ export function PatientList() {
                           {p.has_merged_data && (
                             <Badge variant="default">Tergabung</Badge>
                           )}
+                          <AsikBadge p={p} />
                           {p.implausible_fields && (
                             <Badge
                               variant="warning"

@@ -26,7 +26,12 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { AlamatCascade } from "@/components/puskesmas/alamat-cascade";
-import { JadwalIn, type Jadwal, type JadwalInput } from "@/lib/api/jadwal";
+import {
+  JadwalIn,
+  type Jadwal,
+  type JadwalInput,
+  type ProsesTerakhir,
+} from "@/lib/api/jadwal";
 import type { AlamatDefault } from "@/lib/api/alamat-default";
 import type { AsikAlamatLevel, AsikDefaultAlamat } from "@/lib/api/types";
 import { asApiError } from "@/lib/api/client";
@@ -69,6 +74,35 @@ const dateTimeFmt = new Intl.DateTimeFormat("id-ID", {
 
 function formatWib(iso: string): string {
   return `${dateTimeFmt.format(new Date(iso))} WIB`;
+}
+
+const dateFmt = new Intl.DateTimeFormat("id-ID", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+// "2026-12-15" (a visit date, no time zone) → "15 Desember 2026".
+function formatTanggal(ymd: string): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return dateFmt.format(new Date(y, m - 1, d));
+}
+
+function prosesLabel(p: ProsesTerakhir): string {
+  const mulai = p.mulai ? ` · ${formatWib(p.mulai)}` : "";
+  switch (p.status) {
+    case "berjalan":
+      return `Sedang berjalan${mulai}`;
+    case "berhasil":
+      return `Berhasil${mulai}`;
+    case "dibatalkan":
+      return `Dihentikan${mulai}`;
+    case "gagal": {
+      const langkah = p.langkah_gagal ? ` di langkah ${p.langkah_gagal}` : "";
+      const tgl = p.tanggal_gagal ? ` (kunjungan ${formatTanggal(p.tanggal_gagal)})` : "";
+      return `Gagal${langkah}${tgl}`;
+    }
+  }
 }
 
 function toForm(j: Jadwal): JadwalInput {
@@ -320,7 +354,8 @@ export default function JadwalOtomatisPage() {
                     render={({ field }) => (
                       <Select
                         value={String(field.value)}
-                        onValueChange={(v) => field.onChange(Number(v))}
+                        // Radix Select may emit "" when the form resets; Number("") would be 0.
+                        onValueChange={(v) => v !== "" && field.onChange(Number(v))}
                       >
                         <SelectTrigger className="w-24" aria-label="Jam">
                           <SelectValue />
@@ -342,7 +377,8 @@ export default function JadwalOtomatisPage() {
                     render={({ field }) => (
                       <Select
                         value={String(field.value)}
-                        onValueChange={(v) => field.onChange(Number(v))}
+                        // Radix Select may emit "" when the form resets; Number("") would be 0.
+                        onValueChange={(v) => v !== "" && field.onChange(Number(v))}
                       >
                         <SelectTrigger className="w-24" aria-label="Menit">
                           <SelectValue />
@@ -428,7 +464,9 @@ export default function JadwalOtomatisPage() {
                 )}
               </div>
 
-              {((data?.aktif && data?.next_run_at) || data?.last_fired_at) && (
+              {((data?.aktif && data?.next_run_at) ||
+                data?.last_fired_at ||
+                data?.proses_terakhir) && (
                 <dl className="grid gap-x-6 gap-y-3 rounded-xl bg-[var(--muted)]/60 px-4 py-3 sm:grid-cols-2">
                   {data.next_run_at && data.aktif && (
                     <div>
@@ -440,14 +478,37 @@ export default function JadwalOtomatisPage() {
                   )}
                   {data.last_fired_at && (
                     <div>
+                      {/* A fire skipped because another run was active still
+                          advances last_fired_at, so this is "scheduled", not "ran". */}
                       <dt className="text-[13px] text-[var(--muted-foreground)]">
-                        Terakhir berjalan
+                        Terakhir dijadwalkan
                       </dt>
                       <dd className="text-sm">{formatWib(data.last_fired_at)}</dd>
                     </div>
                   )}
+                  {data.proses_terakhir && (
+                    <div className="sm:col-span-2">
+                      <dt className="text-[13px] text-[var(--muted-foreground)]">
+                        Proses terakhir
+                      </dt>
+                      <dd className="text-sm">{prosesLabel(data.proses_terakhir)}</dd>
+                      {data.proses_terakhir.status === "dibatalkan" &&
+                        data.proses_terakhir.alasan && (
+                          <dd className="text-[13px] text-[var(--muted-foreground)]">
+                            {data.proses_terakhir.alasan}
+                          </dd>
+                        )}
+                    </div>
+                  )}
                 </dl>
               )}
+
+              {data?.proses_terakhir?.status === "gagal" &&
+                data.proses_terakhir.alasan && (
+                  <Banner tone="destructive">
+                    <p>{data.proses_terakhir.alasan}</p>
+                  </Banner>
+                )}
 
               <div className="flex justify-end">
                 <Button type="submit" disabled={!data || save.isPending}>

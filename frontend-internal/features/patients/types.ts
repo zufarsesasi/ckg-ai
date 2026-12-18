@@ -53,6 +53,12 @@ export const PatientOut = z.object({
   implausible_fields: z.array(ImplausibleField).nullable().optional(),
   // List endpoint only.
   puskesmas_name: z.string().nullable().optional(),
+  // "Hanya SIMPUS" only: why it is not / not yet registered in ASIK — a code +
+  // one plain sentence (backend app/services/create_skip_reason.py).
+  asik_status: z.string().nullable().optional(),
+  asik_status_alasan: z.string().nullable().optional(),
+  // "Hanya SIMPUS" only: registering needs the guardian (wali) flow.
+  asik_perlu_wali: z.boolean().nullable().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });

@@ -15,8 +15,22 @@ export const JadwalOut = z.object({
   kredensial_asik_terisi: z.boolean(),
   login_asik_dijeda: z.boolean(),
   alamat_default_terisi: z.boolean(),
+  // Outcome of the latest scheduled run; alasan is a plain sentence, never the
+  // raw error. null = no scheduled run yet.
+  proses_terakhir: z
+    .object({
+      status: z.enum(["berjalan", "berhasil", "gagal", "dibatalkan"]),
+      mulai: z.string().nullable(),
+      selesai: z.string().nullable(),
+      tanggal_gagal: z.string().nullable(),
+      langkah_gagal: z.string().nullable(),
+      alasan: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 export type Jadwal = z.infer<typeof JadwalOut>;
+export type ProsesTerakhir = NonNullable<Jadwal["proses_terakhir"]>;
 
 export const JadwalIn = z
   .object({

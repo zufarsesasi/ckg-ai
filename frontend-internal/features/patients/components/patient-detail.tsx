@@ -5,6 +5,7 @@ import { ErrorState } from "@/components/common/error-state";
 import { Button } from "@/components/ui/button";
 import { usePuskesmas } from "@/lib/hooks/use-puskesmas";
 import { usePatient } from "@/features/patients/use-patients";
+import { AsikStatusNotice } from "./asik-status-notice";
 import { ImplausiblePatientNotice } from "./implausible-notice";
 import { ScrapedDataToggle } from "./scraped-data-toggle";
 
@@ -57,6 +58,8 @@ export function PatientDetail({
       {p?.implausible_fields && p.implausible_fields.length > 0 && (
         <ImplausiblePatientNotice fields={p.implausible_fields} />
       )}
+
+      {p && <AsikStatusNotice p={p} />}
 
       {p && (
         <ScrapedDataToggle
