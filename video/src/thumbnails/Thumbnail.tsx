@@ -230,8 +230,8 @@ const FaqVisual = () => (
 );
 
 // ---------- data seri ----------
-export const THUMBS: { id: string; num: string; title: string[]; role: Role; visual: React.FC }[] = [
-  { id: "ep0", num: "Ep. 0", title: ["Pengenalan", "CKG Bot"], role: "semua", visual: Ep0Visual },
+export const THUMBS: { id: string; num: string; numSize?: number; title: string[]; role: Role; visual: React.FC }[] = [
+  { id: "ep0", num: "Pengantar", numSize: 112, title: ["Apa itu", "CKG Bot?"], role: "semua", visual: Ep0Visual },
   { id: "ep1", num: "Ep. 1", title: ["Masuk dan", "Siapkan Puskesmas"], role: "petugas", visual: Ep1Visual },
   { id: "ep2", num: "Ep. 2", title: ["Catat Sekali,", "ASIK Terisi"], role: "petugas", visual: Ep2Visual },
   { id: "ep3", num: "Ep. 3", title: ["Konflik dan", "Batas Wajar"], role: "petugas", visual: Ep3Visual },
@@ -257,7 +257,7 @@ export const Thumbnail: React.FC<{ id: string }> = ({ id }) => {
           <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: -0.5 }}>CKG Bot</div>
         </div>
         <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-          <div style={{ fontSize: 150, fontWeight: 700, letterSpacing: -6, lineHeight: 0.95, color: C.primary }}>{t.num}</div>
+          <div style={{ fontSize: t.numSize ?? 150, fontWeight: 700, letterSpacing: -6 * ((t.numSize ?? 150) / 150), whiteSpace: "nowrap", lineHeight: 0.95, color: C.primary }}>{t.num}</div>
           <div style={{ marginTop: 26, fontSize: 62, fontWeight: 700, letterSpacing: -2, lineHeight: 1.06 }}>
             {t.title.map((l) => <div key={l}>{l}</div>)}
           </div>

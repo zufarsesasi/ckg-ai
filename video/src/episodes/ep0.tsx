@@ -1,4 +1,4 @@
-// Ep. 0 — Pengenalan CKG Bot (rancangan §2, case 0.0–0.4). Seluruhnya motion graphic.
+// Video Pengantar — Pengenalan CKG Bot (dulu "Ep. 0") (rancangan §2, case 0.0–0.4). Seluruhnya motion graphic.
 // Case 0.3 memakai tiruan sidebar bergaya (label menu asli dari app-sidebar.tsx + lib/auth/roles.ts),
 // sampai rekaman tiga peran tersedia. Portal ASIK tidak ditiru (§5.1 no. 4): hanya kartu netral.
 import {
@@ -29,7 +29,7 @@ const Heading: React.FC<{ children: React.ReactNode; p: number }> = ({ children,
 
 // ---------- 0.0 judul ----------
 const Intro = () => (
-  <TitleCard episode="Episode 0" title={["Pengenalan", "CKG Bot"]} sub="Catat sekali di SIMPUS, ASIK terisi otomatis." audience="Semua peran" />
+  <TitleCard episode="Video Pengantar" title={["Pengenalan", "CKG Bot"]} sub="Catat sekali di SIMPUS, ASIK terisi otomatis." audience="Semua peran" />
 );
 
 // ---------- 0.1 masalah lama dan solusi ----------
@@ -291,13 +291,13 @@ const rolesScene = (focus: number, first: boolean, last: boolean, held = false) 
 
 // ---------- 0.4 peta tonton ----------
 const EPISODES = [
-  { n: "0", t: "Pengenalan" }, { n: "1", t: "Masuk dan persiapan" }, { n: "2", t: "Catat sekali" }, { n: "3", t: "Konflik dan batas wajar" },
+  { n: "Pengantar", t: "CKG Bot" }, { n: "1", t: "Masuk dan persiapan" }, { n: "2", t: "Catat sekali" }, { n: "3", t: "Konflik dan batas wajar" },
   { n: "4", t: "Memantau" }, { n: "5", t: "Kelola puskesmas" }, { n: "6", t: "Jalankan proses" }, { n: "FAQ", t: "Tanya jawab" },
 ];
 const WATCH: { role: string; word: string; eps: string[] }[] = [
-  { role: "Petugas", word: "Petugas", eps: ["0", "1", "2", "3", "FAQ"] },
-  { role: "Pemantau", word: "Pemantau", eps: ["0", "4", "FAQ"] },
-  { role: "Admin", word: "Admin", eps: ["0", "1", "2", "3", "4", "5", "6", "FAQ"] },
+  { role: "Petugas", word: "Petugas", eps: ["Pengantar", "1", "2", "3", "FAQ"] },
+  { role: "Pemantau", word: "Pemantau", eps: ["Pengantar", "4", "FAQ"] },
+  { role: "Admin", word: "Admin", eps: ["Pengantar", "1", "2", "3", "4", "5", "6", "FAQ"] },
 ];
 const COL = 168;
 /** Satu blok narasi per peran; baris sebelumnya tetap tampil. row -1 = tabel tanpa centang. */
@@ -314,7 +314,7 @@ const tontonScene = (row: number, first: boolean, last: boolean) => {
             <div style={{ width: 200 }} />
             {EPISODES.map((e) => (
               <div key={e.n} style={{ width: COL, textAlign: "center" }}>
-                <div style={{ fontSize: 30, fontWeight: 700 }}>{e.n === "FAQ" ? "FAQ" : `Ep. ${e.n}`}</div>
+                <div style={{ fontSize: /^\d+$/.test(e.n) ? 30 : 25, fontWeight: 700, lineHeight: "36px" }}>{/^\d+$/.test(e.n) ? `Ep. ${e.n}` : e.n}</div>
                 <div style={{ fontSize: 19, color: C.mutedForeground, marginTop: 4, padding: "0 8px", lineHeight: 1.25 }}>{e.t}</div>
               </div>
             ))}

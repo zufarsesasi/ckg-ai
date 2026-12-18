@@ -29,9 +29,9 @@ from pathlib import Path
 from typing import Any
 
 import redis
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, aliased, load_only
+from sqlalchemy.orm import Session, load_only
 
 from app.celery_app import celery_app
 from app.config import settings
@@ -46,6 +46,8 @@ from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import TriggererType
 from app.models.sync_job import SyncJob, SyncStatus
 from app.services import asik_login_breaker as breaker
+from app.services import create_skip_reason as skip
+from app.services.create_skip_reason import derive_from_nik as _derive_from_nik
 from app.services.plausibility import clear_out_of_range
 from app.services.simpus_to_asik import (
     _STATUS_KAWIN,
@@ -55,6 +57,7 @@ from app.services.simpus_to_asik import (
     _map_identitas,
     simpus_to_asik,
 )
+from app.services.sync_failure_reason import CRED_NOT_SET_MARKER
 from app.tasks.merge import _age_years
 from app.tasks.scrape import (
     LOG_RING_MAX,
@@ -84,81 +87,21 @@ _DEFAULT_DISABILITAS = "Tidak memiliki disabilitas"  # else "Memiliki disablilit
 _DEFAULT_PEKERJAAN = "Lainnya"
 
 
-def _derive_from_nik(nik: str) -> tuple[date, str]:
-    """Derive (birth_date, gender) from an Indonesian NIK.
-
-    Digits 7-12 (1-indexed) encode DDMMYY. A day > 40 means female — subtract 40
-    to recover the real day. The 2-digit year is disambiguated to a full year by
-    plausibility: prefer the most-recent century that yields an age in [0, 120]
-    as of today (so `85` → 1985, `05` → 2005). Registration's Dukcapil gate
-    validates DOB against the NIK's own DDMMYY, so this — NOT `patient.birth_date`
-    — is what must be filled (FINDINGS §3).
-
-    Raises ValueError for a NIK too short to carry a date or one whose DDMMYY is
-    not a plausible real birth date.
-    """
-    digits = "".join(ch for ch in (nik or "") if ch.isdigit())
-    if len(digits) < 12:
-        raise ValueError(f"NIK too short to derive DOB/gender: {nik!r}")
-    dd = int(digits[6:8])
-    mm = int(digits[8:10])
-    yy = int(digits[10:12])
-    female = dd > 40
-    day = dd - 40 if female else dd
-    gender = "Perempuan" if female else "Laki-laki"
-    today = date.today()
-    # Most-recent century first — the first valid one is the most recent past.
-    for century in (2000, 1900):
-        try:
-            candidate = date(century + yy, mm, day)
-        except ValueError:
-            continue
-        age = today.year - candidate.year - (
-            (today.month, today.day) < (candidate.month, candidate.day)
-        )
-        if 0 <= age <= 120:
-            return candidate, gender
-    raise ValueError(f"NIK encodes an implausible birth date: {nik!r}")
-
-
-def _is_own_nik(nik: str, birth_date: date | None) -> bool:
-    """True when the NIK's embedded DDMMYY == birth_date — i.e. the NIK belongs to
-    THIS patient (their own KIA/KTP NIK), not a guardian's. Every Indonesian NIK
-    (KIA included) encodes the holder's own DOB, so a minor recorded under a
-    parent's NIK, or a bayi carrying the parent's NIK, fails this check."""
-    if birth_date is None:
-        return False
-    try:
-        nik_dob, _gender = _derive_from_nik(nik)
-    except ValueError:
-        return False
-    return nik_dob == birth_date
+# Technical text of each own-NIK / age gate code: job error_message + logs
+# (sync_failure_reason maps "wali flow not yet supported" to the staff sentence).
+_WALI_BLOCK_TEXT = {
+    skip.TANGGAL_LAHIR_KOSONG: "no birth_date on record — cannot age-gate the create",
+    skip.PERLU_WALI_BALITA: "under 6 at exam date — ASIK requires wali data",
+    skip.PERLU_WALI_NIK: "minor whose NIK does not match their birth date — likely a guardian's NIK",
+}
 
 
 def _wali_block_reason(nik: str, birth_date: date | None, exam_date: date) -> str | None:
     """Why this patient can't be auto-created via the own-NIK path — i.e. needs the
-    (not-yet-built) wali flow — or None if creatable. Two gates, both verified against
-    live ASIK on 2026-08-31 (Puskesmas Poso dry-run probes):
-
-    - Under 6 at the exam date → ASIK makes the wali section mandatory (Selanjutnya
-      stays disabled) EVEN when the child's own NIK is filled. Age 6+ registers fine
-      without wali.
-    - A minor (<18) whose NIK's DOB does not match their birth date is recorded under
-      someone else's NIK (a guardian's). "Daftarkan dengan NIK" would lock onto that
-      person's Dukcapil identity — the fatal mis-assign — so it must go to the wali flow.
-
-    Adults are never own-NIK-gated (an adult's NIK is their own; a mismatch is a
-    birth_date data glitch and registration derives DOB from the NIK anyway)."""
-    if birth_date is None:
-        return "no birth_date on record — cannot age-gate the create"
-    age = exam_date.year - birth_date.year - (
-        (exam_date.month, exam_date.day) < (birth_date.month, birth_date.day)
-    )
-    if age < 6:
-        return f"under 6 at exam date (age {age}) — ASIK requires wali data"
-    if age < 18 and not _is_own_nik(nik, birth_date):
-        return "minor whose NIK does not match their birth date — likely a guardian's NIK"
-    return None
+    (not-yet-built) wali flow — or None if creatable. The gate itself is
+    `create_skip_reason.wali_block`, shared with the patient list's reasons."""
+    code = skip.wali_block(nik, birth_date, exam_date)
+    return _WALI_BLOCK_TEXT[code] if code else None
 
 
 def _decrypt_visit(blob: bytes | None) -> dict | None:
@@ -840,7 +783,7 @@ def create_batch(
 
     creds = puskesmas_crud.get_cred_decrypted(puskesmas, "asik")
     if creds is None:
-        raise RuntimeError("asik credentials not set for this puskesmas")
+        raise RuntimeError(f"{CRED_NOT_SET_MARKER} for this puskesmas")
     base_url = f"https://{settings.ASIK_HOST}"
 
     # No default alamat → the required 4-level domicile cascade can't be filled. Skip the
@@ -886,28 +829,14 @@ def create_batch(
     # per patient in the loop (`_wali_block_reason`). birth_date is required to age-gate.
     conds.append(Patient.birth_date.isnot(None))
     conds.append(Patient.birth_date <= date(today.year - 6, today.month, today.day))
-    # CKG is one screening per person per year. A same-NIK row carrying ASIK data in the
-    # same year means ASIK already has this person (register would only answer
-    # already_served), even when the matcher never paired it with THIS ePus visit.
-    # Decision: leave those alone — no job, no retry.
-    # The soft-delete auto-filter does NOT reach these correlated EXISTS subqueries
-    # (verified by compiling the statement), so deleted_at is filtered explicitly.
-    asik_row = aliased(Patient)
-    conds.append(~exists().where(
-        asik_row.puskesmas_id == Patient.puskesmas_id,
-        asik_row.nik == Patient.nik,
-        asik_row.id != Patient.id,
-        asik_row.scraped_asik_data.isnot(None),
-        func.extract("year", asik_row.filter_date) == func.extract("year", Patient.filter_date),
-        asik_row.deleted_at.is_(None),
-    ))
-    # already_served is terminal: without this the cron lookback re-picks the same patient
-    # every run. The manual single create (create.run_one) does not go through here.
-    conds.append(~exists().where(
-        SyncJob.patient_id == Patient.id,
-        SyncJob.error_message.like("already_served:%"),
-        SyncJob.deleted_at.is_(None),
-    ))
+    # CKG is one screening per person per year: a same-NIK row with ASIK data in the
+    # same year means ASIK already has this person. Decision: leave those alone — no
+    # job, no retry. already_served is terminal (else the cron lookback re-picks the
+    # same patient every run). Both shared with the patient list's reasons
+    # (app/services/create_skip_reason.py). The manual single create (create.run_one)
+    # does not go through here.
+    conds.append(~skip.has_same_year_asik())
+    conds.append(~skip.already_served_exists())
     patients = list(db.scalars(
         select(Patient)
         .options(load_only(

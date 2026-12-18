@@ -2,7 +2,7 @@ import uuid
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import Select, or_, select
+from sqlalchemy import Select, Text, and_, case, cast, false, or_, select
 from sqlalchemy.orm import Session, load_only
 
 from app.api.deps import (
@@ -16,13 +16,17 @@ from app.core.rate_limit import enforce_decrypt_rate_limit
 from app.core.security import decrypt_json
 from app.crud import patient as crud
 from app.crud import simpus_visit as simpus_visit_crud
+from app.models.cron_config import CronConfig
 from app.models.patient import MatchStatus, Patient
 from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import ScrapeKind
+from app.models.sync_job import SyncJob, SyncStatus
 from app.schemas.patient import AsikPreviewOut, PatientDecryptedOut, PatientOut
+from app.services import create_skip_reason as skip
 from app.services.epus_to_asik import epus_to_asik
 from app.services.plausibility import flag_out_of_range
 from app.services.simpus_to_asik import simpus_to_asik
+from app.services.sync_failure_reason import failure_reason
 from app.tasks.merge import _age_years
 
 router = APIRouter(prefix="/patients", tags=["patients"])
@@ -43,6 +47,78 @@ def _years_ago(d: date, years: int) -> date:
         return d.replace(year=d.year - years)
     except ValueError:
         return d.replace(year=d.year - years, day=28)
+
+
+def _asik_status_cols() -> tuple:
+    """Inputs of the "Hanya SIMPUS" reason (create_skip_reason.create_block),
+    read in the patient query itself: the cron config + puskesmas prerequisites
+    from the LEFT JOINs (_with_asik_status_joins), and the per-patient
+    subqueries only for an unsent epus_only row (CASE: Postgres runs a subplan
+    only for the rows that reach its branch)."""
+    unsent_epus_only = and_(
+        Patient.match_status == MatchStatus.EPUS_ONLY, Patient.asik_synced_at.is_(None)
+    )
+    alamat = Puskesmas.asik_default_alamat
+    return (
+        case((unsent_epus_only, skip.same_year_asik_date())).label("same_year_asik_date"),
+        case((unsent_epus_only, skip.already_served_exists(probe=True)), else_=false())
+        .label("already_served"),
+        case((unsent_epus_only, skip.any_sync_job_exists(probe=True)), else_=false())
+        .label("has_sync_job"),
+        CronConfig.id.isnot(None).label("cfg_ada"),
+        CronConfig.enabled.label("cfg_enabled"),
+        CronConfig.sync_mode.label("cfg_sync_mode"),
+        CronConfig.create_new.label("cfg_create_new"),
+        CronConfig.lookback_days.label("cfg_lookback_days"),
+        CronConfig.target_offset_days.label("cfg_target_offset_days"),
+        Puskesmas.asik_cred.isnot(None).label("pk_has_cred"),  # never load the blob
+        Puskesmas.asik_login_paused_at.isnot(None).label("pk_paused"),
+        # Truthiness like the create batch (a JSON null / {} is "not set").
+        and_(
+            alamat.isnot(None),
+            cast(alamat, Text).notin_(("null", "{}", "[]", '""', "false", "0")),
+        ).label("pk_has_alamat"),
+    )
+
+
+def _with_asik_status_joins(stmt: Select) -> Select:
+    # OUTER joins: the row count never depends on the puskesmas / config rows.
+    # One live config per puskesmas (partial unique uq_cron_configs_puskesmas_id);
+    # deleted_at explicit in ON so a soft-deleted config never matches.
+    return stmt.outerjoin(Puskesmas, Puskesmas.id == Patient.puskesmas_id).outerjoin(
+        CronConfig,
+        and_(
+            CronConfig.puskesmas_id == Patient.puskesmas_id,
+            CronConfig.deleted_at.is_(None),
+        ),
+    )
+
+
+def _patient_out(row, today) -> PatientOut:
+    m = row._mapping
+    sched = skip.Schedule(
+        ada=bool(m["cfg_ada"]),
+        enabled=bool(m["cfg_enabled"]),
+        sync_mode=m["cfg_sync_mode"],
+        create_new=bool(m["cfg_create_new"]),
+        lookback_days=m["cfg_lookback_days"] or 3,
+        target_offset_days=m["cfg_target_offset_days"] or 0,
+        has_cred=bool(m["pk_has_cred"]),
+        paused=bool(m["pk_paused"]),
+        has_alamat=bool(m["pk_has_alamat"]),
+    )
+    block = skip.create_block(row, today, sched)
+    perlu_wali = (
+        skip.needs_wali(row.nik, row.birth_date, row.filter_date)
+        if row.match_status == MatchStatus.EPUS_ONLY
+        else None
+    )
+    return PatientOut(
+        **m,
+        asik_status=block[0] if block else None,
+        asik_status_alasan=block[1] if block else None,
+        asik_perlu_wali=perlu_wali,
+    )
 
 
 def _patient_list_stmt(
@@ -75,12 +151,11 @@ def _patient_list_stmt(
         Patient.implausible_fields,
         Patient.created_at,
         Patient.updated_at,
-        # For the admin "Semua puskesmas" view. One LEFT JOIN, no per-row
-        # lookup; OUTER so the row count never depends on the puskesmas row.
+        # For the admin "Semua puskesmas" view, from the same LEFT JOIN.
         Puskesmas.name.label("puskesmas_name"),
-    ).outerjoin(Puskesmas, Puskesmas.id == Patient.puskesmas_id).order_by(
-        Patient.created_at.desc()
+        *_asik_status_cols(),
     )
+    stmt = _with_asik_status_joins(stmt).order_by(Patient.created_at.desc())
     if puskesmas_id is not None:
         stmt = stmt.where(Patient.puskesmas_id == puskesmas_id)
     if match_status is not None:
@@ -136,8 +211,9 @@ def list_patients(
         implausible,
     )
     items, total, pages = paginate_execute(db, stmt, params)
+    today = skip.today_wib()
     return Page[PatientOut](
-        items=[PatientOut(**row._mapping) for row in items],
+        items=[_patient_out(row, today) for row in items],
         total=total,
         page=params.page,
         size=params.size,
@@ -151,33 +227,48 @@ def get_patient(
     db: Session = Depends(get_db),
     principal: Principal = Depends(get_dashboard_principal),
 ) -> PatientOut:
-    row = db.execute(
-        select(
-            Patient.id,
-            Patient.puskesmas_id,
-            Patient.nik,
-            Patient.nama,
-            Patient.match_status,
-            Patient.scraped_asik_data.isnot(None).label("has_asik_data"),
-            Patient.scraped_epus_data.isnot(None).label("has_epus_data"),
-            simpus_visit_crud.has_simpus_visit().label("has_simpus_data"),
-            Patient.merged_data.isnot(None).label("has_merged_data"),
-            Patient.merged_at,
-            Patient.asik_synced_at,
-            Patient.filter_date,
-            Patient.ruangan,
-            Patient.birth_date,
-            Patient.epus_tandai_ckg,
-            Patient.match_group_id,
-            Patient.implausible_fields,
-            Patient.created_at,
-            Patient.updated_at,
-        ).where(Patient.id == id)
-    ).one_or_none()
+    stmt = select(
+        Patient.id,
+        Patient.puskesmas_id,
+        Patient.nik,
+        Patient.nama,
+        Patient.match_status,
+        Patient.scraped_asik_data.isnot(None).label("has_asik_data"),
+        Patient.scraped_epus_data.isnot(None).label("has_epus_data"),
+        simpus_visit_crud.has_simpus_visit().label("has_simpus_data"),
+        Patient.merged_data.isnot(None).label("has_merged_data"),
+        Patient.merged_at,
+        Patient.asik_synced_at,
+        Patient.filter_date,
+        Patient.ruangan,
+        Patient.birth_date,
+        Patient.epus_tandai_ckg,
+        Patient.match_group_id,
+        Patient.implausible_fields,
+        Patient.created_at,
+        Patient.updated_at,
+        *_asik_status_cols(),
+    )
+    row = db.execute(_with_asik_status_joins(stmt).where(Patient.id == id)).one_or_none()
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
     _authorize(principal, row.puskesmas_id)
-    return PatientOut(**row._mapping)
+    out = _patient_out(row, skip.today_wib())
+    if out.asik_status in (skip.MENUNGGU_JADWAL, skip.GAGAL_DAFTAR):
+        # Nothing else blocks it — if the last register attempt failed, say why
+        # (detail page only: one indexed lookup, ix_sync_jobs_patient_id).
+        last = db.execute(
+            select(SyncJob.status, SyncJob.error_message, SyncJob.forms_failed, SyncJob.notes)
+            .where(SyncJob.patient_id == id)
+            .order_by(SyncJob.created_at.desc())
+            .limit(1)
+        ).one_or_none()
+        if last is not None and last.status == SyncStatus.FAILED:
+            out.asik_status = skip.GAGAL_DAFTAR
+            out.asik_status_alasan = failure_reason(
+                last.status, last.error_message, last.forms_failed, last.notes
+            )
+    return out
 
 
 @router.post("/{id}/decrypt", response_model=PatientDecryptedOut)

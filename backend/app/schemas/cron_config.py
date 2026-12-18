@@ -1,5 +1,6 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from typing import Literal
 
 from pydantic import (
     BaseModel,
@@ -83,6 +84,19 @@ class JadwalIn(BaseModel):
         return v
 
 
+class ProsesTerakhir(BaseModel):
+    """Outcome of the latest SCHEDULED run (the backfill dispatch_due spawned)
+    for the petugas. `alasan` is a mapped plain sentence, never the raw error
+    (app/services/sync_failure_reason.py::cron_failure_reason)."""
+
+    status: Literal["berjalan", "berhasil", "gagal", "dibatalkan"]
+    mulai: datetime | None
+    selesai: datetime | None
+    tanggal_gagal: date | None = None
+    langkah_gagal: str | None = None
+    alasan: str | None = None
+
+
 class JadwalOut(BaseModel):
     """GET / PUT /me/puskesmas/jadwal. When `ada` is false (no cron config yet)
     the schedule fields carry the defaults and next_run_at is null."""
@@ -98,3 +112,4 @@ class JadwalOut(BaseModel):
     kredensial_asik_terisi: bool
     login_asik_dijeda: bool
     alamat_default_terisi: bool
+    proses_terakhir: ProsesTerakhir | None = None

@@ -2,7 +2,7 @@
 
 **Tujuan series:** petugas puskesmas cukup mencatat kunjungan CKG **satu kali di SIMPUS**, lalu tahu cara menyiapkan dan memantau CKG Bot sampai data terisi di ASIK. Admin dan Pemantau tahu cara menjalankan, memantau, dan memperbaiki prosesnya.
 **Format:** motion graphic + rekaman layar otomatis (Playwright) + narasi **Pocket TTS** (`/home/zufar/apps/pocket-tts`), dirakit dengan Remotion. Pola produksi sama dengan `sidahub/video/episodes` (lihat §6).
-**Total:** 7 episode inti (Ep. 0–6), sekitar 45–50 menit, ditambah video FAQ/Troubleshooting.
+**Total:** Video Pengantar ditambah 6 episode inti (Ep. 1–6), sekitar 45–50 menit, ditambah video FAQ/Troubleshooting. Video pengantar tidak disebut "Episode 0" (keputusan 2026-12-18).
 
 ---
 
@@ -21,8 +21,8 @@ Status pasien sepanjang series: **Hanya SIMPUS → Cocok → Tergabung → Tersi
 
 | Peran | Masuk lewat | Wajib tonton |
 |---|---|---|
-| Petugas Puskesmas | Menu **CKG Bot** di SIMPUS (tanpa password terpisah) | Ep. 0, 1, 2, 3, FAQ |
-| Pemantau (Dinkes) | Halaman login, pilih **Pemantau** | Ep. 0, 4, FAQ |
+| Petugas Puskesmas | Menu **CKG Bot** di SIMPUS (tanpa password terpisah) | Pengantar, Ep. 1, 2, 3, FAQ |
+| Pemantau (Dinkes) | Halaman login, pilih **Pemantau** | Pengantar, Ep. 4, FAQ |
 | Admin (tim CKG Bot) | Halaman login, pilih **Admin** | Semua episode |
 
 ---
@@ -31,7 +31,7 @@ Status pasien sepanjang series: **Hanya SIMPUS → Cocok → Tergabung → Tersi
 
 Setiap case di bawah adalah perilaku aplikasi yang nyata hari ini (CLAUDE.md §7.15, §9, §10). Kolom **Cara rekam** memakai kode di §5.2: **L** = layar langsung (lokal), **R** = progres job diputar ulang dari data demo, **M** = motion graphic saja.
 
-### Ep. 0 — Pengenalan CKG Bot (±3 menit) · *semua peran*
+### Video Pengantar — Pengenalan CKG Bot (±3 menit) · *semua peran*
 | # | Case | Cara rekam |
 |---|---|---|
 | 0.0 | Kartu dan narasi pernyataan data fiktif (§3, sama untuk setiap episode). | M |
@@ -117,7 +117,7 @@ Topik:
 
 Semua episode mengikuti satu cerita bersambung. **Semua nama, NIK, dan akun fiktif**, dibuat oleh seeder video. Tidak ada data pasien atau akun asli. Data lokal saat ini hanya berisi 1 pasien, jadi seeder wajib dibuat.
 
-**Pernyataan data fiktif wajib muncul di setiap video** (Ep. 0–6 dan FAQ), dalam tiga bentuk:
+**Pernyataan data fiktif wajib muncul di setiap video** (Video Pengantar, Ep. 1–6, dan FAQ), dalam tiga bentuk:
 1. **Kartu pembuka**: tepat setelah kartu judul, tampil ±3 detik di tengah layar:
    *"Seluruh nama, NIK, puskesmas, akun, dan data pemeriksaan dalam video ini fiktif. Kemiripan dengan orang atau instansi sebenarnya hanyalah kebetulan."*
 2. **Narasi**: dibacakan bersamaan dengan kartu pembuka, berupa blok tetap `fiktif` di setiap `narasi/epN.json`:
@@ -169,7 +169,7 @@ Agar daftar, Analisis Konflik, Jadwal Harian, dan dashboard tidak kosong, seeder
 - 2–3 pasien di luar batas wajar;
 - satu puskesmas dengan login dijeda.
 
-**Urutan rekam:** Ep. 1 → 2 → 3 → 5 → 6 → 4, lalu Ep. 0 dan FAQ. Kondisi akhir satu episode menjadi kondisi awal episode berikutnya. Simpan snapshot database (`pg_dump` lokal) setiap selesai satu episode, seperti `sidahub/video/snapshot-db`.
+**Urutan rekam:** Ep. 1 → 2 → 3 → 5 → 6 → 4, lalu Video Pengantar dan FAQ. Kondisi akhir satu episode menjadi kondisi awal episode berikutnya. Simpan snapshot database (`pg_dump` lokal) setiap selesai satu episode, seperti `sidahub/video/snapshot-db`.
 
 ---
 

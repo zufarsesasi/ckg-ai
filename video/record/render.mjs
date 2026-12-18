@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 /** id episode -> slug nama file. Komposisi di src/Root.tsx memakai id yang sama. */
-const SLUGS = { ep0: "pengenalan", ep1: "masuk-dan-persiapan" };
+const SLUGS = { ep0: "pengantar", ep1: "masuk-dan-persiapan" };
 const SCRATCH = "/media/zufar/SESASI/project/sidak/ckg-bot/video/tmp";
 const MIN_ROOT_FREE_GB = 1.5;
 
@@ -25,7 +25,8 @@ const freeGb = Number(execFileSync("df", ["--output=avail", "-B1", "/"]).toStrin
 if (freeGb < MIN_ROOT_FREE_GB) die(`disk root tinggal ${freeGb.toFixed(2)} GB (< ${MIN_ROOT_FREE_GB} GB): render dibatalkan`);
 
 const num = ep.match(/^ep(\d+)$/);
-const name = `ckgbot-${num ? `ep${num[1].padStart(2, "0")}` : ep}-${SLUGS[ep]}.mp4`;
+// ep0 adalah "Video Pengantar", bukan episode bernomor: ckgbot-pengantar.mp4.
+const name = ep === "ep0" ? "ckgbot-pengantar.mp4" : `ckgbot-${num ? `ep${num[1].padStart(2, "0")}` : ep}-${SLUGS[ep]}.mp4`;
 fs.mkdirSync(SCRATCH, { recursive: true });
 const raw = path.join(SCRATCH, `mentah-${ep}.mp4`);
 const env = { ...process.env, TMPDIR: SCRATCH }; // bundel + frame Remotion jangan ke /tmp di disk root

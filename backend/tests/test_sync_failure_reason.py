@@ -3,9 +3,12 @@ and anything unknown falls back to a generic line — never the raw technical te
 
 import pytest
 
+from app.models.cron_run import CronStep
 from app.models.sync_job import SyncStatus
 from app.services import asik_login_breaker as breaker
-from app.services.sync_failure_reason import failure_reason
+from app.services import sync_failure_reason as sfr
+from app.services.sync_failure_reason import cron_failure_reason, failure_reason
+from app.tasks.simpus import NOT_CONFIGURED_MSG, NOT_LINKED_MSG
 
 F = SyncStatus.FAILED
 
@@ -176,3 +179,44 @@ def test_default_alamat_rule_matches_the_create_task_message():
     from app.tasks import create_patient
 
     assert "no ASIK default alamat configured" in inspect.getsource(create_patient)
+
+
+# --- scheduled-run outcome for petugas (GET /me/puskesmas/jadwal) ----------------
+
+
+@pytest.mark.parametrize(
+    ("step", "msg", "expected"),
+    [
+        (CronStep.ASIK, breaker.paused_message("x"), sfr.LOGIN_PAUSED_REASON),
+        (CronStep.SYNC, f"exit=1\n{breaker.LOGIN_EXHAUSTED_MARKER}", sfr.LOGIN_FAILED_REASON),
+        (CronStep.ASIK, "Login failed after 20 CAPTCHA attempts.", sfr.LOGIN_FAILED_REASON),
+        (CronStep.CREATE, f"{sfr.CRED_NOT_SET_MARKER} for this puskesmas",
+         sfr.CRED_NOT_SET_REASON),
+        (CronStep.SIMPUS, NOT_CONFIGURED_MSG, sfr.SIMPUS_NOT_READY_REASON),
+        (CronStep.SIMPUS, f"{NOT_LINKED_MSG}: 1234", sfr.SIMPUS_NOT_READY_REASON),
+        (CronStep.SIMPUS, "max retries exhausted", sfr._CRON_STEP_FALLBACK[CronStep.SIMPUS]),
+        (CronStep.ASIK, "max retries exhausted", sfr._CRON_STEP_FALLBACK[CronStep.ASIK]),
+        (CronStep.MERGE, "merge step failed", sfr._CRON_STEP_FALLBACK[CronStep.MERGE]),
+        (CronStep.SYNC, "boom", sfr._CRON_STEP_FALLBACK[CronStep.SYNC]),
+        (CronStep.CREATE, "boom", sfr._CRON_STEP_FALLBACK[CronStep.CREATE]),
+        (CronStep.EPUS, "boom", sfr._CRON_TECHNICAL),  # legacy step
+        (None, "broker unreachable: x", sfr._CRON_TECHNICAL),
+        (None, None, sfr._CRON_TECHNICAL),
+    ],
+)
+def test_cron_failure_reason(step, msg, expected):
+    # `is`: one sentence object, shared with the sync list's mapping.
+    assert cron_failure_reason(step, msg) is expected
+
+
+def test_cron_failure_reason_never_leaks_raw_text():
+    raw = "Traceback /app/secret/path.py line 3 KeyError: 'x'"
+    for step in (*CronStep, None):
+        reason = cron_failure_reason(step, raw)
+        assert "/app" not in reason and "KeyError" not in reason
+
+
+def test_account_rules_are_the_sync_rules():
+    # The cron outcome's account sentences are the sync list's, not copies.
+    assert sfr._RULES[: len(sfr._ACCOUNT_RULES)] == sfr._ACCOUNT_RULES
+    assert failure_reason(F, sfr.CRED_NOT_SET_MARKER, None) is sfr.CRED_NOT_SET_REASON

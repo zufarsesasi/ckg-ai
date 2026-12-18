@@ -558,6 +558,58 @@ def test_paused_gate_in_cron_advance_fails_asik_step_without_enqueue_db(real_db,
     )
 
 
+@pytest.mark.parametrize("step", ["asik", "sync", "create"])
+def test_cron_advance_without_asik_credential_fails_at_once_db(real_db, monkeypatch, step):
+    """No stored ASIK credential: an ASIK-login step fails the run immediately
+    (no child job, no retries), with the marker the sync-reason mapping knows."""
+    from app.models.cron_config import CronSourceScope
+    from app.models.cron_run import CronRun, CronRunStatus, CronStep
+    from app.services.sync_failure_reason import CRED_NOT_SET_MARKER
+    from app.tasks import cron as cron_mod
+
+    pk_id, _ = _seed(real_db)  # no asik_cred
+    run = CronRun(
+        puskesmas_id=pk_id, target_date=date(2026, 12, 1),
+        source_scope=CronSourceScope.ASIK_ONLY, status=CronRunStatus.RUNNING,
+    )
+    real_db.add(run)
+    real_db.flush()
+    run_id = run.id
+
+    def _no_enqueue(*a, **k):
+        raise AssertionError("ASIK step enqueued / retried without a credential")
+
+    monkeypatch.setattr(cron_mod, "SessionLocal", lambda: real_db)
+    monkeypatch.setattr(cron_mod, "_redis", lambda: FakeRedis())
+    monkeypatch.setattr(cron_mod, "_previous_step_failed", lambda *a, **k: None)
+    monkeypatch.setattr(cron_mod, "_create_child_job", _no_enqueue)
+    monkeypatch.setattr(cron_mod, "_dispatch_child", _no_enqueue)
+    monkeypatch.setattr(cron_mod.handle_failure, "apply_async", _no_enqueue)
+
+    cron_mod.advance.run(str(run_id), step)
+
+    status, failed, msg = real_db.execute(
+        sa.select(CronRun.status, CronRun.failed_step, CronRun.error_message)
+        .where(CronRun.id == run_id)
+    ).one()
+    assert (status, failed, msg) == (CronRunStatus.FAILED, CronStep(step), CRED_NOT_SET_MARKER)
+
+    # With a credential the gate lets the step through (to the stubbed dispatch).
+    real_db.execute(sa.update(Puskesmas).where(Puskesmas.id == pk_id).values(
+        asik_cred=breaker_cred()))
+    run2 = CronRun(
+        puskesmas_id=pk_id, target_date=date(2026, 12, 2),
+        source_scope=CronSourceScope.ASIK_ONLY, status=CronRunStatus.RUNNING,
+    )
+    real_db.add(run2)
+    real_db.flush()
+    dispatched = []
+    monkeypatch.setattr(cron_mod, "_create_child_job", lambda *a, **k: None)
+    monkeypatch.setattr(cron_mod, "_dispatch_child", lambda *a, **k: dispatched.append(a))
+    cron_mod.advance.run(str(run2.id), step)
+    assert len(dispatched) == 1
+
+
 def test_staff_soft_deleted_user_is_refused_db(client, real_db):
     _, user_id = _seed(real_db)
     real_db.execute(

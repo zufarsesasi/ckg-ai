@@ -35,10 +35,12 @@ from app.config import settings
 from app.core.rate_limit import redis_client
 from app.crud import cron_config as cron_config_crud
 from app.crud import puskesmas as crud
+from app.models.cron_backfill import CronBackfill, CronBackfillStatus
 from app.models.cron_config import CronConfig, CronMergeMode, CronSyncMode
+from app.models.cron_run import CronRun, CronRunStatus, CronStep
 from app.models.puskesmas import Puskesmas
 from app.models.user import User
-from app.schemas.cron_config import CronConfigUpdate, JadwalIn, JadwalOut
+from app.schemas.cron_config import CronConfigUpdate, JadwalIn, JadwalOut, ProsesTerakhir
 from app.schemas.puskesmas import (
     AlamatDefaultOut,
     AsikAlamatSaran,
@@ -50,6 +52,7 @@ from app.schemas.puskesmas import (
 from app.services import asik_cred_check as cred_check
 from app.services import asik_login_breaker as breaker
 from app.services.asik_alamat_resolver import resolve as resolve_alamat
+from app.services.sync_failure_reason import CRON_CANCELLED_REASON, cron_failure_reason
 
 logger = logging.getLogger(__name__)
 
@@ -264,6 +267,58 @@ def jadwal_sync_mode(isi_asik: bool, current: CronSyncMode | None) -> CronSyncMo
     return None
 
 
+_PROSES_STATUS = {
+    CronBackfillStatus.PENDING: "berjalan",
+    CronBackfillStatus.RUNNING: "berjalan",
+    CronBackfillStatus.SUCCESS: "berhasil",
+    CronBackfillStatus.FAILED: "gagal",
+    CronBackfillStatus.CANCELLED: "dibatalkan",
+}
+_LANGKAH = {
+    CronStep.SIMPUS: "Mengambil data SIMPUS",
+    CronStep.ASIK: "Membaca data ASIK",
+    CronStep.MERGE: "Menggabungkan data",
+    CronStep.SYNC: "Mengisi ASIK",
+    CronStep.CREATE: "Mendaftarkan pasien baru",
+}
+
+
+def _proses_terakhir(db: Session, cfg: CronConfig) -> ProsesTerakhir | None:
+    """The latest SCHEDULED run: the backfill dispatch_due spawned for this
+    config (admin backfills have cron_config_id NULL; run-now makes no
+    backfill — both ignored). Two queries at most: the backfill, and only when
+    it failed, the step its failed run stopped at."""
+    bf = db.scalar(
+        select(CronBackfill)
+        .options(load_only(
+            CronBackfill.id, CronBackfill.status, CronBackfill.started_at,
+            CronBackfill.finished_at, CronBackfill.failed_date, CronBackfill.error_message,
+        ))
+        .where(CronBackfill.cron_config_id == cfg.id, CronBackfill.triggered_by_id.is_(None))
+        .order_by(CronBackfill.created_at.desc())
+        .limit(1)
+    )
+    if bf is None:
+        return None
+    out = ProsesTerakhir(
+        status=_PROSES_STATUS[bf.status], mulai=bf.started_at, selesai=bf.finished_at,
+    )
+    if bf.status is CronBackfillStatus.CANCELLED:
+        out.alasan = CRON_CANCELLED_REASON
+    elif bf.status is CronBackfillStatus.FAILED:
+        # mark_failed clears current_cron_run_id: find the failed run by backfill.
+        step = db.scalar(
+            select(CronRun.failed_step)
+            .where(CronRun.cron_backfill_id == bf.id, CronRun.status == CronRunStatus.FAILED)
+            .order_by(CronRun.created_at.desc())
+            .limit(1)
+        )
+        out.tanggal_gagal = bf.failed_date
+        out.langkah_gagal = _LANGKAH.get(step) if step else None
+        out.alasan = cron_failure_reason(step, bf.error_message)
+    return out
+
+
 def _jadwal_out(db: Session, puskesmas_id: uuid.UUID, cfg: CronConfig | None) -> JadwalOut:
     row = db.execute(
         select(
@@ -292,6 +347,7 @@ def _jadwal_out(db: Session, puskesmas_id: uuid.UUID, cfg: CronConfig | None) ->
         isi_asik=cfg.sync_mode is not CronSyncMode.OFF,
         daftarkan_pasien_baru=cfg.create_new,
         next_run_at=cfg.next_run_at, last_fired_at=cfg.last_fired_at, **prereq,
+        proses_terakhir=_proses_terakhir(db, cfg),
     )
 
 

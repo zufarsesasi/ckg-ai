@@ -41,6 +41,13 @@ class PatientOut(BaseModel):
     implausible_fields: list[ImplausibleField] | None = None
     # List endpoint only (None on the detail endpoint).
     puskesmas_name: str | None = None
+    # "Hanya SIMPUS" (epus_only) only: why it is not / not yet registered in
+    # ASIK — a code + one plain sentence, computed on read
+    # (app/services/create_skip_reason.py). None for every other status.
+    asik_status: str | None = None
+    asik_status_alasan: str | None = None
+    # epus_only only: registering needs the (unbuilt) wali flow.
+    asik_perlu_wali: bool | None = None
     created_at: datetime
     updated_at: datetime
 

@@ -1,11 +1,11 @@
 # Workspace Video Tutorial CKG Bot
 
-Satu workspace untuk semua episode (Ep. 0–6 dan FAQ). Rancangan series: `rancangan-series-tutorial-ckg-bot.md`.
+Satu workspace untuk semua episode (Video Pengantar, Ep. 1–6, dan FAQ; id komposisi pengantar tetap `ep0`). Rancangan series: `rancangan-series-tutorial-ckg-bot.md`.
 Video dirakit dengan Remotion dari motion graphic, rekaman layar Playwright, dan narasi Pocket TTS.
 
 | Episode | Hasil |
 |---|---|
-| Ep. 0 Pengenalan CKG Bot | `out/ckgbot-ep00-pengenalan.mp4` |
+| Video Pengantar: Pengenalan CKG Bot | `out/ckgbot-pengantar.mp4` |
 | Ep. 1 Masuk dari SIMPUS dan Menyiapkan Puskesmas | `out/ckgbot-ep01-masuk-dan-persiapan.mp4` (rekam ulang: `reset_ep1.py --hapus` dulu; snapshot akhir `snapshot-db/ep1-akhir.dump`) |
 
 ## Prasyarat
@@ -26,10 +26,10 @@ Semua media ada di drive SESASI, bukan di disk root:
   `/media/zufar/SESASI/project/sidak/ckg-bot/video/tmp`
 - Bobot model Pocket TTS: `/media/zufar/SESASI/project/sidak/ckg-bot/video/hf` (dipakai lewat `HF_HOME`)
 
-## Langkah per episode (contoh Ep. 0)
+## Langkah per episode (contoh Video Pengantar, id `ep0`)
 
 1. `npm run record:epN` (tambahkan script `"record:epN": "node record/epN.mjs"` saat episode itu dibuat): merekam klip
-   ke `public/rekaman/` (Ep. 0 tidak punya rekaman). Skenario ditulis di
+   ke `public/rekaman/` (Video Pengantar tidak punya rekaman). Skenario ditulis di
    `record/epN.mjs` memakai `recordClip()` dari `record/lib.mjs`. Sesi login per peran bisa dipakai ulang lewat
    `state: statePath("petugas")` dan disimpan dengan `saveState`. Daftarkan klip baru di `src/lib/clips.ts`.
 2. `npm run narasi -- ep0`: membuat narasi dari `narasi/ep0.json`.

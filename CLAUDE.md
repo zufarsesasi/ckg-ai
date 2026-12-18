@@ -314,7 +314,12 @@ login page (see "Petugas sign in only via SIMPUS" below).
      puskesmas' one `CronConfig` and never downgrades admin-only knobs
      (merge mode, lookback, offset, FORCE_RESYNC); backfills / run-now / delete
      stay internal-admin. GET also reports prerequisites (ASIK credential,
-     breaker pause, default alamat).
+     breaker pause, default alamat) and `proses_terakhir`: the outcome of the
+     latest **scheduled** backfill (`cron_config_id` = this config; admin
+     backfills / run-now ignored) — status, failed step as an Indonesian label,
+     and a sentence mapped by `sync_failure_reason.cron_failure_reason`, **never
+     the raw `error_message`**. Two queries at most (backfill, then the failed
+     run's step only when failed).
   3. Default ASIK domicile for new-patient registration ("Alamat default
      pasien baru"): `GET|PUT /me/puskesmas/alamat-default` (all 4 levels
      required; audit `asik_alamat_updated_at/_by`). GET returns `saran`, the
@@ -373,11 +378,13 @@ login page (see "Petugas sign in only via SIMPUS" below).
   `puskesmas.asik_login_failures`; at 2 ASIK logins are **paused**
   (`asik_login_paused_at`) — tasks fail with `Login ASIK dijeda: …` without
   launching a browser, `cron.advance` fails ASIK/SYNC/CREATE steps, batches stop
-  at the first exhausted login. A successful job resets the counter (not the
-  pause). Every ASIK credential set/clear (admin or petugas) writes
-  `asik_cred_updated_at/_by`, clears the breaker and deletes that puskesmas'
-  saved ASIK session dir. Internal admin can lift a pause without new creds:
-  `POST /puskesmas/{id}/asik-login/resume`.
+  at the first exhausted login. `cron.advance` likewise fails those steps at
+  once, without retries, when the puskesmas has **no ASIK credential** stored
+  (`asik credentials not set`, decided 2026-12-17; paused is checked first).
+  A successful job resets the counter (not the pause). Every ASIK credential
+  set/clear (admin or petugas) writes `asik_cred_updated_at/_by`, clears the
+  breaker and deletes that puskesmas' saved ASIK session dir. Internal admin
+  can lift a pause without new creds: `POST /puskesmas/{id}/asik-login/resume`.
 - **ASIK login captcha is solved locally, no LLM** (decided 2026-12-17;
   `scrapers/asik/captcha_local.py`, backend `_build_captcha_solver`):
   the SVM trained in `captcha-solver/` answers only at confidence ≥ 0.7
@@ -617,6 +624,16 @@ puskesmas' ASIK credential, guarded by the ASIK login breaker, manage their
 own puskesmas' daily schedule in plain language, and set its default ASIK
 domicile for new patients; the one ASIK action they may trigger is the
 rate-limited, login-only credential check (§7.15).
+
+**Why a "Hanya SIMPUS" patient was not registered** (decided 2026-12-17) is
+computed **on read**, no column: `PatientOut.asik_status` / `asik_status_alasan`
+from `app/services/create_skip_reason.py`, inside the list / detail query's one
+SELECT (LEFT JOIN cron_configs + puskesmas prerequisites, two CASE-wrapped
+subqueries). `create_batch` imports the same SQL expressions and own-NIK / age
+gate from there, and shared sentences are the `sync_failure_reason` constants —
+`tests/test_create_skip_reason.py` pins that the rows the CREATE step attempts
+are exactly the rows labelled `menunggu_jadwal`. A new CREATE gate goes in that
+module, never inline in `create_batch`.
 
 ---
 

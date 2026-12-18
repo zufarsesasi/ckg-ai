@@ -30,6 +30,7 @@ from app.models.patient import Patient
 from app.models.puskesmas import Puskesmas
 from app.models.scrape_job import ScrapeKind, TriggererType
 from app.services import asik_login_breaker as breaker
+from app.services.sync_failure_reason import CRED_NOT_SET_MARKER
 from app.tasks.simpus import NOT_CONFIGURED_MSG as SIMPUS_NOT_CONFIGURED_MSG
 from app.tasks.simpus import NOT_LINKED_MSG as SIMPUS_NOT_LINKED_MSG
 
@@ -664,16 +665,24 @@ def advance(cron_run_id: str, step: str) -> None:
             log.warning("cron.advance: unknown step %r for run=%s", step, cron_run_id)
             return
 
-        # ASIK login breaker: never enqueue an ASIK-login step while paused. Fail
-        # the run directly (not via handle_failure — retrying cannot help until a
-        # human fixes the credential or resumes), which also halts its backfill.
+        # ASIK login breaker: never enqueue an ASIK-login step while paused — nor
+        # without a stored ASIK credential. Fail the run directly (not via
+        # handle_failure — retrying cannot help until a human sets the credential
+        # or resumes), which also halts its backfill.
         if current in _ASIK_LOGIN_STEPS:
-            paused = db.execute(
-                select(Puskesmas.asik_login_paused_at, Puskesmas.asik_login_pause_reason)
-                .where(Puskesmas.id == run.puskesmas_id)
+            acct = db.execute(
+                select(
+                    Puskesmas.asik_login_paused_at,
+                    Puskesmas.asik_login_pause_reason,
+                    Puskesmas.asik_cred.isnot(None),  # never load the blob
+                ).where(Puskesmas.id == run.puskesmas_id)
             ).one_or_none()
-            if paused is not None and paused[0] is not None:
-                err = breaker.paused_message(paused[1])
+            err = None
+            if acct is not None and acct[0] is not None:
+                err = breaker.paused_message(acct[1])
+            elif acct is not None and not acct[2]:
+                err = CRED_NOT_SET_MARKER
+            if err is not None:
                 now = datetime.now(UTC)
                 cron_run_crud.mark_failed(db, run, current, err, now)
                 _propagate_run_failed_to_backfill(db, run, err, now)
