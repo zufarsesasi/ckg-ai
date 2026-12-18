@@ -10,24 +10,27 @@
 //                      sidebar: label "Pemantau", nama + email; menu tepat tiga (Pasien CKG, Jobs › Progress Sync,
 //                      Analisis Konflik).
 //  e4-09..11        L  4.2 Pasien CKG: filter tanggal bawaan = hari ini → klik × "Hapus filter tanggal";
-//                      semua puskesmas, terbaru di atas; banner kuning batas wajar (lintas puskesmas).
+//                      semua puskesmas, terbaru di atas, kolom Puskesmas (useIsAdmin); banner kuning batas wajar.
 //  e4-12..19        L  Filter Puskesmas (AsyncCombobox, ketik untuk mencari) → Sukamaju; buka Darmawan:
 //                      kanan atas "Puskesmas Sukamaju • tanggal", tanpa tombol aksi, tab Tergabung; Kembali
 //                      (filter tetap, zustand).
-//  e4-20..25        L  Mekarsari: Cocok + Tergabung sampai tanggal terbaru; banner → "Lihat pasien" → lencana
-//                      "Di luar batas wajar" → "Tampilkan semua pasien".
+//  e4-20..25        L  Mekarsari: lencana "Terkirim ke ASIK" / "Terdaftar di ASIK" di tanggal terbaru;
+//                      e4-21b..d: lencana "Tidak didaftarkan otomatis" → Buka → alasan di atas (AsikStatusNotice,
+//                      tanpa tautan perbaikan untuk Pemantau: "Pasien sudah tercatat menerima layanan di ASIK.") →
+//                      Kembali; banner → "Lihat pasien" → lencana "Di luar batas wajar" → "Tampilkan semua pasien".
 //  e4-26..28        L  Sindangsari: semuanya "Hanya ASIK" (belum tertaut SIMPUS) → tanyakan tim CKG Bot.
-//  e4-29..32        L  Cibening: beberapa hari terakhir semuanya "Hanya SIMPUS" tanpa "Tergabung"; gulir ke Cocok
-//                      terakhir. Jeda login ASIK TIDAK terlihat oleh Pemantau (hanya di halaman Puskesmas admin);
-//                      yang terlihat hanya polanya.
-//  e4-33..40        L  4.3 Progress Sync: kolom Puskesmas; status "Gagal" → kolom Keterangan (kalimat Dukcapil);
+//  e4-29..32        L  Cibening: beberapa hari terakhir semuanya "Hanya SIMPUS" + "Tidak didaftarkan otomatis";
+//                      gulir ke Cocok terakhir. Alasan per pasien TIDAK dibuka di Cibening: di DB video semua jadwal
+//                      wajib mati (§5.1), jadi alasannya "Jadwal otomatis mati", bukan "Login ASIK dijeda".
+//  e4-33..40        L  4.3 Progress Sync: kolom Puskesmas; e4-34b Keterangan "1 form ditahan: …" (Sukamaju);
+//                      status "Gagal" → kolom Keterangan (kalimat Dukcapil);
 //                      Semua status + Cibening → sync terakhir beberapa hari lalu; tanpa tautan detail (admin saja).
 //  e4-41..46        L  Analisis Konflik: semua puskesmas; baris teratas; buka satu baris (ASIK vs SIMPUS);
 //                      aturan klinis→SIMPUS, identitas→ASIK; pilih Mekarsari. (Label halaman ini masih bahasa
-//                      Inggris; narasi tidak membacanya.)
+//                      Inggris sampai 4e64fb53; kini bahasa Indonesia.)
 //  e4-47..48        L  4.4 Buka /dashboard lewat alamat → RoleGuard mengembalikan ke /patients tanpa pesan.
 //  e4-49..52        M  Siapa yang dihubungi: data salah → petugas, perbaiki di SIMPUS; proses berhenti / belum
-//                      terhubung / kredensial ASIK → tim CKG Bot; "login ASIK dijeda" hanya terlihat admin.
+//                      terhubung / kredensial ASIK → tim CKG Bot; riwayat teknis (Jadwal Harian) hanya admin.
 //  e4-53..54        L  Keluar → halaman login.
 //  e4-55            M  Rangkuman, berikutnya Episode 5 (admin).
 import { Check, Eye, Lock, MessageCircle, Stethoscope, User, Users, X, type LucideIcon } from "lucide-react";
@@ -132,7 +135,7 @@ const ROUTES: { k: number; id: string; word: string; problem: string[]; icon: Lu
 ];
 const kontakScene = (seg: number, last: boolean) => () => {
   const { cue, enter, out } = useCue(seg, last);
-  const note = cue(3, "e4-52", "login ASIK");
+  const note = cue(3, "e4-52", "Riwayat teknis");
   return (
     <AbsoluteFill style={{ fontFamily, color: C.foreground, alignItems: "center", justifyContent: "center", opacity: out }}>
       <Heading p={enter()}>Menemukan masalah? Sampaikan ke sini</Heading>
@@ -160,7 +163,7 @@ const kontakScene = (seg: number, last: boolean) => () => {
         })}
       </div>
       <div style={{ marginTop: 50, display: "flex", alignItems: "center", gap: 14, fontSize: 28, fontWeight: 600, color: C.mutedForeground, background: C.secondary, padding: "14px 28px", borderRadius: 18, opacity: note }}>
-        <Lock size={26} color={C.mutedForeground} /> Login ASIK dijeda dan penyebab lain: hanya terlihat oleh admin
+        <Lock size={26} color={C.mutedForeground} /> Riwayat teknis, seperti Jadwal Harian: hanya terlihat oleh admin
       </div>
     </AbsoluteFill>
   );
@@ -187,6 +190,8 @@ const meta: ClipMeta = {
       { from: { mark: "masuk-klik", shift: 500 }, url: `${BOT}/patients` },
       { from: { ev: "click", label: "Buka Darmawan" }, url: `${BOT}/patients/…` },
       { from: { ev: "click", label: "Kembali" }, url: `${BOT}/patients` },
+      { from: { ev: "click", label: "Buka pasien belum terdaftar" }, url: `${BOT}/patients/…` },
+      { from: { ev: "click", label: "Kembali dari belum terdaftar" }, url: `${BOT}/patients` },
       { from: { ev: "click", label: "buka Progress Sync" }, url: `${BOT}/sync-jobs` },
       { from: { ev: "click", label: "buka Analisis Konflik" }, url: `${BOT}/merge-conflicts` },
       { from: { mark: "ke-dashboard" }, url: `${BOT}/dashboard` },
@@ -198,6 +203,7 @@ const meta: ClipMeta = {
       { at: { ev: "focus", label: "banner batas wajar" }, text: "Semua puskesmas", ms: 2600 },
       { at: { ev: "focus", label: "bilah atas tanpa aksi" }, text: "Tanpa tombol aksi", ms: 2600 },
       { at: { ev: "focus", label: "Cocok terakhir" }, text: "Cocok terakhir", ms: 2600 },
+      { at: { ev: "focus", label: "alasan belum terdaftar" }, text: "Alasan dari CKG Bot", ms: 2600 },
       { at: { ev: "focus", label: "konflik teratas" }, text: "Paling sering berbeda", ms: 2400 },
       { at: { ev: "focus", label: "kembali ke Pasien CKG" }, text: "Dikembalikan dari /dashboard", ms: 2400 },
     ],
@@ -205,7 +211,11 @@ const meta: ClipMeta = {
 };
 
 const clipSeg = (id: string): SegSpec => ({ id, clip: "ep4-pemantau", from: { mark: id }, to: { mark: `${id}-akhir` } });
-const ids = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `e4-${String(from + i).padStart(2, "0")}`);
+/** Blok narasi berurutan dari `from` sampai `to` (termasuk sisipan seperti e4-21b), sesuai urutan narasi/ep4.json. */
+const ids = (from: string, to: string) => {
+  const all = naskah.map((n) => n.id);
+  return all.slice(all.indexOf(from), all.indexOf(to) + 1);
+};
 
 const specs: SegSpec[] = [
   { id: "e4-00", motion: Intro },
@@ -213,12 +223,12 @@ const specs: SegSpec[] = [
   { id: "e4-01", motion: agusScene(0, false), pad: 0.3 },
   { id: "e4-02", motion: agusScene(1, false), pad: 0.3 },
   { id: "e4-03", motion: agusScene(2, true), pad: 0.8 },
-  ...ids(4, 48).map(clipSeg),
+  ...ids("e4-04", "e4-48").map(clipSeg),
   { id: "e4-49", motion: kontakScene(0, false), pad: 0.3 },
   { id: "e4-50", motion: kontakScene(1, false), pad: 0.3 },
   { id: "e4-51", motion: kontakScene(2, false), pad: 0.3 },
   { id: "e4-52", motion: kontakScene(3, true), pad: 0.8 },
-  ...ids(53, 54).map(clipSeg),
+  ...ids("e4-53", "e4-54").map(clipSeg),
   { id: "e4-55", motion: Outro, pad: 1.5 },
 ];
 

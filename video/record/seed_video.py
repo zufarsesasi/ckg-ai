@@ -435,6 +435,11 @@ class History:
         note_txt = None
         if notes and status == SyncStatus.SUCCESS:
             lines = [f"Patient found in tab: {found_tab}"]
+            # Seperti app/tasks/sync.py: form yang ditahan (nilai di luar batas) diberi penanda
+            # HELD_MARKER, yang dibaca sync_failure_reason untuk kolom Keterangan petugas.
+            held = [lay for _, lay, st, _ in forms if st == "incomplete_data"]
+            if held:
+                lines.append(f"[HELD:out_of_range] {len(held)} form: {', '.join(held)}")
             lines += [f"  {kind}: {lay} → {st} (filled={n}, skipped=0)" for kind, lay, st, n in forms]
             note_txt = "\n".join(lines)[:4000]
         job = SyncJob(

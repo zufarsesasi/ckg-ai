@@ -152,6 +152,10 @@
     "text": "Label Tergabung berarti data SIMPUS dan ASIK pasien itu sudah digabungkan."
   },
   {
+    "id": "e2-32b",
+    "text": "Label hijau Terkirim ke ASIK berarti hasil pemeriksaannya sudah dikirim ke ASIK."
+  },
+  {
     "id": "e2-33",
     "text": "Label kuning Di luar batas wajar, dan banner di atas, kita bahas di episode berikutnya."
   },
@@ -173,7 +177,7 @@
   },
   {
     "id": "e2-38",
-    "text": "Di atas, ada jumlah isian yang sesuai, terisi salah satu, dan berbeda."
+    "text": "Di atas, ada jumlah isian yang sesuai, terisi salah satu, dan perlu dicek."
   },
   {
     "id": "e2-39",
@@ -189,11 +193,15 @@
   },
   {
     "id": "e2-42",
-    "text": "Garis kuning berarti isian itu hanya ada di salah satu sumber."
+    "text": "Baris tanpa garis berarti kosong di kedua sumber, misalnya tekanan darah kedua."
   },
   {
     "id": "e2-43",
-    "text": "Baris merah berarti nilainya berbeda. Untuk Darmawan, tidak ada."
+    "text": "Garis kuning berarti hanya terisi di satu sumber. Baris merah berarti nilainya berbeda dan perlu dicek."
+  },
+  {
+    "id": "e2-43b",
+    "text": "Untuk Darmawan, keduanya tidak ada. Semua isiannya sesuai."
   },
   {
     "id": "e2-44",
@@ -201,7 +209,7 @@
   },
   {
     "id": "e2-45",
-    "text": "Kiri nilai di ASIK, kanan nilai di SIMPUS."
+    "text": "Kiri nilai di ASIK, kanan nilai di SIMPUS. Untuk identitas, nama dari ASIK yang dipakai."
   },
   {
     "id": "e2-46",
@@ -213,11 +221,15 @@
   },
   {
     "id": "e2-48",
-    "text": "Fajar dan Lestari belum pernah terdaftar di ASIK."
+    "text": "Fajar dan Lestari belum pernah terdaftar di ASIK sebelumnya."
   },
   {
     "id": "e2-49",
     "text": "Karena kunjungannya ditandai CKG, CKG Bot mendaftarkan mereka ke ASIK sebagai pasien baru."
+  },
+  {
+    "id": "e2-49b",
+    "text": "Di daftar, labelnya kini Terdaftar di ASIK."
   },
   {
     "id": "e2-50",
@@ -225,11 +237,15 @@
   },
   {
     "id": "e2-51",
-    "text": "Buka Fajar. Tab SIMPUS ke ASIK menunjukkan isian SIMPUS dalam bentuk formulir ASIK."
+    "text": "Buka Fajar. Keterangan biru di atas menjelaskan statusnya."
   },
   {
     "id": "e2-52",
-    "text": "Statusnya masih Hanya SIMPUS. Status itu berubah menjadi Cocok setelah CKG Bot membaca ASIK lagi."
+    "text": "Fajar sudah didaftarkan. Statusnya menjadi Cocok setelah CKG Bot membaca ASIK lagi pada jadwal berikutnya."
+  },
+  {
+    "id": "e2-52b",
+    "text": "Tab SIMPUS ke ASIK menunjukkan isian SIMPUS dalam bentuk formulir ASIK."
   },
   {
     "id": "e2-53",
@@ -273,11 +289,11 @@
   },
   {
     "id": "e2-63",
-    "text": "Pada Lestari, satu formulir tertahan. Ini juga kita bahas di episode berikutnya."
+    "text": "Pada Lestari, satu formulir ditahan. Kolom Keterangan menyebutkan sebabnya, dan kita bahas di episode berikutnya."
   },
   {
     "id": "e2-64",
-    "text": "Bila ada yang gagal, kolom Keterangan menjelaskan sebabnya."
+    "text": "Bila ada yang gagal, kolom Keterangan juga menjelaskan sebabnya dengan kalimat sederhana."
   },
   {
     "id": "e2-65",

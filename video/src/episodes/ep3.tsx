@@ -31,7 +31,7 @@
 // 15  e3-54           M Outro             rangkuman
 //
 // Klip dipotong per blok dengan mark "<id>" .. "<id>-akhir" (record/ep3.mjs), sama seperti Ep. 1.
-// Logo Kabupaten Demak di SIMPUS selalu disamarkan (rancangan §5.4) lewat region yang dicatat perekam.
+// Logo Kabupaten Demak, teks instansinya dan NIK disamarkan DI HALAMAN saat merekam (CSS di record/ep3.mjs).
 import { AlertTriangle, ArrowRight, Check, Database, GitMerge, RefreshCw, Upload, User, X, type LucideIcon } from "lucide-react";
 import { AbsoluteFill } from "remotion";
 import durasiJson from "../../public/narasi/ep3/durasi.json";
@@ -253,10 +253,7 @@ const Outro = () => (
 
 const BOT = "simpus.app/ckg-bot";
 const meta: ClipMeta = {
-  "ep3-masuk": {
-    role: "SIMPUS · Petugas", url: "simpus.app",
-    blur: [{ region: "logo-header", from: { mark: "dashboard" } }],
-  },
+  "ep3-masuk": { role: "SIMPUS · Petugas", url: "simpus.app" },
   "ep3-pagi": {
     role: "CKG Bot · Petugas", url: `${BOT}/patients`,
     phases: [
@@ -275,10 +272,11 @@ const meta: ClipMeta = {
   },
   "ep3-simpus": {
     role: "SIMPUS · Perawat", url: "simpus.app",
-    blur: [
-      { region: "logo-login", to: { mark: "dashboard" } },
-      { region: "footer-login", to: { mark: "dashboard" } },
-      { region: "logo-header", from: { mark: "login-klik" } },
+    phases: [
+      { from: { mark: "penuh-kunjungan" }, url: "simpus.app/kunjungan" },
+      { from: { ev: "click", label: "Lihat Detail lestari" }, url: "simpus.app/kunjungan/…" },
+      { from: { ev: "click", label: "Kembali" }, url: "simpus.app/kunjungan" },
+      { from: { ev: "click", label: "Lihat Detail hendra" }, url: "simpus.app/kunjungan/…" },
     ],
   },
   "ep3-sesudah": {

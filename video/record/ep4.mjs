@@ -70,6 +70,17 @@ function preflight() {
   if (psql(`SELECT count(*) FROM patients WHERE puskesmas_id = '${ids.mekarsari}' AND match_status = 'matched'
             AND merged_data IS NOT NULL AND filter_date = (SELECT max(filter_date) FROM patients WHERE puskesmas_id = '${ids.mekarsari}')`) === "0")
     die("Mekarsari tidak punya pasien Cocok tergabung di tanggal terbarunya (e4-21)");
+  // e4-21: di tanggal terbaru Mekarsari, setiap pasien Cocok / Hanya SIMPUS sudah terkirim / terdaftar.
+  const mk = psql(`SELECT count(*) FILTER (WHERE asik_synced_at IS NULL) || '/' || count(*) FROM patients
+                   WHERE puskesmas_id = '${ids.mekarsari}' AND match_status IN ('matched', 'epus_only')
+                   AND filter_date = (SELECT max(filter_date) FROM patients WHERE puskesmas_id = '${ids.mekarsari}')`).split("/");
+  if (mk[0] !== "0" || mk[1] === "0") die(`Mekarsari: tanggal terbaru tidak semuanya Terkirim/Terdaftar (${mk.join("/")})`);
+  // e4-21b..d: pasien Hanya SIMPUS "sudah menerima layanan" (badge Tidak didaftarkan otomatis) di halaman 1.
+  if (psql(`SELECT count(*) FROM (SELECT id, match_status, asik_synced_at, row_number() OVER (ORDER BY created_at DESC) rn
+              FROM patients WHERE puskesmas_id = '${ids.mekarsari}') p
+            WHERE p.rn <= 20 AND p.match_status = 'epus_only' AND p.asik_synced_at IS NULL
+              AND EXISTS (SELECT 1 FROM sync_jobs s WHERE s.patient_id = p.id AND s.error_message LIKE 'already_served:%')`) === "0")
+    die("Mekarsari: tidak ada pasien 'sudah menerima layanan' di halaman 1 (e4-21b)");
   if (psql(`SELECT count(*) FROM patients WHERE puskesmas_id = '${ids.mekarsari}' AND implausible_fields IS NOT NULL`) === "0")
     die("Mekarsari tidak punya pasien di luar batas wajar (e4-22)");
   // e4-27: Sindangsari hanya Hanya ASIK, tanpa kunjungan SIMPUS.
@@ -79,7 +90,7 @@ function preflight() {
   // e4-30/31: Cibening — sesudah Cocok terakhir hanya Hanya SIMPUS (≥ 3 tanggal), semuanya di halaman 1.
   const cib = psql(`WITH last AS (SELECT max(filter_date) d, max(created_at) c FROM patients
                       WHERE puskesmas_id = '${ids.cibening}' AND match_status = 'matched')
-                    SELECT count(DISTINCT p.filter_date) || '/' || count(*) FILTER (WHERE p.match_status <> 'epus_only' OR p.merged_data IS NOT NULL)
+                    SELECT count(DISTINCT p.filter_date) || '/' || count(*) FILTER (WHERE p.match_status <> 'epus_only' OR p.merged_data IS NOT NULL OR p.asik_synced_at IS NOT NULL)
                            || '/' || (SELECT count(*) FROM patients q, last WHERE q.puskesmas_id = '${ids.cibening}' AND q.created_at > last.c)
                     FROM patients p, last WHERE p.puskesmas_id = '${ids.cibening}' AND p.filter_date > last.d`).split("/");
   if (Number(cib[0]) < 3 || cib[1] !== "0") die(`Cibening: pola 'Hanya SIMPUS sesudah Cocok terakhir' tidak ada (${cib.join("/")})`);
@@ -90,6 +101,10 @@ function preflight() {
   // e4-37: ada sync gagal karena Dukcapil.
   if (psql("SELECT count(*) FROM sync_jobs WHERE status = 'failed' AND error_message LIKE 'dukcapil_invalid:%'") === "0")
     die("tidak ada sync gagal karena Dukcapil (e4-37)");
+  // e4-34b: ada catatan "form ditahan" di 20 sync terbaru (halaman 1 Progress Sync).
+  if (psql(`SELECT count(*) FROM (SELECT notes FROM sync_jobs ORDER BY created_at DESC LIMIT 20) s
+            WHERE s.notes LIKE '%[HELD:out_of_range]%'`) === "0")
+    die("tidak ada sync dengan form ditahan di halaman 1 Progress Sync (e4-34b)");
   return ids;
 }
 
@@ -172,6 +187,11 @@ const nikMask = () => {
 
 /** Hanya host lokal. Permintaan lain dicatat, dibatalkan, dan membuat skrip gagal di akhir. */
 async function guardHosts(page) {
+  await page.context().route("**/me/puskesmas/asik-credential/check**", (route) => {
+    blockedExternal.push(`cek kredensial ASIK: ${new URL(route.request().url()).pathname}`);
+    console.warn("[blokir] Cek kredensial ASIK");
+    return route.abort();
+  });
   await page.context().route("**/*", (route) => {
     const u = new URL(route.request().url());
     if (ALLOWED_HOSTS.has(u.hostname)) return route.fallback();
@@ -263,7 +283,8 @@ await recordClip("ep4-pemantau", { start: `${CKG_URL}/login`, init: nikMask, set
   await settle(page);
   await end(300);
   end = block(r, "e4-10");
-  await r.focus(rows().nth(1), "baris teratas", 1500);
+  await r.focus(rows().nth(1), "baris teratas", 1200);
+  await r.focus(page.getByRole("columnheader", { name: "Puskesmas" }), "kolom Puskesmas pasien", 1300);
   await r.focus(page.getByText(/ data$/).first(), "jumlah data", 1200);
   await end(300);
   end = block(r, "e4-11");
@@ -321,7 +342,27 @@ await recordClip("ep4-pemantau", { start: `${CKG_URL}/login`, init: nikMask, set
   await pickPuskesmas(r, PK.sukamaju, PK.mekarsari, "Mekarsari");
   await end(300);
   end = block(r, "e4-21");
-  await r.focus(rows().filter({ hasText: "Cocok" }).filter({ hasText: "Tergabung" }).first(), "Cocok + Tergabung terbaru", 2500);
+  await r.focus(rows().filter({ hasText: "Terkirim ke ASIK" }).first().getByText("Terkirim ke ASIK"), "Terkirim ke ASIK", 1600);
+  await r.focus(rows().filter({ hasText: "Terdaftar di ASIK" }).first().getByText("Terdaftar di ASIK"), "Terdaftar di ASIK", 1600);
+  await end(300);
+  // Pasien Hanya SIMPUS yang tidak didaftarkan karena sudah menerima layanan di ASIK (alasan di title lencana).
+  end = block(r, "e4-21b");
+  const served = rows().filter({ has: page.locator('[title="Pasien sudah tercatat menerima layanan di ASIK."]') }).first();
+  await r.focus(served.getByText("Tidak didaftarkan otomatis"), "Tidak didaftarkan otomatis", 1800);
+  await r.click(served.getByRole("link", { name: "Buka" }), "Buka pasien belum terdaftar");
+  await page.waitForURL(/\/patients\/[0-9a-f-]+$/);
+  await ok(page, PK.mekarsari);
+  await settle(page);
+  r.mark("penuh-detail-belum");
+  await end(300);
+  end = block(r, "e4-21c");
+  await r.focus(page.getByText("Pasien sudah tercatat menerima layanan di ASIK.", { exact: true }).locator(".."), "alasan belum terdaftar", 3000);
+  await end(300);
+  end = block(r, "e4-21d");
+  await r.click(page.getByRole("link", { name: "Kembali" }), "Kembali dari belum terdaftar");
+  await page.waitForURL(/\/patients$/);
+  await settle(page);
+  r.mark("penuh-kembali-2");
   await end(300);
   end = block(r, "e4-22");
   await r.focus(banner, "banner Mekarsari", 1800);
@@ -358,7 +399,7 @@ await recordClip("ep4-pemantau", { start: `${CKG_URL}/login`, init: nikMask, set
   await end(300);
   end = block(r, "e4-30");
   await r.focus(rows().nth(1), "baris teratas Cibening", 1200);
-  await r.focus(rows().nth(3), "Hanya SIMPUS berturut", 1500);
+  await r.focus(rows().nth(3).getByText("Tidak didaftarkan otomatis"), "Tidak didaftarkan otomatis Cibening", 1500);
   await end(300);
   end = block(r, "e4-31");
   const lastCocok = rows().filter({ hasText: "Cocok" }).first();
@@ -381,6 +422,9 @@ await recordClip("ep4-pemantau", { start: `${CKG_URL}/login`, init: nikMask, set
   await end(300);
   end = block(r, "e4-34");
   await r.focus(page.getByRole("columnheader", { name: "Puskesmas" }), "kolom Puskesmas", 1800);
+  await end(300);
+  end = block(r, "e4-34b");
+  await r.focus(page.getByRole("cell").filter({ hasText: /form ditahan/ }).first(), "form ditahan", 2800);
   await end(300);
   end = block(r, "e4-35");
   await r.select(page.getByRole("combobox").last(), "Gagal", "Status");
@@ -408,7 +452,7 @@ await recordClip("ep4-pemantau", { start: `${CKG_URL}/login`, init: nikMask, set
   // Analisis Konflik
   end = block(r, "e4-41");
   await r.click(nav("Analisis Konflik"), "buka Analisis Konflik");
-  await page.getByRole("columnheader", { name: "Affected Patients" }).waitFor({ timeout: 90000 });
+  await page.getByRole("columnheader", { name: "Pasien terdampak" }).waitFor({ timeout: 90000 });
   await settle(page);
   r.mark("penuh-konflik");
   await end(300);
@@ -428,8 +472,8 @@ await recordClip("ep4-pemantau", { start: `${CKG_URL}/login`, init: nikMask, set
   await r.pause(1500);
   await end(300);
   end = block(r, "e4-46");
-  await pickPuskesmas(r, "All puskesmas", PK.mekarsari, "Mekarsari (konflik)");
-  await page.getByRole("columnheader", { name: "Affected Patients" }).waitFor({ timeout: 90000 });
+  await pickPuskesmas(r, "Semua puskesmas", PK.mekarsari, "Mekarsari (konflik)");
+  await page.getByRole("columnheader", { name: "Pasien terdampak" }).waitFor({ timeout: 90000 });
   await r.focus(page.getByRole("table"), "konflik Mekarsari", 1800);
   await end(300);
 

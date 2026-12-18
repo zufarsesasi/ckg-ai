@@ -1,7 +1,7 @@
-"""DRAFT (Phase A, belum pernah dijalankan) — keadaan data untuk Ep. 3 "Konflik dan Batas Wajar".
+"""Keadaan data untuk Ep. 3 "Konflik dan Batas Wajar".
 
 Hanya DB lokal `ckg_video`. Tidak ada permintaan ke ASIK / SatuSehat / BPJS: sisi ASIK tetap blob fiktif
-(`scraped_asik_data`), sisi SIMPUS ditarik dari SIMPUS LOKAL (SIDAK-BE :8001), merge ASLI in-process
+(`scraped_asik_data`), sisi SIMPUS ditarik dari SIMPUS LOKAL (https://sidak.test/api), merge ASLI in-process
 (MERGE_USE_LLM=false). Rancangan lengkap: record/seed_ep3_design.md.
 
     DATABASE_URL=postgresql+psycopg://ckg:ckg@localhost:5433/ckg_video \
@@ -21,6 +21,7 @@ Hanya DB lokal `ckg_video`. Tidak ada permintaan ke ASIK / SatuSehat / BPJS: sis
 from __future__ import annotations
 
 import base64
+import json
 import os
 import random
 import sys
@@ -30,8 +31,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PHASE = sys.argv[1] if len(sys.argv) > 1 else ""
-# seed_video hanya men-set ini untuk fase sukamaju-malam; fase ini juga menarik SIMPUS lokal.
-os.environ.setdefault("SIMPUS_API_URL", "http://127.0.0.1:8001")
 sys.argv = [sys.argv[0], "ep3"]  # PHASE seed_video bukan "sukamaju-malam"; nilai ini tidak dipakai di sana
 sys.path.insert(0, str(HERE))
 
@@ -54,8 +53,14 @@ from app.services.simpus_to_asik import simpus_to_asik  # noqa: E402
 from app.tasks.merge import _age_years  # noqa: E402
 from app.tasks.simpus import store_visits  # noqa: E402
 
-if not settings.SIMPUS_API_URL.startswith(("http://127.0.0.1", "http://localhost")):
+# SIMPUS_API_URL dari backend/.env = SIDAK lokal (https://sidak.test/api, CA lokal). Tolak host lain.
+if not settings.SIMPUS_API_URL.startswith(("https://sidak.test/", "http://127.0.0.1", "http://localhost")):
     sys.exit(f"Ditolak: SIMPUS_API_URL harus SIMPUS lokal (dapat {settings.SIMPUS_API_URL}).")
+if settings.SIMPUS_API_URL.startswith("https://sidak.test/"):
+    # Sertifikat daun Valet untuk sidak.test kedaluwarsa 2026-07-15 (CA masih berlaku): verifikasi TLS dimatikan
+    # HANYA untuk host lokal ini, HANYA di skrip ini. Jalur tarik tetap fetch_ckg_visits asli.
+    import app.integrations.simpus as _simpus  # noqa: E402
+    _simpus._verify = lambda: False
 
 MARKER = HERE / ".dibuat-ep3.json"
 BB = sv.GIZI_BB
@@ -105,10 +110,14 @@ def _unsnap(v):
     return v
 
 
-def warm(db, pk_id) -> None:
+def warm(db, pk_id, computed_at: datetime | None = None) -> None:
     RC = sv.RC
     RC.delete(CACHE_KEY_ALL)
     payload = warm_conflict_summary(db, RC, pk_id, CACHE_TTL_SECONDS)
+    if computed_at is not None:
+        # "Dihitung …" di Analisis Konflik: pagi setelah malam kedua, bukan jam seeder dijalankan.
+        payload["computed_at"] = computed_at.isoformat()
+        RC.set(f"merge:conflicts:summary:puskesmas:{pk_id}", json.dumps(payload), ex=CACHE_TTL_SECONDS)
     print(f"cache Analisis Konflik: {payload['total_patients']} pasien cocok, "
           + ", ".join(f"{c['merged_key']}={c['conflict_count']}" for c in payload["conflicts"]))
 
@@ -192,13 +201,11 @@ def phase_koreksi() -> None:
         # 5) Riwayat malam kedua: backfill + cron run + Baca ASIK + merge asli + sync.
         cfg = db.scalar(select(CronConfig).where(CronConfig.puskesmas_id == pk.id))
         last = db.scalar(select(func.max(SyncJob.finished_at)).where(SyncJob.puskesmas_id == pk.id))
-        now = datetime.now(UTC)
-        # Malam berikutnya (d+1, jam jadwal) bila sudah lewat; kalau belum, mundur ke sebelum sekarang.
-        night = sv.at(d + timedelta(days=1), cfg.hour, cfg.minute) if cfg else None
-        if night is not None and night < now - timedelta(minutes=20):
-            start = night
-        else:
-            start = max((last or now - timedelta(hours=2)) + timedelta(minutes=2), now - timedelta(minutes=25))
+        # Malam kedua = d+1 pada jam jadwal (Ep. 2: malam pertama = d). Bisa masih di masa depan saat direkam
+        # (rekaman siang d+1); waktu itu hanya tampil sebagai tanggal-jam absolut di Progress Sync.
+        start = sv.at(d + timedelta(days=1), cfg.hour, cfg.minute) if cfg else datetime.now(UTC)
+        if last and start <= last:
+            sys.exit(f"malam kedua {start} tidak sesudah sync terakhir {last}")
         hist = sv.History(db, mine["redis_keys"])
         bf = CronBackfill(puskesmas_id=pk.id, date_from=d, date_to=d, cursor_date=d,
                           merge_mode=CronMergeMode.NORMAL, source_scope=CronSourceScope.BOTH,
@@ -224,10 +231,17 @@ def phase_koreksi() -> None:
         sv.save_json(MARKER, marker)
         db.commit()
 
+        t_merge = datetime.now(UTC) - timedelta(seconds=1)
         mj = sv.run_real_merge(db, pk.id, d, cron_run_id=run.id)  # NORMAL: Lestari, Fajar, Hendra
         mine["merge_jobs"].append(str(mj.id))
         sv.save_json(MARKER, marker)
-        t = sv.backdate_merge(db, mj, sj.finished_at + timedelta(seconds=3), rng) + timedelta(seconds=4)
+        t = sv.backdate_merge(db, mj, sj.finished_at + timedelta(seconds=3), rng)
+        # backdate_merge hanya memundurkan merged_at yang lebih BARU dari jam malam; malam kedua bisa masih di masa
+        # depan saat direkam, jadi samakan merged_at pasien yang digabung job ini dengan jam selesai job-nya.
+        db.execute(update(Patient).where(Patient.puskesmas_id == pk.id, Patient.filter_date == d,
+                                         Patient.merged_at >= t_merge).values(merged_at=t))
+        db.commit()
+        t += timedelta(seconds=4)
 
         # Sync NORMAL persis seperti sync.run_cron_batch: merged + ASIK ada + belum tersinkron.
         db.expire_all()
@@ -272,7 +286,7 @@ def phase_koreksi() -> None:
             Patient.puskesmas_id == pk.id, Patient.implausible_fields.isnot(None)))
         if left:
             raise RuntimeError(f"masih {left} pasien di luar batas wajar (banner tidak akan hilang)")
-        warm(db, pk.id)
+        warm(db, pk.id, computed_at=t + timedelta(minutes=7))
         print(f"sukamaju-koreksi selesai untuk {d}: merge {mj.total_count} pasien, {len(due)} sync")
     finally:
         db.close()

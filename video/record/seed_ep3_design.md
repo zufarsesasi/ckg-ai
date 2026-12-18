@@ -68,3 +68,13 @@ CronBackfill, tanpa ASIK, tanpa Celery. Waktu "malam kedua" tidak bisa di masa d
 sama dengan tanggal kunjungan, daftar langsung terisi, tetapi jam job (Mulai) memperlihatkan siang hari, bukan
 pukul 21.00. Karena itu kamera tidak di-zoom ke kolom Mulai. Kalau kunjungan bertanggal kemarin, daftar
 menampilkan tanggal hari ini, jadi pakai banner "Lihat pasien" (semua tanggal) atau ganti filter tanggal.
+
+## Catatan Phase B (direkam 2026-12-18)
+
+- Tarik SIMPUS memakai `SIMPUS_API_URL` dari `backend/.env` (`https://sidak.test/api`). Sertifikat daun Valet
+  untuk sidak.test kedaluwarsa 2026-07-15 (CA-nya masih berlaku), jadi `seed_ep3.py` mematikan verifikasi TLS
+  hanya untuk host itu. `:8001` tidak lagi melayani SIDAK-BE.
+- Malam kedua = d+1 pada jam jadwal (2026-12-18 21:0x WIB), saat direkam masih di masa depan. `merged_at` dan
+  `computed_at` cache Analisis Konflik disamakan dengan malam/pagi itu.
+- Rekam ulang klip `simpus` butuh BB 6/7 lagi di SIMPUS. Itu tulis SIMPUS (data Ep. 2), jadi tanya pemiliknya dulu.
+  Setelah itu jalankan lagi `sukamaju-koreksi`: `hapus` tidak memulihkan `simpus_visits.content_hash`.
