@@ -26,7 +26,7 @@ MODEL = REPO / "captcha-solver" / "models" / "model_1000.pkl"
 sys.path.insert(0, str(ASIK_DIR))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from fake_asik import FakeAsik  # noqa: E402
+from fake_asik import FakeAsik
 
 EMAIL = "petugas@puskesmas.test"
 PASSWORD = "benar-123"
@@ -84,7 +84,7 @@ def _run(fake: FakeAsik, tmp: Path, password: str) -> tuple[int, str, Path]:
             env[k] = os.environ[k]
     p = subprocess.run(
         [sys.executable, "-u", "scraper.py", "--login-only", "--headless"],
-        cwd=ASIK_DIR, env=env, capture_output=True, text=True, timeout=120,
+        cwd=ASIK_DIR, env=env, capture_output=True, text=True, timeout=120, check=False,
     )
     out = p.stdout + p.stderr
     assert PASSWORD not in out and "salah-456" not in out  # never logs the password
@@ -142,7 +142,7 @@ def test_local_only_guard_refuses_a_real_host(tmp_path):
     })
     p = subprocess.run(
         [sys.executable, "-u", "scraper.py", "--login-only", "--headless"],
-        cwd=ASIK_DIR, env=env, capture_output=True, text=True, timeout=60,
+        cwd=ASIK_DIR, env=env, capture_output=True, text=True, timeout=60, check=False,
     )
     assert p.returncode != 0
     assert "ASIK_LOCAL_ONLY: refusing non-local base_url" in p.stdout + p.stderr

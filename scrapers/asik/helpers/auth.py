@@ -264,8 +264,6 @@ def login(page: Page, base_url: str, credentials: dict, *,
             # Wrong email/password: retrying can't help and walks the real
             # account into ASIK's 5-failures lockout. Stop now; the marker
             # feeds the ASIK login breaker exactly like an exhausted loop.
-            # WRONG_CREDENTIALS tells the backend credential check this
-            # verdict apart from 20 failed captchas (both print EXHAUSTED).
             print("ASIK_LOGIN_WRONG_CREDENTIALS", flush=True)
             print("ASIK_LOGIN_EXHAUSTED", flush=True)
             raise RuntimeError("Login ASIK ditolak: email atau kata sandi salah.")

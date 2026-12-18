@@ -236,6 +236,17 @@ sections appear conditionally), which the generic SurveyJS reader handles.
                        Tatalaksana). See config key `mandiri_only`.
 --niks NIK,NIK         Comma-separated NIK allowlist; only matching list-claim
                        rows (by `patient_nik`) are deep-scraped.
+--login-only           Credential check (backend task `asik_cred.check`): a
+                       FRESH login in a new non-persistent context, session
+                       saved to SESSION_DIR on success, prints `ASIK_LOGIN_OK`,
+                       exits 0. No navigation, no scraping. A wrong password
+                       prints `ASIK_LOGIN_WRONG_CREDENTIALS` then
+                       `ASIK_LOGIN_EXHAUSTED` after the first rejected submit.
+                       Env `ASIK_LOCAL_ONLY=1` (tests only) refuses a non-loopback
+                       base_url and aborts any non-loopback request. Config key
+                       `form_origin` (tests only) replaces the form.kemkes.go.id
+                       origin whose web storage is saved. Offline e2e against a
+                       fake ASIK: `tests/test_login_only_e2e.py`.
 ```
 
 ## CAPTCHA solver (`captcha_solver.py`)
