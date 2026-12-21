@@ -64,6 +64,12 @@ server {
         try_files $uri ${BASE_PATH}/index.html;
     }
 
+    # Bare origin (direct LAN access, e.g. http://host:port/): go to the app.
+    # Relative Location (absolute_redirect off), so it works behind proxies too.
+    location = / {
+        return 302 ${BASE_PATH}/;
+    }
+
     # Outside the base path: nothing here (as with Next's basePath).
     location / {
         return 404;

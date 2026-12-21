@@ -10,7 +10,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-ckg}
     ports:
       # Host ports are overridable from the root .env (shared hosts already use
-      # 5432/8000/3000); defaults keep the original deploy unchanged.
+      # 5432/8000/3000); defaults keep the original deploy unchanged. Postgres
+      # always stays on 127.0.0.1; APP_HOST_IP only opens backend + frontend.
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - ckg_pg19_data:/var/lib/postgresql
@@ -51,7 +52,7 @@ services:
       - ckg_scraper_sessions:/data/scraper-sessions
       - ./backend/sso:/app/sso:ro
     ports:
-      - "127.0.0.1:${BACKEND_HOST_PORT:-8000}:8000"
+      - "${APP_HOST_IP:-127.0.0.1}:${BACKEND_HOST_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -144,7 +145,7 @@ services:
         VITE_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-/admin}
         VITE_SIMPUS_URL: ${NEXT_PUBLIC_SIMPUS_URL:-/}
     ports:
-      - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:3000"
+      - "${APP_HOST_IP:-127.0.0.1}:${FRONTEND_HOST_PORT:-3000}:3000"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/healthz"]
       interval: 30s
