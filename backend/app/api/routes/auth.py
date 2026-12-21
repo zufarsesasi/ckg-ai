@@ -135,8 +135,16 @@ def _sso_puskesmas(db: Session, claims: LaunchClaims) -> _SsoPuskesmas:
         pk = _provision_puskesmas(db, claims)
     if pk is None:
         # Older SIDAK-BE (no allowlist, no puskesmas_name claim): never provision.
+        logger.warning(
+            "simpus-sso refused: SIMPUS id_puskesmas=%s not linked and no puskesmas_name "
+            "claim (simpus_user=%s)", claims.puskesmas_id, claims.simpus_user_id,
+        )
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Puskesmas belum terhubung ke CKG Bot")
     if pk.deleted_at is not None:
+        logger.warning(
+            "simpus-sso refused: puskesmas %s (SIMPUS id_puskesmas=%s) is revoked "
+            "(simpus_user=%s)", pk.id, claims.puskesmas_id, claims.simpus_user_id,
+        )
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Akses CKG Bot untuk puskesmas ini telah dicabut."
         )
@@ -182,6 +190,9 @@ def _upsert_sso_user(db: Session, claims: LaunchClaims, puskesmas_id: uuid.UUID)
             if user is None:
                 raise
     if user.deleted_at is not None:
+        logger.warning(
+            "simpus-sso refused: user %s (simpus_user=%s) is revoked", user.id, claims.simpus_user_id,
+        )
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Akses CKG Bot untuk akun ini telah dicabut."
         )
@@ -229,9 +240,17 @@ def simpus_sso(
             "Layanan login sementara tidak tersedia. Coba lagi.",
         ) from e
     if not fresh:
+        logger.warning(
+            "simpus-sso refused: token already used (simpus_user=%s, SIMPUS id_puskesmas=%s)",
+            claims.simpus_user_id, claims.puskesmas_id,
+        )
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token SIMPUS sudah dipakai.")
 
     if claims.role != SIMPUS_ADMIN_PUSKESMAS_ROLE:
+        logger.warning(
+            "simpus-sso refused: role %s is not admin puskesmas (simpus_user=%s, "
+            "SIMPUS id_puskesmas=%s)", claims.role, claims.simpus_user_id, claims.puskesmas_id,
+        )
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Hanya admin puskesmas yang dapat membuka CKG Bot."
         )
@@ -239,8 +258,15 @@ def simpus_sso(
     user_id = _upsert_sso_user(db, claims, pk.id)
     _refresh_wilayah(db, pk, claims.wilayah)
     # No ASIK call in the request path: the resolver runs in the worker.
-    if not pk.has_alamat and (claims.wilayah or pk.simpus_wilayah):
+    autofill = not pk.has_alamat and bool(claims.wilayah or pk.simpus_wilayah)
+    if autofill:
         _enqueue_alamat_autofill(pk.id)
+    logger.info(
+        "simpus-sso ok: user %s (simpus_user=%s) puskesmas %s (SIMPUS id_puskesmas=%s), "
+        "alamat autofill %s",
+        user_id, claims.simpus_user_id, pk.id, claims.puskesmas_id,
+        "enqueued" if autofill else "not needed",
+    )
     return TokenResponse(
         access_token=create_access_token(
             user_id, "user", ttl_minutes=settings.USER_SESSION_TTL_MINUTES

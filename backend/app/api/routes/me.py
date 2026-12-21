@@ -117,6 +117,7 @@ def set_my_asik_credential(
     crud.set_cred(
         db, obj, "asik", CredIn(email=data.email, password=data.password), updated_by=label
     )
+    logger.info("me: ASIK credential set for puskesmas %s by user %s", puskesmas_id, user_id)
     return _status(db, puskesmas_id)
 
 
@@ -128,6 +129,7 @@ def clear_my_asik_credential(
     puskesmas_id, label = _staff_puskesmas(db, user_id)
     obj = _load_for_write(db, puskesmas_id)
     crud.clear_cred(db, obj, "asik", updated_by=label)
+    logger.info("me: ASIK credential cleared for puskesmas %s by user %s", puskesmas_id, user_id)
     return _status(db, puskesmas_id)
 
 
@@ -144,21 +146,27 @@ def start_my_asik_credential_check(
     it): no credential, paused, already running, an ASIK job of this puskesmas
     pending / running, 1 per 5 min per puskesmas."""
     puskesmas_id, label = _staff_puskesmas(db, user_id)
+
+    def refuse(code: int, reason: str, msg: str) -> HTTPException:
+        logger.info("me: credential check refused for puskesmas %s: %s", puskesmas_id, reason)
+        return HTTPException(code, msg)
+
     row = _status_row(db, puskesmas_id)
     if not row["has_credential"]:
-        raise HTTPException(status.HTTP_409_CONFLICT, cred_check.MSG_NO_CRED)
+        raise refuse(status.HTTP_409_CONFLICT, "no credential", cred_check.MSG_NO_CRED)
     if row["paused_at"] is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, cred_check.MSG_PAUSED)
+        raise refuse(status.HTTP_409_CONFLICT, "ASIK login paused", cred_check.MSG_PAUSED)
     rc = redis_client()
     current = cred_check.read_state(rc, puskesmas_id)
     if current is not None and current["status"] == cred_check.RUNNING:
-        raise HTTPException(status.HTTP_409_CONFLICT, cred_check.MSG_ALREADY_RUNNING)
+        raise refuse(status.HTTP_409_CONFLICT, "already running", cred_check.MSG_ALREADY_RUNNING)
     # A fresh login would kick a running ASIK job's session.
     if cred_check.asik_job_running(db, puskesmas_id):
-        raise HTTPException(status.HTTP_409_CONFLICT, cred_check.MSG_ASIK_BUSY)
+        raise refuse(status.HTTP_409_CONFLICT, "ASIK job pending/running", cred_check.MSG_ASIK_BUSY)
     rate_key = cred_check.rate_key(puskesmas_id)
     if not rc.set(rate_key, "1", nx=True, ex=cred_check.RATE_LIMIT_SECONDS):
         ttl = rc.ttl(rate_key)
+        logger.info("me: credential check refused for puskesmas %s: rate limited", puskesmas_id)
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             cred_check.msg_rate_limited(ttl if ttl and ttl > 0 else cred_check.RATE_LIMIT_SECONDS),
@@ -177,11 +185,12 @@ def start_my_asik_credential_check(
             expires=cred_check.TASK_EXPIRES_SECONDS,
         )
     except Exception as exc:
-        logger.warning("failed to enqueue credential check: %s", exc)
+        logger.warning("me: failed to enqueue credential check for puskesmas %s: %s", puskesmas_id, exc)
         rc.delete(state_key, rate_key)
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "Pengecekan belum bisa dimulai. Coba lagi nanti."
         ) from exc
+    logger.info("me: credential check %s started for puskesmas %s by user %s", check_id, puskesmas_id, user_id)
     return AsikCredStatus(**row, last_check=cred_check.public_state(state))
 
 
@@ -395,6 +404,12 @@ def set_my_jadwal(
             sync_mode=jadwal_sync_mode(data.isi_asik, cfg.sync_mode),
             create_new=data.daftarkan_pasien_baru,
         ))
+    logger.info(
+        "me: jadwal saved for puskesmas %s by user %s: aktif=%s jam=%02d:%02d isi_asik=%s "
+        "daftarkan_pasien_baru=%s → sync_mode=%s create_new=%s",
+        puskesmas_id, user_id, data.aktif, data.jam, data.menit, data.isi_asik,
+        data.daftarkan_pasien_baru, cfg.sync_mode, cfg.create_new,
+    )
     return _jadwal_out(db, puskesmas_id, cfg)
 
 
@@ -455,4 +470,5 @@ def set_my_alamat_default(
         db, puskesmas_id, data.model_dump(), updated_by=f"{label} (petugas)"
     ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Akun tidak terhubung ke puskesmas.")
+    logger.info("me: alamat default set for puskesmas %s by user %s", puskesmas_id, user_id)
     return _alamat_out(db, puskesmas_id)

@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import json
 import logging
+import time
 import uuid
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -203,12 +204,26 @@ def pull(puskesmas_id: str, start_iso: str, end_iso: str) -> dict[str, Any]:
         )
         if simpus_id is None:
             raise ValueError(f"{NOT_LINKED_MSG}: {pid}")
-        items = fetch_ckg_visits(
-            settings.SIMPUS_API_URL, settings.SIMPUS_PULL_USERNAME, settings.SIMPUS_PULL_TOKEN,
-            simpus_id, start, end,
-        )
+        t0 = time.monotonic()
+        try:
+            items = fetch_ckg_visits(
+                settings.SIMPUS_API_URL, settings.SIMPUS_PULL_USERNAME, settings.SIMPUS_PULL_TOKEN,
+                simpus_id, start, end,
+            )
+        except Exception as e:
+            # Credential mismatch / unlisted puskesmas / SIMPUS down show up here first.
+            logger.warning(
+                "simpus.pull %s (SIMPUS id_puskesmas=%s) %s..%s: fetch failed after %.1fs: %s",
+                pid, simpus_id, start, end, time.monotonic() - t0, e,
+            )
+            raise
+        fetched_s = time.monotonic() - t0
         result = store_visits(db, pid, start, end, items)
-        logger.info("simpus.pull %s %s..%s: %s", pid, start, end, result)
+        logger.info(
+            "simpus.pull %s (SIMPUS id_puskesmas=%s) %s..%s: fetched %d in %.1fs, stored in %.1fs: %s",
+            pid, simpus_id, start, end, len(items), fetched_s,
+            time.monotonic() - t0 - fetched_s, result,
+        )
         return {"puskesmas_id": puskesmas_id, "start": start_iso, "end": end_iso, **result}
     finally:
         db.close()
@@ -234,4 +249,5 @@ def pull_due() -> int:
         db.close()
     for pid in ids:
         pull.delay(str(pid), start.isoformat(), today.isoformat())
+    logger.info("simpus.pull_due: enqueued %d puskesmas, %s..%s", len(ids), start, today)
     return len(ids)

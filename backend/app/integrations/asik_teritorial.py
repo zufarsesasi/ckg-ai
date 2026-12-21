@@ -124,15 +124,26 @@ def _download_level(level: str) -> dict[str, list[list[str]]]:
 
     grouped: dict[str, list[list[str]]] = {}
     seen: set[str] = set()
+    received = nameless = duplicate = 0
     for payload in payloads:
         for item in payload.get("data") or []:
+            received += 1
             name, code = item.get("name"), item.get("code")
-            if not name or not code or str(code) in seen:
+            if not name or not code:
+                nameless += 1
+                continue
+            if str(code) in seen:
+                duplicate += 1
                 continue
             seen.add(str(code))
             grouped.setdefault(str(item.get("parent_code") or ""), []).append([str(name), str(code)])
     if not seen or len(seen) < total:
-        raise TeritorialUnavailable(f"{level}: incomplete download ({len(seen)} of {total})")
+        # The counts tell a short download apart from ASIK listing duplicate /
+        # nameless rows (which also leave fewer unique codes than total_records).
+        raise TeritorialUnavailable(
+            f"{level}: incomplete download ({len(seen)} of {total}; received {received} rows "
+            f"in {len(payloads)} pages, {duplicate} duplicate codes, {nameless} without name/code)"
+        )
     for items in grouped.values():
         items.sort(key=lambda nc: nc[0].casefold())
     return grouped

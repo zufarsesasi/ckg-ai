@@ -17,6 +17,7 @@ All writes are Core UPDATEs keyed by id, so ``deleted_at IS NULL`` is explicit
 (the soft-delete auto-filter only covers SELECTs, CLAUDE.md §6).
 """
 
+import logging
 import shutil
 import uuid
 
@@ -24,6 +25,8 @@ from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import Session
 
 from app.models.puskesmas import Puskesmas
+
+logger = logging.getLogger(__name__)
 
 # Printed by scrapers/asik/helpers/auth.py. tests/test_asik_cred_staff.py pins
 # both strings against the scraper source, so a rename on either side fails CI.
@@ -66,18 +69,24 @@ def record_login_exhausted(db: Session, puskesmas_id: uuid.UUID) -> bool:
                 else_=Puskesmas.asik_login_pause_reason,
             ),
         )
-        .returning(Puskesmas.asik_login_paused_at)
+        .returning(Puskesmas.asik_login_paused_at, Puskesmas.asik_login_failures)
         .execution_options(synchronize_session=False)
     ).one_or_none()
     db.commit()
-    return row is not None and row[0] is not None
+    paused = row is not None and row[0] is not None
+    logger.warning(
+        "asik login breaker: puskesmas %s exhausted login, failures=%s%s",
+        puskesmas_id, row[1] if row is not None else "?",
+        " → ASIK login PAUSED" if paused else "",
+    )
+    return paused
 
 
 def record_login_ok(db: Session, puskesmas_id: uuid.UUID) -> None:
     """A successful ASIK job: reset the consecutive-failure counter. Commits.
     No-op UPDATE (0 rows) when the counter is already 0. Leaves a pause alone —
     only a credential change or the admin resume clears it."""
-    db.execute(
+    res = db.execute(
         update(Puskesmas)
         .where(
             Puskesmas.id == puskesmas_id,
@@ -88,6 +97,8 @@ def record_login_ok(db: Session, puskesmas_id: uuid.UUID) -> None:
         .execution_options(synchronize_session=False)
     )
     db.commit()
+    if res.rowcount:
+        logger.info("asik login breaker: puskesmas %s login ok, failure counter reset", puskesmas_id)
 
 
 def reset_values() -> dict:
@@ -110,6 +121,8 @@ def resume(db: Session, puskesmas_id: uuid.UUID) -> bool:
         .execution_options(synchronize_session=False)
     ).one_or_none()
     db.commit()
+    if row is not None:
+        logger.info("asik login breaker: puskesmas %s resumed by admin", puskesmas_id)
     return row is not None
 
 

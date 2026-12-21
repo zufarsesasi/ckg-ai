@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import redis
-from collections import deque
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -1027,12 +1027,20 @@ def run_cron_batch(cron_run_id: str) -> None:
         requeued: set[Any] = set()
         # Breaker: reset the ASIK login-failure counter at most ONCE per batch.
         login_ok_recorded = False
+        # Outcome per attempt (a requeued patient counts once per attempt); the
+        # per-patient detail stays on its SyncJob row.
+        tally: Counter[str] = Counter()
+        log.info(
+            "sync batch start: run %s puskesmas %s target_date %s mode %s patients %d concurrency %d",
+            cron_run_id, pk_id, target_date, sync_mode.value, len(patient_ids), concurrency,
+        )
         while pending:
             if _is_cancelled(redis_client, cron_run_id):
                 break
             # 1. Bootstrap: sequential, owns the profile, refreshes the session.
             bootstrap_id = pending.popleft()
             boot_status = _run_one(bootstrap_id, "persistent", db)
+            tally[boot_status or "skipped"] += 1
             if boot_status == "session_dead":
                 # Only reachable if someone hand-set persistent→shared; treat as
                 # unrecoverable rather than spinning on the same patient.
@@ -1057,6 +1065,7 @@ def run_cron_batch(cron_run_id: str) -> None:
             chunk = [pending.popleft() for _ in range(round_size)]
             with ThreadPoolExecutor(max_workers=concurrency) as pool:
                 for pid, status in pool.map(_run_one_threaded, chunk):
+                    tally[status or "skipped"] += 1
                     if status != "session_dead":
                         continue
                     if pid in requeued:
@@ -1069,5 +1078,9 @@ def run_cron_batch(cron_run_id: str) -> None:
                     pending.appendleft(pid)
             if _is_cancelled(redis_client, cron_run_id):
                 break
+        log.info(
+            "sync batch end: run %s puskesmas %s target_date %s tally %s not_attempted %d",
+            cron_run_id, pk_id, target_date, dict(tally), len(pending),
+        )
     finally:
         db.close()

@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import UTC, date, datetime
 
@@ -6,6 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.models.cron_backfill import CronBackfill, CronBackfillStatus
 from app.models.cron_config import CronMergeMode, CronSourceScope, CronSyncMode
+
+logger = logging.getLogger(__name__)
 
 
 def create(
@@ -73,6 +76,7 @@ def mark_success(
     obj.finished_at = finished_at
     obj.current_cron_run_id = None
     db.commit()
+    logger.info("cron_backfill %s success", obj.id)
 
 
 def mark_failed(
@@ -88,6 +92,9 @@ def mark_failed(
     obj.finished_at = finished_at
     obj.current_cron_run_id = None
     db.commit()
+    logger.warning(
+        "cron_backfill %s FAILED on %s: %s", obj.id, failed_date, error_message[:500],
+    )
 
 
 def mark_cancelled(db: Session, obj: CronBackfill) -> None:

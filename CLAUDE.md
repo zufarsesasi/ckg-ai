@@ -692,6 +692,24 @@ edit can silently remove with no test failing (e.g. an allowlist entry that no
 test asserts) looks present and isn't. Same principle everywhere: a check nothing
 enforces is documentation, not a check.
 
+### 12.4 Logs are for tracing a petugas' problem — ids only
+
+The API process logs through `app/core/logging_config.py` (called in
+`app/main.py`; without it every `app.*` INFO line was dropped — found on the
+first demakkab deploy, 2026-12-21). Celery formats its own. Read them with
+`docker compose logs backend|celery_worker`.
+
+- Log the **ids** that let you find the rows: puskesmas UUID + SIMPUS
+  `id_puskesmas`, user UUID / `simpus_user`, cron run / job id, target date,
+  step. **Never** NIK, patient or staff names, credentials, JWT / launch / pull
+  tokens, or raw SIMPUS / ASIK payloads. (Older `create_patient.py` lines still
+  print NIK; don't copy that.)
+- SSE URLs carry `?token=`: the uvicorn access log is redacted by a filter
+  (`tests/test_logging_config.py`). Never log a full request URL yourself.
+- Cron run state changes log in `crud/cron_run.py` (one place), not at each
+  call site. No extra query just to enrich a log line (§5, §8).
+- Container logs vanish when a container is recreated (every deploy).
+
 ## 13. Production is not a scratchpad
 
 The prod server (`simpus-app-prd`) runs the live app on **finite disk**. It has

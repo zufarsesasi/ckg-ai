@@ -25,6 +25,9 @@ from app.api.routes import (
 )
 from app.config import settings
 from app.core import soft_delete  # noqa: F401  registers global query filter
+from app.core.logging_config import configure_logging
+
+configure_logging()
 
 _docs_disabled = settings.is_production
 

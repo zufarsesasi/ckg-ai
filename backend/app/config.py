@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     # Reading from the right makes the value un-spoofable: a client can prepend
     # arbitrary XFF entries but cannot push past the entries the proxies append.
     TRUSTED_PROXY_COUNT: int = 1
+    # Backend (API) log level, app/core/logging_config.py. Celery sets its own.
+    LOG_LEVEL: str = "INFO"
     LOGIN_RATE_LIMIT_MAX: int = 5
     LOGIN_RATE_LIMIT_WINDOW_SECONDS: int = 60
     SCRAPERS_ROOT: str | None = None

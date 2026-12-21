@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import UTC, date, datetime
 
@@ -6,6 +7,12 @@ from sqlalchemy.orm import Session
 
 from app.models.cron_config import CronSourceScope
 from app.models.cron_run import CronRun, CronRunStatus, CronStep
+
+# Every run state change is logged here (one place, not each of the ~15
+# mark_failed call sites). The DB row stays the source of truth; the log adds
+# the timeline. Ids only — error_message is cut short in the log.
+logger = logging.getLogger(__name__)
+_LOG_ERR_MAX = 500
 
 
 def create(
@@ -31,6 +38,12 @@ def create(
     db.add(obj)
     db.commit()
     db.refresh(obj)
+    logger.info(
+        "cron_run %s created: puskesmas %s target_date %s scope %s config %s backfill %s "
+        "triggered_by %s", obj.id, puskesmas_id, target_date,
+        getattr(source_scope, "value", source_scope), cron_config_id, cron_backfill_id,
+        triggered_by_id,
+    )
     return obj
 
 
@@ -49,7 +62,9 @@ def mark_running(db: Session, obj: CronRun, started_at: datetime) -> bool:
     )
     db.commit()
     db.refresh(obj)
-    return res.rowcount > 0
+    won = res.rowcount > 0
+    logger.info("cron_run %s running%s", obj.id, "" if won else " skipped (no longer pending)")
+    return won
 
 
 def set_step(
@@ -70,6 +85,9 @@ def set_step(
         else:
             obj.merge_job_id = job_id
     db.commit()
+    logger.info(
+        "cron_run %s step %s attempt %s job %s", obj.id, getattr(step, "value", step), attempt, job_id,
+    )
 
 
 def mark_success(db: Session, obj: CronRun, finished_at: datetime) -> None:
@@ -77,6 +95,7 @@ def mark_success(db: Session, obj: CronRun, finished_at: datetime) -> None:
     obj.finished_at = finished_at
     obj.current_step = None
     db.commit()
+    logger.info("cron_run %s success", obj.id)
 
 
 def mark_failed(
@@ -92,6 +111,10 @@ def mark_failed(
     obj.error_message = error_message[:4000]
     obj.finished_at = finished_at
     db.commit()
+    logger.warning(
+        "cron_run %s FAILED at step %s: %s", obj.id, getattr(failed_step, "value", failed_step),
+        error_message[:_LOG_ERR_MAX],
+    )
 
 
 def mark_cancelled(db: Session, obj: CronRun) -> None:
@@ -99,6 +122,7 @@ def mark_cancelled(db: Session, obj: CronRun) -> None:
     obj.current_step = None
     obj.finished_at = datetime.now(UTC)
     db.commit()
+    logger.info("cron_run %s cancelled", obj.id)
 
 
 def cancel_cron_run_and_children(
