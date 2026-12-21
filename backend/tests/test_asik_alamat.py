@@ -363,6 +363,58 @@ def test_asik_locations_incomplete_download_is_not_cached(monkeypatch, principal
     assert index_redis.hashes == {}
 
 
+def test_asik_locations_small_gap_in_large_level_is_accepted(
+    monkeypatch, principal_override, index_redis,
+):
+    """total_records 2 ahead of the rows (plus a duplicate code), as ASIK's
+    subdistrict list did on 2026-12-21: within 1 per 1000 → cached and served."""
+    principal_override("user")
+    rows = [{"name": f"Desa {i}", "code": f"33210120{i:04d}", "parent_code": "332101"}
+            for i in range(2000)]
+    rows.append(dict(rows[0]))  # duplicate code
+    _mock_httpx(monkeypatch, lambda request: httpx.Response(200, json={
+        "data": rows,
+        "pagination": {"page": 1, "total_records": 2002, "total_pages": 1},
+    }))
+    r = TestClient(app).get("/asik-locations/district", params={"parent_code": "332101"})
+    assert r.status_code == 200, r.text
+    assert len(r.json()) == 2000
+    assert index_redis.hashes
+
+
+def test_asik_locations_lost_page_is_refused(monkeypatch, principal_override, index_redis):
+    """A page that came back empty loses a whole page: far beyond the tolerance."""
+    principal_override("user")
+    monkeypatch.setattr(asik_teritorial, "_INDEX_PAGE_LIMIT", {"subdistrict": 1000})
+    pages = {1: 1000, 2: 0, 3: 1000}  # page 2 lost
+
+    def handler(request):
+        n = json.loads(request.content)["page"]
+        return httpx.Response(200, json={
+            "data": [{"name": f"D{n}-{i}", "code": f"{n}{i:05d}", "parent_code": "332101"}
+                     for i in range(pages[n])],
+            "pagination": {"page": n, "total_records": 3000, "total_pages": 3},
+        })
+
+    _mock_httpx(monkeypatch, handler)
+    r = TestClient(app).get("/asik-locations/subdistrict", params={"parent_code": "332101"})
+    assert r.status_code == 502
+    assert index_redis.hashes == {}
+
+
+def test_asik_locations_gap_above_tolerance_is_refused(monkeypatch, principal_override, index_redis):
+    principal_override("user")
+    rows = [{"name": f"Desa {i}", "code": f"33210120{i:04d}", "parent_code": "332101"}
+            for i in range(1997)]
+    _mock_httpx(monkeypatch, lambda request: httpx.Response(200, json={
+        "data": rows,
+        "pagination": {"page": 1, "total_records": 2000, "total_pages": 1},
+    }))
+    r = TestClient(app).get("/asik-locations/district", params={"parent_code": "332101"})
+    assert r.status_code == 502  # 3 missing > 2000 // 1000
+    assert index_redis.hashes == {}
+
+
 def test_asik_locations_route_502_when_asik_down(monkeypatch, principal_override, index_redis):
     principal_override("user")
     _mock_httpx(monkeypatch, lambda request: httpx.Response(503))

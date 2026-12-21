@@ -89,6 +89,12 @@ _INDEX_WORKERS = 4
 _INDEX_HTTP_TIMEOUT = 60.0
 _INDEX_LOCK_TTL_S = 180
 _INDEX_WAIT_S = 90.0
+# total_records can run a few rows ahead of what the pages hold: on 2026-12-21
+# subdistrict gave 84209 unique codes of 84211 on every download, which broke
+# the kelurahan picker for everyone. A gap of at most 1 per 1000 rows (never
+# more than this many) is accepted and logged; a lost page (1000s of rows) or a
+# short small level is still refused.
+_INDEX_MAX_MISSING = 10
 
 
 def _index_key(level: str) -> str:
@@ -137,13 +143,15 @@ def _download_level(level: str) -> dict[str, list[list[str]]]:
                 continue
             seen.add(str(code))
             grouped.setdefault(str(item.get("parent_code") or ""), []).append([str(name), str(code)])
-    if not seen or len(seen) < total:
-        # The counts tell a short download apart from ASIK listing duplicate /
-        # nameless rows (which also leave fewer unique codes than total_records).
-        raise TeritorialUnavailable(
-            f"{level}: incomplete download ({len(seen)} of {total}; received {received} rows "
-            f"in {len(payloads)} pages, {duplicate} duplicate codes, {nameless} without name/code)"
-        )
+    counts = (
+        f"{len(seen)} unique of {total}; received {received} rows in {len(payloads)} pages, "
+        f"{duplicate} duplicate codes, {nameless} without name/code"
+    )
+    allowed_gap = min(_INDEX_MAX_MISSING, total // 1000)
+    if not seen or len(seen) + allowed_gap < total:
+        raise TeritorialUnavailable(f"{level}: incomplete download ({counts})")
+    if len(seen) < total:
+        logger.warning("asik teritorial %s: accepted with a small gap (%s)", level, counts)
     for items in grouped.values():
         items.sort(key=lambda nc: nc[0].casefold())
     return grouped
