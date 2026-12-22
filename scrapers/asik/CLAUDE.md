@@ -33,6 +33,14 @@ CLI args → launch browser → login (CAPTCHA) → navigate to /ckg-pelayanan
 → write final JSON
 ```
 
+> **2026-12-22: ASIK changed the list API.** The Pelayanan list now loads from
+> `POST /api/pkg/ssi/list-kunjungan-umum` with an encoded `{"_d": "<string>"}`
+> body; list-claim / specific-search no longer fire (seen live, BONANG I). The
+> flow above reads 0 rows until it is reworked. Guard: a tab whose badge shows
+> N > 0 while no list rows were captured raises `ASIK_LIST_UNREADABLE` (exit ≠ 0,
+> job FAILED) instead of reporting an empty success — `_check_list_readable`,
+> `tests/test_list_unreadable.py`.
+
 The list page is never navigated away from, so date filter + tab + page
 number stay set throughout — no re-application needed. The detail page
 is never opened either: `/api/pkg/detail-screening` returns everything

@@ -83,6 +83,23 @@ console = Console()
 # string against this file.
 LOGIN_OK_MARKER = "ASIK_LOGIN_OK"
 
+LIST_UNREADABLE_MARKER = "ASIK_LIST_UNREADABLE"
+
+
+def _check_list_readable(tab_name: str, badge: int | None) -> None:
+    """Refuse a "tab is empty" verdict the tab badge contradicts.
+
+    Since 2026-12 ASIK loads the list from /api/pkg/ssi/list-kunjungan-umum with
+    an encoded `{"_d": "..."}` body and list-claim no longer fires, so every
+    tab read 0 rows while its badge said 31 — and the scrape reported success
+    (BONANG I, 2026-12-22). A badge > 0 with no list rows captured is a broken
+    read, not an empty tab: raise, so the job fails visibly."""
+    if badge:
+        raise RuntimeError(
+            f"{LIST_UNREADABLE_MARKER}: tab '{tab_name}' badge shows {badge} patient(s) "
+            "but no list-claim rows were captured — ASIK's list API may have changed"
+        )
+
 
 def _install_local_only_guard(context, base_url: str) -> None:
     """Offline-test guard (env ASIK_LOCAL_ONLY=1): refuse a non-loopback
@@ -407,7 +424,8 @@ class CKGPelayananScraper:
             if badge_text:
                 console.print(f"  Expected records (from badge): {badge_text}")
         except Exception:
-            pass
+            badge_text = None
+        self._tab_badge = int(badge_text) if badge_text and str(badge_text).isdigit() else None
 
         # Detect total pages from pagination
         total_pages = page.evaluate("""() => {
@@ -459,6 +477,7 @@ class CKGPelayananScraper:
 
             if not records:
                 if page_num == 1:
+                    _check_list_readable(tab_name, getattr(self, "_tab_badge", None))
                     console.print("  [yellow]No list-claim records captured — tab might be empty[/yellow]")
                 else:
                     console.print(f"  Page {page_num}: No list-claim records — stopping")
