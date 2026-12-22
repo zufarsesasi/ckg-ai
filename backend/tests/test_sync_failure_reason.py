@@ -33,6 +33,8 @@ F = SyncStatus.FAILED
          "Alamat default pasien baru belum diisi"),
         ("cannot create via own NIK — under 6 at exam date (age 3) — ASIK requires wali data"
          " (wali flow not yet supported)", "Pasien perlu didaftarkan dengan data wali"),
+        (("error: register exited 1: ASIK session ended (account logged in elsewhere?) —"
+          " redirected to login on the registration page"), "Sesi ASIK terputus"),
     ],
 )
 def test_known_failures_map_to_plain_reason(msg, expected_start):
@@ -220,3 +222,50 @@ def test_account_rules_are_the_sync_rules():
     # The cron outcome's account sentences are the sync list's, not copies.
     assert sfr._RULES[: len(sfr._ACCOUNT_RULES)] == sfr._ACCOUNT_RULES
     assert failure_reason(F, sfr.CRED_NOT_SET_MARKER, None) is sfr.CRED_NOT_SET_REASON
+
+
+def test_session_ended_marker_is_the_text_register_writes():
+    # The register scraper's message must keep carrying the marker, or the
+    # petugas sees the generic "Gangguan teknis" line again.
+    import re
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[2] / "scrapers/asik_sync/register.py").read_text()
+    msg = re.search(r'^SESSION_ENDED_MSG = "([^"]+)"', src, re.MULTILINE).group(1)
+    assert msg.startswith(sfr.SESSION_ENDED_MARKER)
+
+
+def test_streamed_register_failure_keeps_the_register_error(monkeypatch, tmp_path):
+    # The cron CREATE path streams register.py; a failed run used to store only
+    # "register exited 1", so no failure could ever be told apart.
+    import io
+    import json
+    import subprocess
+
+    from app.tasks import create_patient as cp
+
+    class _Proc:
+        def __init__(self, cmd, **_k):
+            out = cmd[cmd.index("--output") + 1]
+            with open(out, "w") as f:
+                json.dump({"outcome": "error",
+                           "error": "ASIK session ended (account logged in elsewhere?) — x"}, f)
+            self.stdout = io.StringIO("")
+            self.returncode = 1
+
+        def poll(self):
+            return 1
+
+    class _Redis:
+        def get(self, _k):
+            return None
+
+        def __getattr__(self, _n):
+            return lambda *_a, **_k: None
+
+    monkeypatch.setattr(subprocess, "Popen", _Proc)
+    out = cp._run_register(cfg={"headless": True}, session_dir=tmp_path, timeout=30,
+                           redis_client=_Redis(), log_key="l", stream_chan="c",
+                           cancel_key_str="k")
+    assert out["outcome"] == "error"
+    assert failure_reason(F, f"error: {out['error']}", None) == sfr.SESSION_ENDED_REASON

@@ -47,7 +47,7 @@ def _row(**over):
         "match_status": MatchStatus.EPUS_ONLY, "asik_synced_at": None,
         "has_simpus_data": True, "epus_tandai_ckg": True, "filter_date": TODAY,
         "nik": ADULT_NIK, "birth_date": ADULT_BORN, "same_year_asik_date": None,
-        "already_served": False, "has_sync_job": False,
+        "asik_create_block": None, "has_sync_job": False,
     }
     vals.update(over)
     return SimpleNamespace(**vals)
@@ -71,7 +71,8 @@ def _code(row=None, sched=OPEN, today=TODAY):
     ({"nik": "3300000303230003", "birth_date": date(2023, 3, 3)}, skip.PERLU_WALI_BALITA),
     ({"birth_date": date(2016, 5, 5)}, skip.PERLU_WALI_NIK),  # adult's NIK on a child
     ({"same_year_asik_date": date(2026, 3, 1)}, skip.ADA_DI_ASIK_TANGGAL_LAIN),
-    ({"already_served": True}, skip.SUDAH_MENERIMA_LAYANAN),
+    ({"asik_create_block": "already_served"}, skip.SUDAH_MENERIMA_LAYANAN),
+    ({"asik_create_block": "dukcapil_invalid"}, skip.DITOLAK_DUKCAPIL),
     ({"filter_date": TODAY - timedelta(days=3)}, skip.DI_LUAR_JANGKAUAN),
     # Out of the window after a failed attempt: the failure, not a backfill.
     ({"filter_date": TODAY - timedelta(days=3), "has_sync_job": True}, skip.GAGAL_DAFTAR),
@@ -120,7 +121,7 @@ def test_order_first_match_wins():
     # Every patient-level problem at once → the earliest in the documented order.
     worst = _row(
         epus_tandai_ckg=False, filter_date=date(2025, 6, 1), birth_date=None,
-        same_year_asik_date=date(2025, 1, 1), already_served=True,
+        same_year_asik_date=date(2025, 1, 1), asik_create_block="already_served",
     )
     order = [
         ({}, skip.BELUM_TANDAI_CKG),
@@ -128,7 +129,7 @@ def test_order_first_match_wins():
         ({"filter_date": TODAY}, skip.TANGGAL_LAHIR_KOSONG),
         ({"birth_date": ADULT_BORN}, skip.ADA_DI_ASIK_TANGGAL_LAIN),
         ({"same_year_asik_date": None}, skip.SUDAH_MENERIMA_LAYANAN),
-        ({"already_served": False}, skip.JADWAL_MATI),
+        ({"asik_create_block": None}, skip.JADWAL_MATI),
     ]
     vals = dict(worst.__dict__)
     for over, code in order:
@@ -155,6 +156,7 @@ def test_reason_texts_carry_dates():
 
 @pytest.mark.parametrize("code,error_message,shared", [
     (skip.SUDAH_MENERIMA_LAYANAN, "already_served: x", sfr.ALREADY_SERVED_REASON),
+    (skip.DITOLAK_DUKCAPIL, "dukcapil_invalid: x", sfr.DUKCAPIL_REASON),
     (skip.KREDENSIAL_KOSONG, sfr.CRED_NOT_SET_MARKER, sfr.CRED_NOT_SET_REASON),
     (skip.LOGIN_DIJEDA, "Login ASIK dijeda: x", sfr.LOGIN_PAUSED_REASON),
     (skip.ALAMAT_KOSONG, "puskesmas has no ASIK default alamat configured", sfr.NO_ALAMAT_REASON),
@@ -276,7 +278,10 @@ def test_create_batch_attempts_exactly_the_menunggu_jadwal_rows_db(real_db, monk
         skip.PERLU_WALI_NIK: _patient(db, pk, "3300000101800015", day=today,
                                       born=date(today.year - 10, 5, 5)),
         skip.ADA_DI_ASIK_TANGGAL_LAIN: _patient(db, pk, "3300000101800016", day=today),
-        skip.SUDAH_MENERIMA_LAYANAN: _patient(db, pk, "3300000101800017", day=today),
+        skip.SUDAH_MENERIMA_LAYANAN: _patient(db, pk, "3300000101800017", day=today,
+                                              asik_create_block="already_served"),
+        skip.DITOLAK_DUKCAPIL: _patient(db, pk, "3300000101800020", day=today,
+                                        asik_create_block="dukcapil_invalid"),
         skip.MENUNGGU_JADWAL: _patient(db, pk, "3300000101800018", day=today),
         None: _patient(db, pk, "3300000101800019", day=today, visit=False),  # ePus-only
     }
@@ -284,12 +289,6 @@ def test_create_batch_attempts_exactly_the_menunggu_jadwal_rows_db(real_db, monk
     asik_twin = _patient(db, pk, "3300000101800016", day=today, visit=False,
                          ruangan="asik", match_status=MatchStatus.ASIK_ONLY,
                          scraped_asik_data=b"asik")
-    db.add(SyncJob(
-        puskesmas_id=pk.id, patient_id=rows[skip.SUDAH_MENERIMA_LAYANAN].id,
-        triggered_by_id=pk.id, triggered_by_type=TriggererType.CRON,
-        status=SyncStatus.FAILED, error_message="already_served: sudah menerima layanan",
-    ))
-    db.flush()
 
     got = {i["id"]: i["asik_status"] for i in _list(user)["items"]}
     expected = {str(p.id): code for code, p in rows.items()}
@@ -409,3 +408,67 @@ def test_list_query_count_does_not_grow_with_rows_db(real_db):
     assert run() == one
     # The page itself is one SELECT + one COUNT, both against patients.
     assert sum("FROM patients" in s for s in statements) == 2
+
+
+@pytest.mark.parametrize("outcome,stored", [
+    ("already_served", "already_served"),
+    ("dukcapil_invalid", "dukcapil_invalid"),
+    ("error", None),  # a transient failure is retried at the next run
+])
+def test_register_answer_that_cannot_change_blocks_the_retry_db(
+    real_db, monkeypatch, outcome, stored,
+):
+    db = real_db
+    today = skip.today_wib()
+    pk, _user = _seed_puskesmas(db)
+    p = _patient(db, pk, ADULT_NIK, day=today)
+    job = SyncJob(puskesmas_id=pk.id, patient_id=p.id, triggered_by_id=pk.id,
+                  triggered_by_type=TriggererType.CRON)
+    db.add(job)
+    db.flush()
+    monkeypatch.setattr(cp, "_build_step2", lambda *_a: {"alamat": "x"})
+    monkeypatch.setattr(cp, "_build_register_config", lambda **_k: {})
+    monkeypatch.setattr(cp, "_run_register", lambda **_k: {"outcome": outcome})
+
+    got, status = cp.create_one_patient(
+        db, job=job, patient=p, simpus={"x": 1}, puskesmas=pk, base_url="http://asik",
+        creds={}, captcha_solver={}, headless=True, redis_client=object(),
+        cancel_key_str="k",
+    )
+
+    assert (got, status) == (outcome, "failed")
+    assert db.scalar(sa.select(Patient.asik_create_block).where(Patient.id == p.id)) == stored
+    # The CREATE step skips a blocked row (and only that).
+    attempted: list[uuid.UUID] = []
+    monkeypatch.setattr(cp.puskesmas_crud, "get_cred_decrypted", lambda _p, _k: {"u": "x"})
+    monkeypatch.setattr(cp, "_build_captcha_solver", lambda _db: None)
+    monkeypatch.setattr(cp, "create_one_patient",
+                        lambda _db, *, patient, **_k: attempted.append(patient.id) or ("x", "x"))
+    cp.create_batch(db, pk.id, target_date=None, limit=10)
+    assert attempted == ([] if stored else [p.id])
+
+
+def test_probe_skips_the_patients_create_never_sends_db(real_db, monkeypatch):
+    # The dry-run probe used to send under-6s to ASIK and count the wali
+    # dead-end as an error (3 of 9 "errors" on BONANG I, 2026-12-22).
+    db = real_db
+    today = skip.today_wib()
+    pk, _user = _seed_puskesmas(db)
+    kid_born = date(today.year - 3, 3, 3)
+    kid = _patient(db, pk, f"3300000303{kid_born.year % 100:02d}0003", day=today, born=kid_born)
+    adult = _patient(db, pk, ADULT_NIK, day=today)
+    sent: list[str] = []
+    monkeypatch.setattr(cp.puskesmas_crud, "get_cred_decrypted", lambda _p, _k: {"u": "x"})
+    monkeypatch.setattr(cp, "_build_captcha_solver", lambda _db: None)
+    monkeypatch.setattr(cp, "_decrypt_visit", lambda _blob: {"x": 1})
+    monkeypatch.setattr(cp, "_build_register_config", lambda **k: {"nik": k["patient"].nik})
+    monkeypatch.setattr(cp, "_run_register",
+                        lambda *, cfg, **_k: sent.append(cfg["nik"]) or {"outcome": "would_create"})
+
+    res = cp.probe_batch(db, pk.id, limit=10)
+
+    assert sent == [adult.nik]
+    assert kid.nik not in sent
+    assert res["tally"]["needs_wali"] == 1
+    assert res["tally"]["would_create"] == 1
+    assert res["tally"]["error"] == 0

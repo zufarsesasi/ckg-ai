@@ -119,6 +119,26 @@ def _reset_corrected(db: Session, puskesmas_id: uuid.UUID, keys: set[tuple[str, 
     return len(reset)
 
 
+def _release_create_block(db: Session, puskesmas_id: uuid.UUID, keys: set[tuple[str, date]]) -> int:
+    """A corrected visit gets one more CREATE try: clear asik_create_block (a
+    previous already_served / dukcapil_invalid answer) on its rows — the same
+    hash rule as _reset_corrected, so a pull that only refreshes unrelated
+    SIMPUS fields never re-tries."""
+    if not keys:
+        return 0
+    return db.execute(
+        update(Patient)
+        .where(
+            Patient.puskesmas_id == puskesmas_id,
+            tuple_(Patient.nik, Patient.filter_date).in_(list(keys)),
+            Patient.asik_create_block.isnot(None),
+            Patient.deleted_at.is_(None),
+        )
+        .values(asik_create_block=None, updated_at=func.now())
+        .execution_options(synchronize_session=False)
+    ).rowcount or 0
+
+
 def _birth_date(item: dict[str, Any]) -> date | None:
     raw = ((item.get("pasien") or {}).get("tanggal_lahir") or "")[:10]
     try:
@@ -174,11 +194,12 @@ def store_visits(
     pruned = simpus_visit_crud.prune_orphans(db, puskesmas_id, start, end)
     paired = simpus_visit_crud.sync_match(db, puskesmas_id, start=start, end=end)
     remerge = _reset_corrected(db, puskesmas_id, corrected)
+    create_retry = _release_create_block(db, puskesmas_id, corrected)
     db.commit()
     return {
         "stored": len(rows), "removed": removed or 0, "patients_created": created,
         "patients_pruned": pruned, "patients_resynced": paired,
-        "patients_remerge": remerge,
+        "patients_remerge": remerge, "patients_create_retry": create_retry,
     }
 
 

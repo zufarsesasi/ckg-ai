@@ -29,8 +29,18 @@ LOGIN_PAUSED_REASON = "Login ASIK dijeda karena gagal berulang. Perbarui Kredens
 LOGIN_FAILED_REASON = "Login ASIK gagal. Periksa Kredensial ASIK."
 CRED_NOT_SET_REASON = "Kredensial ASIK belum diisi."
 ALREADY_SERVED_REASON = "Pasien sudah tercatat menerima layanan di ASIK."
+DUKCAPIL_REASON = (
+    "NIK, nama, atau tanggal lahir tidak cocok dengan Dukcapil. Periksa identitas pasien di SIMPUS."
+)
 WALI_REASON = "Pasien perlu didaftarkan dengan data wali. Daftarkan manual di ASIK."
 NO_ALAMAT_REASON = "Alamat default pasien baru belum diisi. Isi di menu Jadwal Otomatis."
+# scrapers/asik_sync/register.py SESSION_ENDED_MSG (test-pinned). ASIK allows one
+# session per account: a login elsewhere ends CKG Bot's.
+SESSION_ENDED_MARKER = "ASIK session ended"
+SESSION_ENDED_REASON = (
+    "Sesi ASIK terputus karena akun ASIK puskesmas dipakai login di perangkat lain."
+    " Akan dicoba lagi pada jadwal berikutnya."
+)
 
 # (substring in error_message, reason). First match wins; checked in order.
 # Account problems: they stop a whole run, so the cron outcome reuses them.
@@ -48,9 +58,10 @@ _RULES: tuple[tuple[str, str], ...] = _ACCOUNT_RULES + (
     ("exceeded", "Pengisian ASIK terlalu lama dan dihentikan. Akan dicoba lagi."),
     # Register (CREATE) outcomes — app/tasks/create_patient.py _REGISTER_FAIL_REASON.
     (ALREADY_SERVED_MARKER, ALREADY_SERVED_REASON),
-    ("dukcapil_invalid:", "NIK, nama, atau tanggal lahir tidak cocok dengan Dukcapil. Periksa identitas pasien di SIMPUS."),
+    ("dukcapil_invalid:", DUKCAPIL_REASON),
     ("wali flow not yet supported", WALI_REASON),
     ("no ASIK default alamat configured", NO_ALAMAT_REASON),
+    (SESSION_ENDED_MARKER, SESSION_ENDED_REASON),
 )
 
 

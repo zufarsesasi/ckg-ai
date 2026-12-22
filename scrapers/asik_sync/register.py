@@ -70,11 +70,53 @@ from helpers import (  # noqa: E402
     save_auth_state,
     login,
     close_popups,
+    verify_session,
 )
 
 console = Console()
 
 REGISTER_PATH = "/ckg-pendaftaran-individu"
+
+# ASIK allows one session per account: another login (petugas, or another
+# device) ends ours. The page then gets 401s and logs itself out to
+# /auth/login within ~2 s of opening — after "Daftar Baru" has already rendered
+# (measured live 2026-12-22, BONANG I). The backend maps this text to the
+# petugas' reason (app/services/sync_failure_reason.py).
+SESSION_ENDED_MSG = "ASIK session ended (account logged in elsewhere?)"
+
+
+class AsikSessionEnded(RuntimeError):
+    def __init__(self, where: str, *, before_fill: bool = False):
+        super().__init__(f"{SESSION_ENDED_MSG} — {where}")
+        self.before_fill = before_fill  # nothing typed yet: safe to log in and retry
+
+
+def _on_login_page(page: Page) -> bool:
+    return "/login" in page.url.lower()
+
+
+def _wait_registration_page(page: Page, base_url: str, timeout_ms: int = 15000) -> None:
+    """Wait for "Daftar Baru", then confirm the session server-side.
+
+    The button renders before the page's own session check logs a dead session
+    out, so a visible button alone proves nothing — GET /me must answer 200.
+    Raises AsikSessionEnded when the session is gone, RuntimeError when the
+    button never shows."""
+    deadline = time.monotonic() + timeout_ms / 1000
+    btn = page.get_by_role("button", name="Daftar Baru", exact=True)
+    while True:
+        if _on_login_page(page):
+            raise AsikSessionEnded("redirected to login on the registration page", before_fill=True)
+        try:
+            if btn.count() and btn.first.is_visible():
+                break
+        except Exception:
+            pass
+        if time.monotonic() > deadline:
+            raise RuntimeError("could not click 'Daftar Baru' (button not shown within 15 s)")
+        page.wait_for_timeout(300)
+    if not verify_session(page.context, base_url):
+        raise AsikSessionEnded("session rejected on the registration page", before_fill=True)
 
 # vue2-datepicker month-panel cell abbreviations (id-ID). Candidates per month
 # so a locale variant for August (Agt/Agu/Ags) still resolves.
@@ -733,6 +775,8 @@ def _read_outcome(page: Page, timeout_ms: int = 8000):
         console.print(f"    no-outcome screenshot: {shot}")
     except Exception:
         pass
+    if _on_login_page(page):
+        raise AsikSessionEnded("logged out after Selanjutnya")
     raise RuntimeError("could not determine outcome after Selanjutnya (no guard, no step-2 markers)")
 
 
@@ -1275,6 +1319,8 @@ def _register_flow(page: Page, base_url: str, reg: dict, dry_run_probe: bool):
     _dismiss_consent_modal(page)
     page.wait_for_timeout(500)
 
+    _wait_registration_page(page, base_url)
+
     console.print("[bold cyan]Step 3: Daftar Baru → Formulir Pendaftaran[/bold cyan]")
     if not _click_button_by_text(page, "Daftar Baru"):
         raise RuntimeError("could not click 'Daftar Baru'")
@@ -1422,9 +1468,20 @@ def run(args) -> dict:
             save_auth_state(context, page, base_url)
             result["captcha_seconds"] = round(captcha_duration or 0.0, 2)
 
-            outcome, served_detail, step2_dom, shot, extra = _register_flow(
-                page, base_url, reg, dry_run_probe
-            )
+            try:
+                outcome, served_detail, step2_dom, shot, extra = _register_flow(
+                    page, base_url, reg, dry_run_probe
+                )
+            except AsikSessionEnded as exc:
+                if not exc.before_fill:
+                    raise  # data was already entered: never re-run past step 1
+                # Ended before anything was filled: log in again once and retry.
+                console.print(f"[yellow]{exc} — logging in again (once)[/yellow]")
+                login(page, base_url, cfg.get("credentials", {}), headless=headless, config=cfg)
+                save_auth_state(context, page, base_url)
+                outcome, served_detail, step2_dom, shot, extra = _register_flow(
+                    page, base_url, reg, dry_run_probe
+                )
             result["outcome"] = outcome
             result["served_detail"] = served_detail
             result["step2_dom"] = step2_dom

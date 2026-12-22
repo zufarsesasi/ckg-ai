@@ -36,6 +36,7 @@ PERLU_WALI_BALITA = "perlu_wali_balita"
 PERLU_WALI_NIK = "perlu_wali_nik"
 ADA_DI_ASIK_TANGGAL_LAIN = "ada_di_asik_tanggal_lain"
 SUDAH_MENERIMA_LAYANAN = "sudah_menerima_layanan"
+DITOLAK_DUKCAPIL = "ditolak_dukcapil"
 JADWAL_MATI = "jadwal_mati"
 ISI_ASIK_MATI = "isi_asik_mati"
 DAFTAR_BARU_MATI = "daftar_baru_mati"
@@ -69,6 +70,7 @@ _ALASAN: dict[str, str] = {
     ),
     # Shared with the sync list's failure reasons (same objects — test-pinned).
     SUDAH_MENERIMA_LAYANAN: sfr.ALREADY_SERVED_REASON,
+    DITOLAK_DUKCAPIL: sfr.DUKCAPIL_REASON,
     KREDENSIAL_KOSONG: sfr.CRED_NOT_SET_REASON,
     LOGIN_DIJEDA: sfr.LOGIN_PAUSED_REASON,
     ALAMAT_KOSONG: sfr.NO_ALAMAT_REASON,
@@ -248,14 +250,14 @@ def any_sync_job_exists(probe: bool = False) -> ColumnElement[bool]:
     return _exists((SyncJob.patient_id == Patient.id, SyncJob.deleted_at.is_(None)), probe)
 
 
-def already_served_exists(probe: bool = False) -> ColumnElement[bool]:
-    """A previous register answered already_served — terminal (create_batch skips
-    it, or the cron lookback would re-pick the same patient every run)."""
-    return _exists((
-        SyncJob.patient_id == Patient.id,
-        SyncJob.error_message.like(f"{sfr.ALREADY_SERVED_MARKER}%"),
-        SyncJob.deleted_at.is_(None),
-    ), probe)
+# Register outcomes that retrying with the same SIMPUS data cannot change.
+# create_one_patient stores the outcome in patients.asik_create_block; the
+# CREATE step skips the row while it is set, and a SIMPUS pull that sees the
+# visit's content changed clears it (app/tasks/simpus.py) — one more try.
+CREATE_BLOCK_OUTCOMES: dict[str, str] = {
+    "already_served": SUDAH_MENERIMA_LAYANAN,
+    "dukcapil_invalid": DITOLAK_DUKCAPIL,
+}
 
 
 # ─────────────────────────── classifier ──────────────────────────────────────
@@ -289,7 +291,7 @@ def create_block(row, today: date, sched: Schedule) -> tuple[str, str] | None:
     has nothing to register from and skips it).
 
     ``row`` needs: match_status, asik_synced_at, has_simpus_data, epus_tandai_ckg,
-    filter_date, nik, birth_date, same_year_asik_date, already_served, has_sync_job."""
+    filter_date, nik, birth_date, same_year_asik_date, asik_create_block, has_sync_job."""
     if row.match_status != MatchStatus.EPUS_ONLY:
         return None
     if row.asik_synced_at is not None:
@@ -321,9 +323,7 @@ def _patient_gate(row, today: date) -> str | None:
         return wali
     if row.same_year_asik_date is not None:
         return ADA_DI_ASIK_TANGGAL_LAIN
-    if row.already_served:
-        return SUDAH_MENERIMA_LAYANAN
-    return None
+    return CREATE_BLOCK_OUTCOMES.get(row.asik_create_block or "")
 
 
 def _schedule_gate(s: Schedule) -> str | None:

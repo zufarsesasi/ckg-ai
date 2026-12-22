@@ -645,6 +645,27 @@ gate from there, and shared sentences are the `sync_failure_reason` constants �
 are exactly the rows labelled `menunggu_jadwal`. A new CREATE gate goes in that
 module, never inline in `create_batch`.
 
+**A register answer that retrying cannot change is not retried** (decided
+2026-12-22): `already_served` ("Individu sudah menerima layanan", CKG is once a
+year) and `dukcapil_invalid` are stored in `patients.asik_create_block`
+(`CREATE_BLOCK_OUTCOMES`); `create_batch` skips the row while it is set, the
+list shows `sudah_menerima_layanan` / `ditolak_dukcapil`. A SIMPUS pull whose
+`content_hash` for that (NIK, day) changed clears it (`_release_create_block`
+in `app/tasks/simpus.py`, same hash rule as the re-sync in §9) → one more try.
+Transient errors (`error`, a failed click) stay retried. Without this, the cron
+lookback re-registered the same patients every run (~80 s each, a failed job
+each — 17 of 32 BONANG I patients on 2026-12-22).
+
+**ASIK allows one session per account** (measured 2026-12-22): a dead session
+still renders the page for ~1 s, then gets 401s and logs itself out to
+`/auth/login`. `register.py` therefore never trusts a visible "Daftar Baru"
+without `GET /me` == 200 (`_wait_registration_page`); a session that ended
+**before anything was typed** gets one fresh login + retry, later never (the
+form may hold the patient). The error text starts with `SESSION_ENDED_MSG`,
+mapped for petugas by `sync_failure_reason.SESSION_ENDED_MARKER` (test-pinned).
+Petugas are told on Jadwal Otomatis / Kredensial ASIK to pick a time outside
+service hours — their own ASIK login and CKG Bot's end each other's session.
+
 ---
 
 ## 11. One frontend (frontend-dashboard and frontend-shared were removed)

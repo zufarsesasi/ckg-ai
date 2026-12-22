@@ -399,6 +399,12 @@ export default function JadwalOtomatisPage() {
                     {errors.jam?.message ?? errors.menit?.message}
                   </p>
                 )}
+                <p className="text-[13px] text-[var(--muted-foreground)]">
+                  Pilih jam di luar jam pelayanan. ASIK hanya mengizinkan satu sesi
+                  per akun: selama CKG Bot berjalan, petugas yang membuka ASIK
+                  dengan akun puskesmas yang sama akan keluar (logout), dan CKG Bot
+                  terhenti bila petugas login.
+                </p>
               </div>
 
               <div className="space-y-1">

@@ -186,3 +186,25 @@ def test_latest_visit_of_the_day_decides(db):
     res = simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 7, idk=1), _item(nik, 60, idk=2)])
     assert res["patients_remerge"] == 0
     assert _state(db, p) == (NOW, NOW)
+
+
+def test_corrected_visit_releases_a_create_block(db):
+    # already_served / dukcapil_invalid stop the daily CREATE retry until SIMPUS
+    # changes the visit; then it gets one more try.
+    pk = _pk(db)
+    nik = "3300000000000108"
+    simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6)])
+    db.execute(sa.update(Patient).where(Patient.puskesmas_id == pk, Patient.nik == nik)
+               .values(asik_create_block="dukcapil_invalid"))
+
+    def block():
+        return db.scalar(select(Patient.asik_create_block).where(
+            Patient.puskesmas_id == pk, Patient.nik == nik))
+
+    res = simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6, extra_field="x")])
+    assert res["patients_create_retry"] == 0
+    assert block() == "dukcapil_invalid"
+
+    res = simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 60)])
+    assert res["patients_create_retry"] == 1
+    assert block() is None

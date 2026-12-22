@@ -405,9 +405,12 @@ def _run_register(
                 "error": f"register subprocess exceeded {timeout}s wall clock — killed",
             }
         if proc.returncode not in (0, None):
+            # register.py writes its result (with the exception text) even when it
+            # fails — keep that text, or every failure reads "exited 1".
+            written = _read_register_output(out_path).get("error") or ""
             return {
                 "outcome": "error",
-                "error": f"register exited {proc.returncode}",
+                "error": f"register exited {proc.returncode}: {written}"[:2000],
                 "login_exhausted": breaker.LOGIN_EXHAUSTED_MARKER in markers,
             }
         return _read_register_output(out_path)
@@ -479,7 +482,9 @@ def probe_batch(
     ).all())
 
     blobs = simpus_visit_crud.blobs_for_patients(db, [p.id for p in patients])
-    tally = {"would_create": 0, "already_served": 0, "dukcapil_invalid": 0, "error": 0}
+    tally = {
+        "would_create": 0, "already_served": 0, "dukcapil_invalid": 0, "needs_wali": 0, "error": 0,
+    }
     would_create_niks: list[str] = []
     first_step2_dom: Any = None
 
@@ -494,6 +499,13 @@ def probe_batch(
         if not simpus:
             log.warning("probe %d/%d NIK=%s: no SIMPUS visit", i, total, nik)
             tally["error"] += 1
+            continue
+        # Same own-NIK / age gate as create_batch: the CREATE step never sends
+        # these to ASIK, so the probe must not count them as errors.
+        block = _wali_block_reason(nik, patient.birth_date, patient.filter_date)
+        if block:
+            log.info("probe %d/%d NIK=%s: needs wali flow — skip (%s)", i, total, nik, block)
+            tally["needs_wali"] += 1
             continue
 
         try:
@@ -695,6 +707,13 @@ def create_one_patient(
     if outcome != "created":
         reason = _REGISTER_FAIL_REASON.get(outcome) or out.get("error") or f"outcome {outcome}"
         _log_line(redis_client, log_key, chan, f"[create] not created — {outcome}: {reason}")
+        if outcome in skip.CREATE_BLOCK_OUTCOMES:
+            # Same SIMPUS data → same answer: not retried until the visit changes.
+            db.execute(
+                update(Patient)
+                .where(Patient.id == patient.id, Patient.deleted_at.is_(None))
+                .values(asik_create_block=outcome, updated_at=func.now())
+            )
         sync_job_crud.mark_failed(db, job, f"{outcome}: {reason}"[:2000], datetime.now(UTC))
         try:
             redis_client.publish(chan, "__failed__")
@@ -842,12 +861,13 @@ def create_batch(
     conds.append(Patient.birth_date <= date(today.year - 6, today.month, today.day))
     # CKG is one screening per person per year: a same-NIK row with ASIK data in the
     # same year means ASIK already has this person. Decision: leave those alone — no
-    # job, no retry. already_served is terminal (else the cron lookback re-picks the
-    # same patient every run). Both shared with the patient list's reasons
+    # job, no retry. A previous already_served / dukcapil_invalid answer is skipped
+    # until a SIMPUS pull sees the visit changed (else the cron lookback re-picks
+    # the same patient every run). Both shared with the patient list's reasons
     # (app/services/create_skip_reason.py). The manual single create (create.run_one)
     # does not go through here.
     conds.append(~skip.has_same_year_asik())
-    conds.append(~skip.already_served_exists())
+    conds.append(Patient.asik_create_block.is_(None))
     patients = list(db.scalars(
         select(Patient)
         .options(load_only(

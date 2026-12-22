@@ -97,6 +97,15 @@ class Patient(UUIDPKMixin, TimestampMixin, SoftDeleteMixin, Base):
         DateTime(timezone=True), nullable=True
     )
 
+    # The last CREATE (register) attempt ended in an answer that retrying with
+    # the same SIMPUS data cannot change: "already_served" (ASIK: CKG already
+    # received this year) or "dukcapil_invalid" (identity rejected by Dukcapil).
+    # The CREATE step skips the row while set; a SIMPUS pull that sees this
+    # visit's content_hash change clears it, so a fixed visit is tried once more
+    # (app/tasks/simpus.py). NULL = not blocked. Values:
+    # app/services/create_skip_reason.CREATE_BLOCK_OUTCOMES.
+    asik_create_block: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
     puskesmas: Mapped["Puskesmas"] = relationship()
 
     __table_args__ = (

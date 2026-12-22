@@ -61,8 +61,7 @@ def _asik_status_cols() -> tuple:
     alamat = Puskesmas.asik_default_alamat
     return (
         case((unsent_epus_only, skip.same_year_asik_date())).label("same_year_asik_date"),
-        case((unsent_epus_only, skip.already_served_exists(probe=True)), else_=false())
-        .label("already_served"),
+        Patient.asik_create_block,
         case((unsent_epus_only, skip.any_sync_job_exists(probe=True)), else_=false())
         .label("has_sync_job"),
         CronConfig.id.isnot(None).label("cfg_ada"),

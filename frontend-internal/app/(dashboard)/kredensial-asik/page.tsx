@@ -31,6 +31,7 @@ import type { AsikCredCheck } from "@/lib/api/types";
 const NOTES = [
   "Kredensial dipakai CKG Bot untuk login ke ASIK atas nama puskesmas Anda; pastikan akun ASIK puskesmas yang benar.",
   "Password tidak dapat dilihat lagi setelah disimpan — hanya bisa diganti atau dihapus.",
+  "ASIK hanya mengizinkan satu sesi per akun. Saat CKG Bot berjalan, petugas yang membuka ASIK dengan akun yang sama akan keluar (logout), dan sebaliknya. Pilih jam Jadwal Otomatis di luar jam pelayanan.",
   "Tombol “Cek kredensial” mencoba login ke ASIK sekali dengan kredensial tersimpan (paling sering 5 menit sekali). Menyimpan kredensial tidak otomatis mengeceknya.",
   "Login gagal berulang dapat mengunci akun ASIK; CKG Bot menjeda login ASIK setelah 2 kali gagal berturut-turut sampai kredensial diganti.",
   "Menghapus kredensial menghentikan pengisian otomatis ASIK untuk puskesmas Anda.",
