@@ -2,13 +2,10 @@
 =============================================================================
 ASIK CKG Pelayanan Scraper — per-NIK variant
 =============================================================================
-Mirrors ../asik_sync/sync.py's NIK-search flow (3-tab walk, badge==1 OR
-mulai==1 predicate to detect "filter narrowed") but, instead of opening
-the patient detail page to fill SurveyJS forms, scrapes that single
+Finds the NIK's visit by asking each Pelayanan tab's list for that NIK (the
+encrypted SSI list, helpers/ssi.py — since 2026-12), then scrapes that single
 record via ``scrape_patient_via_api`` (same code path the puskesmas-wide
-ASIK scraper uses for each list-claim record).
-
-Sync's helpers are imported, not duplicated. **Do not modify sync.py.**
+ASIK scraper uses for each list row).
 
 Output mirrors the puskesmas-wide scraper exactly:
 
@@ -31,12 +28,11 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-# Reuse asik helpers + asik_sync NIK-search helpers via sys.path injection
+# Reuse asik helpers via sys.path injection
 PATIENT_DIR = Path(__file__).resolve().parent
 SCRAPERS_ROOT = PATIENT_DIR.parent
 sys.path.insert(0, str(SCRAPERS_ROOT))  # for _lifecycle
 sys.path.insert(0, str(SCRAPERS_ROOT / "asik"))
-sys.path.insert(0, str(SCRAPERS_ROOT / "asik_sync"))
 
 # Parent-death watchdog: kill ourselves if the launching terminal closes.
 from _lifecycle import install as _install_lifecycle  # noqa: E402
@@ -49,7 +45,6 @@ from helpers import (  # noqa: E402
     OUTPUT_DIR,
     SCREENSHOT_DIR,
     SESSION_DIR,
-    APIInterceptor,
     load_config,
     launch_persistent_context,
     restore_saved_auth_state,
@@ -58,14 +53,8 @@ from helpers import (  # noqa: E402
     navigate_to_pelayanan,
     close_popups,
 )
-from patient_scraper import scrape_patient_via_api, get_mitra_token  # noqa: E402
-from sync import (  # noqa: E402
-    _click_tab,
-    _fill_search_input,
-    _find_mulai_button_count,
-    _read_active_tab_count,
-    _select_nik_filter,
-)
+from helpers import ssi  # noqa: E402
+from patient_scraper import scrape_patient_via_api  # noqa: E402
 
 console = Console()
 
@@ -76,80 +65,23 @@ _TABS: tuple[tuple[str, str], ...] = (
 )
 
 
-_SPECIFIC_SEARCH_PATH = "/api/pkg/specific-search/layanan-ckg"
-
-
-def _specific_search_records(interceptor: APIInterceptor) -> list[dict]:
-    """Concatenate non-empty specific-search/layanan-ckg responses since clear().
-
-    The on-page NIK search box does NOT refilter ``/api/pkg/list-claim`` — it
-    fires ``/api/pkg/specific-search/layanan-ckg`` and the result of THAT
-    endpoint is what the rendered table reflects. So this is the source of
-    truth for "what patient does this NIK refer to".
-    """
-    seen: set[str] = set()
-    out: list[dict] = []
-    for entry in interceptor.all_responses:
-        if _SPECIFIC_SEARCH_PATH not in entry["url"]:
-            continue
-        if entry.get("status") != 200:
-            continue
-        body = entry.get("body") or {}
-        data = body.get("data") or []
-        if not isinstance(data, list):
-            continue
-        for r in data:
-            rid = str(r.get("reg_id") or "")
-            if rid and rid not in seen:
-                seen.add(rid)
-                out.append(r)
-    return out
-
-
-def _find_patient_tab_and_record(
-    page: Page, interceptor: APIInterceptor, nik: str
-) -> tuple[str | None, dict | None]:
-    """Mirror asik_sync.sync's NIK-search flow: walk Belum / Sedang / Selesai
-    Pemeriksaan, refire NIK input on each, check the predicate
-    ``badge == 1 OR mulai == 1`` (sync's exact predicate). When the predicate
-    trips, pick the patient record from the captured
-    ``/api/pkg/specific-search/layanan-ckg`` response — that endpoint IS the
-    NIK-filtered source the SPA renders from. Strict ``patient_nik == nik``
-    match.
+def _find_patient_tab_and_record(page: Page, nik: str) -> tuple[str | None, dict | None]:
+    """Find the NIK's visit: ask each Pelayanan tab's list for that NIK (the
+    encrypted SSI list the page itself uses since 2026-12 — helpers/ssi.py;
+    a NIK search has no date filter, as on the page). Strict
+    ``patient_nik == nik``; when one tab holds several visits, the latest
+    screening date wins.
 
     Returns (tab_name, record) on success, (None, None) on miss.
     """
+    user = ssi.page_user(page)
     for tab_name, _key in _TABS:
-        console.print(f"  Trying tab: {tab_name}")
-        interceptor.clear()
-        _click_tab(page, tab_name)
-        page.wait_for_timeout(1500)
-        # Tab switch can reset the dropdown back to Nama; re-select NIK
-        # and re-fire the search so specific-search refires for this tab.
-        _select_nik_filter(page)
-        _fill_search_input(page, nik)
-        page.wait_for_timeout(3000)
-        badge = _read_active_tab_count(page)
-        mulai = _find_mulai_button_count(page)
-        console.print(f"    badge={badge} mulai_buttons={mulai}")
-        if not (badge == 1 or mulai == 1):
-            continue
-
-        records = _specific_search_records(interceptor)
-        match = next(
-            (r for r in records if str(r.get("patient_nik") or "").strip() == nik),
-            None,
-        )
-        if match is not None:
-            return tab_name, match
-        # Predicate tripped but specific-search has no NIK match — bail on
-        # this tab and keep walking. Don't blindly scrape the visible row;
-        # without specific-search confirmation we can't trust it's the right
-        # patient.
-        console.print(
-            f"    [yellow]predicate tripped but specific-search has no NIK "
-            f"match (captured={len(records)})[/yellow]"
-        )
+        rows, _meta = ssi.list_page(page, tab_name=tab_name, date=None, nik=nik, user=user)
+        matches = [r for r in rows if r.get("patient_nik") == nik]
+        console.print(f"  Tab {tab_name}: rows={len(rows)} nik_matches={len(matches)}")
+        if matches:
+            matches.sort(key=lambda r: r.get("screening_date") or "", reverse=True)
+            return tab_name, matches[0]
     return None, None
 
 
@@ -208,8 +140,6 @@ def run(args) -> dict:
             page = context.new_page()
 
         page.set_default_timeout(cfg.get("timeout", 60000))
-        interceptor = APIInterceptor(verbose=False)
-        context.on("response", interceptor.on_response)
 
         try:
             captcha_duration = login(
@@ -222,14 +152,8 @@ def run(args) -> dict:
             navigate_to_pelayanan(page, base_url)
             close_popups(page)
 
-            # Mirror asik_sync.sync.run: type NIK once before walking tabs
-            # so the very first list-claim refires with the search applied.
             console.print(f"\n[bold cyan]Searching NIK={nik}[/bold cyan]")
-            _select_nik_filter(page)
-            _fill_search_input(page, nik)
-            page.wait_for_timeout(2500)
-
-            tab_name, target = _find_patient_tab_and_record(page, interceptor, nik)
+            tab_name, target = _find_patient_tab_and_record(page, nik)
             if target is None:
                 output["metadata"]["reason"] = "nik_not_found_in_asik"
                 msg = (
@@ -244,9 +168,6 @@ def run(args) -> dict:
             result_key = _result_key_for_tab(tab_name or "")
             console.print(f"  [green]Patient found in: {tab_name}[/green]")
 
-            mitra = get_mitra_token(page.context, base_url)
-            console.print(f"  [dim]mitra token: {mitra[:24]}…[/dim]")
-
             reg_id = target.get("reg_id")
             faskes_code = target.get("faskes_code")
             screening_date = target.get("screening_date")
@@ -256,12 +177,11 @@ def run(args) -> dict:
             )
 
             detail = scrape_patient_via_api(
-                page.context,
-                base_url=base_url,
+                page,
                 faskes_code=faskes_code,
                 screening_date=screening_date,
                 reg_id=reg_id,
-                mitra=mitra,
+                ticket_number=target.get("ticket_number") or "",
                 patient_label=label,
                 pelayanan_nakes_only=bool(cfg.get("pelayanan_nakes_only", False)),
                 include_blank_forms=bool(cfg.get("include_blank_forms", False)),

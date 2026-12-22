@@ -18,7 +18,6 @@ SAFETY: Never clicks "Kirim", "Selesaikan Layanan", or any submit button.
 =============================================================================
 """
 
-import json
 import os
 from datetime import date, datetime
 from pathlib import Path
@@ -26,6 +25,7 @@ from pathlib import Path
 from playwright.sync_api import Page
 from rich.console import Console
 
+from helpers import ssi
 from helpers.auth import SessionExpiredError
 
 console = Console()
@@ -727,28 +727,45 @@ def _compute_age_id(iso_dob: str | None, ref: date | None = None) -> str:
 
 
 def _format_detail_data_from_api(data: dict) -> dict:
-    """Shape the /detail-screening JSON into the existing scraper output schema."""
+    """Shape the detail JSON into the existing scraper output schema.
+
+    Reads both spellings: the old /detail-screening (``patient_full_name``,
+    ``patient_born_date``, ticket inside patient_detail) and the SSI
+    detail-screening-ssi (``patient_fullname``, ``patient_birth_date``,
+    ``job`` inside patient_detail, ticket at the top level)."""
     pd = data.get("patient_detail") or {}
     dom = data.get("domicile") or {}
-    job = data.get("job") or pd.get("patient_job") or {}
+    job = data.get("job") or pd.get("job") or pd.get("patient_job") or {}
+
+    def pick(*keys):
+        for k in keys:
+            v = pd.get(k)
+            if v:
+                return v
+        return None
+
+    born = pick("patient_born_date", "patient_birth_date")
+    full_name = pick("patient_full_name", "patient_fullname")
+    wali_name = (pick("wali_full_name", "wali_fullname") or "").strip()
+    wali_born = pick("wali_born_date", "wali_birth_date")
+    ticket = pd.get("ticket_number") or data.get("ticket_number")
 
     individu: dict = {}
     if pd.get("patient_nik"):
         individu["NIK"] = pd["patient_nik"]
-    if pd.get("patient_born_date"):
-        individu["Tanggal Lahir"] = _fmt_id_date(pd["patient_born_date"])
-        age = _compute_age_id(pd["patient_born_date"])
+    if born:
+        individu["Tanggal Lahir"] = _fmt_id_date(born)
+        age = _compute_age_id(born)
         if age:
             individu["Umur"] = age
     if pd.get("patient_gender"):
         individu["Jenis Kelamin"] = _fmt_gender(pd["patient_gender"])
     # The existing dialog uses "Nama Ibu/Wali" = "-" when empty; preserve that.
-    wali_name_for_individu = (pd.get("wali_full_name") or "").strip() or "-"
-    individu["Nama Ibu/Wali"] = wali_name_for_individu
-    if pd.get("ticket_number"):
-        individu["Nomor Tiket"] = pd["ticket_number"]
-    if pd.get("patient_full_name"):
-        individu["Nama"] = pd["patient_full_name"].strip()
+    individu["Nama Ibu/Wali"] = wali_name or "-"
+    if ticket:
+        individu["Nomor Tiket"] = ticket
+    if full_name:
+        individu["Nama"] = full_name.strip()
     if pd.get("patient_mobile_number"):
         individu["No. HP/WA orang tua"] = _fmt_mobile(pd["patient_mobile_number"])
     job_name = job.get("text") or job.get("name")
@@ -758,13 +775,13 @@ def _format_detail_data_from_api(data: dict) -> dict:
     detail: dict = {"data_individu": individu}
 
     # Optional data_wali (only when a guardian is present)
-    if (pd.get("wali_full_name") or "").strip():
+    if wali_name:
         wali: dict = {}
         if pd.get("wali_nik"):
             wali["NIK"] = pd["wali_nik"]
-        wali["Nama"] = pd["wali_full_name"].strip()
-        if pd.get("wali_born_date"):
-            wali["Tanggal Lahir"] = _fmt_id_date(pd["wali_born_date"])
+        wali["Nama"] = wali_name
+        if wali_born:
+            wali["Tanggal Lahir"] = _fmt_id_date(wali_born)
         if pd.get("wali_gender"):
             wali["Jenis Kelamin"] = _fmt_gender(pd["wali_gender"])
         if pd.get("wali_mobile_number"):
@@ -789,66 +806,6 @@ def _format_detail_data_from_api(data: dict) -> dict:
         detail["data_domisili"] = domisili
 
     return detail
-
-
-def get_mitra_token(context, base_url: str) -> str:
-    """Call POST {base_url}/encrypt with an empty filter dict; return data_encrypt.
-
-    The `mitra` field on /detail-screening is the encrypted form of the
-    (empty) outer filter dialog. The result is stable for a session, so the
-    caller is expected to cache it.
-    """
-    payload_inner = {
-        "mitra_code": "",
-        "kegiatan_code": "",
-        "kategori_code": "",
-        "sub_kategori_code": "",
-        "location_province": "",
-        "location_city": "",
-        "location_district": "",
-        "location_subdistrict": "",
-        "location_detail": "",
-        "paket_tag_code": "",
-    }
-    resp = context.request.post(
-        f"{base_url}/encrypt",
-        data=json.dumps({"data": json.dumps(payload_inner)}),
-        headers={"Content-Type": "application/json"},
-    )
-    if resp.status in (401, 403):
-        raise SessionExpiredError(f"/encrypt returned {resp.status} (session expired)")
-    if not resp.ok:
-        raise RuntimeError(f"/encrypt returned {resp.status}")
-    body = resp.json()
-    # `token_encrypt` is the AES ciphertext used as `mitra` on /detail-screening.
-    # `data_encrypt` is just the plaintext echoed back.
-    token = body.get("token_encrypt")
-    if not token:
-        raise RuntimeError(f"/encrypt response missing token_encrypt: {body}")
-    return token
-
-
-def fetch_detail_screening(context, base_url: str, *, faskes_code: str,
-                           screening_date: str, reg_id: str, mitra: str) -> dict:
-    """Call POST /api/pkg/detail-screening. Returns the `data` sub-object."""
-    resp = context.request.post(
-        f"{base_url}/api/pkg/detail-screening",
-        data=json.dumps({
-            "faskes_code": faskes_code,
-            "screening_date": screening_date,
-            "reg_id": reg_id,
-            "mitra": mitra,
-        }),
-        headers={"Content-Type": "application/json"},
-    )
-    if resp.status in (401, 403):
-        raise SessionExpiredError(
-            f"/detail-screening {reg_id} returned {resp.status} (session expired)"
-        )
-    if not resp.ok:
-        raise RuntimeError(f"/detail-screening {reg_id} returned {resp.status}")
-    body = resp.json()
-    return body.get("data") or {}
 
 
 # =============================================================================
@@ -878,36 +835,6 @@ _TATA_STATUS_LABELS = {
 }
 # Statuses whose per-row form is empty → table row only, no form open.
 _TATA_EMPTY_STATUSES = {"belum_dilakukan", ""}
-
-
-def fetch_tatalaksana_detail(context, base_url: str, *, faskes_code: str,
-                             reg_id: str, program_code: str = "pkg") -> dict:
-    """Call POST /api/pkg/tatalaksana/list-detail. Returns the `data` sub-object.
-
-    `faskes_code` + `reg_id` are the same values used for /detail-screening;
-    `program_code` comes from the /detail-screening response (default "pkg").
-    `find_one` stays empty — only `find_two` selects the patient.
-    """
-    resp = context.request.post(
-        f"{base_url}/api/pkg/tatalaksana/list-detail",
-        data=json.dumps({
-            "find_one": {"faskes_code": "", "ta_lak_id": ""},
-            "find_two": {
-                "faskes_code": faskes_code,
-                "reg_id": reg_id,
-                "program_code": program_code or "pkg",
-            },
-        }),
-        headers={"Content-Type": "application/json"},
-    )
-    if resp.status in (401, 403):
-        raise SessionExpiredError(
-            f"/tatalaksana/list-detail {reg_id} returned {resp.status} (session expired)"
-        )
-    if not resp.ok:
-        raise RuntimeError(f"/tatalaksana/list-detail {reg_id} returned {resp.status}")
-    body = resp.json()
-    return body.get("data") or {}
 
 
 def _compose_hasil_pemeriksaan(parameter: dict, tatalaksana_name: str | None) -> str | None:
@@ -998,8 +925,8 @@ def _format_tatalaksana_rows(data: dict) -> list[dict]:
     return out_rows
 
 
-def scrape_patient_tatalaksana(context, *, base_url: str, faskes_code: str,
-                               reg_id: str, program_code: str = "pkg",
+def scrape_patient_tatalaksana(page, *, faskes_code: str, reg_id: str,
+                               program_code: str = "pkg", screening_year: str = "",
                                tab_pool: list | None = None) -> dict | None:
     """Fetch + shape the Tatalaksana table, reading per-row forms where present.
 
@@ -1007,10 +934,19 @@ def scrape_patient_tatalaksana(context, *, base_url: str, faskes_code: str,
     ``None`` when the patient has no tatalaksana rows. Reuses the caller's
     ``tab_pool`` so per-row form tabs share the patient's open pages.
     """
-    data = fetch_tatalaksana_detail(
-        context, base_url,
-        faskes_code=faskes_code, reg_id=reg_id, program_code=program_code,
+    context = page.context
+    data = ssi.tatalaksana(
+        page, faskes_code=faskes_code, reg_id=reg_id,
+        program_code=program_code, screening_year=screening_year,
     )
+    # The SSI detail-tatalaksana response has not been observed live yet: read
+    # it only in the old list-detail shape, and refuse anything else loudly
+    # rather than report "no tatalaksana".
+    if not isinstance(data.get("tatalaksana"), list):
+        raise RuntimeError(  # noqa: TRY004 — a shape we don't know, not a caller bug
+            "detail-tatalaksana: unrecognised response shape (keys: "
+            + ", ".join(sorted(data)[:15]) + ")"
+        )
     rows = _format_tatalaksana_rows(data)
     if not rows:
         return None
@@ -1056,8 +992,8 @@ def scrape_patient_tatalaksana(context, *, base_url: str, faskes_code: str,
     }
 
 
-def scrape_patient_via_api(context, *, base_url: str, faskes_code: str,
-                           screening_date: str, reg_id: str, mitra: str,
+def scrape_patient_via_api(page, *, faskes_code: str, screening_date: str,
+                           reg_id: str, ticket_number: str = "",
                            patient_label: str = "",
                            pelayanan_nakes_only: bool = False,
                            include_blank_forms: bool = False,
@@ -1077,13 +1013,10 @@ def scrape_patient_via_api(context, *, base_url: str, faskes_code: str,
     """
     console.print(f"\n    [bold]Patient (API): {patient_label or reg_id}[/bold]")
 
-    data = fetch_detail_screening(
-        context, base_url,
-        faskes_code=faskes_code,
-        screening_date=screening_date,
-        reg_id=reg_id,
-        mitra=mitra,
-    )
+    context = page.context
+    # Since 2026-12 the detail comes from the encrypted SSI endpoint, sent from
+    # inside the page (helpers/ssi.py); normalised to the old field names.
+    data = ssi.detail(page, reg_id=reg_id, ticket_number=ticket_number)
 
     result = {
         "detail_data": _format_detail_data_from_api(data),
@@ -1177,11 +1110,11 @@ def scrape_patient_via_api(context, *, base_url: str, faskes_code: str,
         if scrape_tatalaksana and data.get("is_have_tatalaksana"):
             try:
                 tata = scrape_patient_tatalaksana(
-                    context,
-                    base_url=base_url,
+                    page,
                     faskes_code=faskes_code,
                     reg_id=reg_id,
                     program_code=data.get("program_code") or "pkg",
+                    screening_year=str(data.get("screening_date") or screening_date or "")[:4],
                     tab_pool=tab_pool,
                 )
                 if tata:

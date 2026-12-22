@@ -33,13 +33,28 @@ CLI args → launch browser → login (CAPTCHA) → navigate to /ckg-pelayanan
 → write final JSON
 ```
 
-> **2026-12-22: ASIK changed the list API.** The Pelayanan list now loads from
-> `POST /api/pkg/ssi/list-kunjungan-umum` with an encoded `{"_d": "<string>"}`
-> body; list-claim / specific-search no longer fire (seen live, BONANG I). The
-> flow above reads 0 rows until it is reworked. Guard: a tab whose badge shows
-> N > 0 while no list rows were captured raises `ASIK_LIST_UNREADABLE` (exit ≠ 0,
-> job FAILED) instead of reporting an empty success — `_check_list_readable`,
-> `tests/test_list_unreadable.py`.
+> **Since 2026-12-22 the calls above are the encrypted "SSI" API**
+> (`helpers/ssi.py`, seen live on BONANG I). `list-claim`, `specific-search`,
+> `detail-screening` (now 500) and `tatalaksana/list-detail` are gone:
+> - list → `POST /api/pkg/ssi/list-kunjungan-umum`, **requested by us** per tab
+>   (`status` hadir / layanan-mulai / layanan-selesai) and page (10 rows,
+>   `meta.total_page`), not read from a tab click (re-clicking the active tab
+>   fires nothing). Rows are mapped to the old names as ASIK's page does
+>   (`patient.nik` → `patient_nik`, `register_date` → `screening_date`).
+> - detail → `POST /api/pkg/ssi/detail-screening-ssi` `{reg_id, ticket_number}`;
+>   snake_case form keys are mapped back to `FormLink` / `IsSubmitForm` / … as
+>   ASIK's own `xe` does. `/encrypt` / the mitra token are no longer used.
+> - tatalaksana → `POST /api/pkg/ssi/detail-tatalaksana`. Its response shape
+>   has **not been seen live**: only the old `tatalaksana[]` shape is read, any
+>   other shape lands as `tatalaksana: {"error": …}` (never as "none").
+> - Every body is `{"_d": …}`: HPKE (P-256 / HKDF-SHA256 / ChaCha20-Poly1305)
+>   with the session's own keys from cookie `asik_web_ctk`. Calls must be
+>   `fetch`ed **from inside the page** — the same call via `context.request`
+>   got 403. A 401 is the session-expired path; other errors are `SsiError`.
+> - Guard: a tab whose badge shows N > 0 while its list is empty raises
+>   `ASIK_LIST_UNREADABLE` (job FAILED) instead of an empty success —
+>   `_check_list_readable`. Tests: `tests/test_ssi.py`,
+>   `tests/test_list_unreadable.py`, `../asik_sync/tests/test_ssi_search.py`.
 
 The list page is never navigated away from, so date filter + tab + page
 number stay set throughout — no re-application needed. The detail page

@@ -68,13 +68,10 @@ from helpers import (
     navigate_to_pelayanan,
     close_popups,
     set_date_filter,
-    click_next_page,
 )
+from helpers import ssi
 from helpers.auth import SessionExpiredError, verify_session
-from patient_scraper import (
-    scrape_patient_via_api,
-    get_mitra_token,
-)
+from patient_scraper import scrape_patient_via_api
 
 console = Console()
 
@@ -89,15 +86,15 @@ LIST_UNREADABLE_MARKER = "ASIK_LIST_UNREADABLE"
 def _check_list_readable(tab_name: str, badge: int | None) -> None:
     """Refuse a "tab is empty" verdict the tab badge contradicts.
 
-    Since 2026-12 ASIK loads the list from /api/pkg/ssi/list-kunjungan-umum with
-    an encoded `{"_d": "..."}` body and list-claim no longer fires, so every
-    tab read 0 rows while its badge said 31 — and the scrape reported success
-    (BONANG I, 2026-12-22). A badge > 0 with no list rows captured is a broken
-    read, not an empty tab: raise, so the job fails visibly."""
+    When ASIK moved the list to the encrypted /api/pkg/ssi/list-kunjungan-umum
+    (2026-12), list-claim stopped firing, every tab read 0 rows while its badge
+    said 31 — and the scrape reported success (BONANG I, 2026-12-22). A badge
+    > 0 with an empty list is a broken read, not an empty tab: raise, so the
+    job fails visibly."""
     if badge:
         raise RuntimeError(
             f"{LIST_UNREADABLE_MARKER}: tab '{tab_name}' badge shows {badge} patient(s) "
-            "but no list-claim rows were captured — ASIK's list API may have changed"
+            "but its list returned no rows — ASIK's list API may have changed"
         )
 
 
@@ -465,25 +462,32 @@ class CKGPelayananScraper:
     def _deep_scrape_patients(self, page: Page, tab_name: str, result_key: str,
                               detected_total_pages: int | None = None) -> list[dict]:
         enriched_rows = []
-        max_pages = self.args.max_pages or detected_total_pages or self.config.get("max_pages", 500)
+        # The API's meta.total_page ends the loop; the DOM-detected count is only
+        # a label now (the pager may show fewer buttons than pages).
+        max_pages = self.args.max_pages or self.config.get("max_pages", 500)
         page_num = 1
 
-        mitra = get_mitra_token(page.context, self.base_url)
-        console.print(f"  [dim]mitra token: {mitra[:24]}…[/dim]")
+        # Since 2026-12 the list comes from the encrypted SSI endpoint. We ask
+        # for each page ourselves (as the page does) instead of reading what a
+        # tab click fired: clicking the already-active tab fires nothing.
+        user = ssi.page_user(page)
 
         while page_num <= max_pages:
-            total_pages_label = detected_total_pages or "?"
-            records = self._records_from_list_claim(page)
+            records, meta = ssi.list_page(page, tab_name=tab_name, date=self.date,
+                                          page_num=page_num, user=user)
+            api_total_pages = int(meta.get("total_page") or 0)
+            total_pages_label = api_total_pages or detected_total_pages or "?"
 
             if not records:
                 if page_num == 1:
                     _check_list_readable(tab_name, getattr(self, "_tab_badge", None))
-                    console.print("  [yellow]No list-claim records captured — tab might be empty[/yellow]")
+                    console.print("  [yellow]No list rows — tab is empty[/yellow]")
                 else:
-                    console.print(f"  Page {page_num}: No list-claim records — stopping")
+                    console.print(f"  Page {page_num}: no list rows — stopping")
                 break
 
-            # Date-integrity guard. Every list-claim row carries `screening_date`.
+            # Date-integrity guard. Every list row carries `screening_date`
+            # (= register_date, as ASIK's own page maps it).
             # When the date filter is correctly applied to a single day, ALL rows
             # carry that exact date. If any row's date differs, the filter did not
             # take and we're reading the page's DEFAULT range — refuse to emit
@@ -499,7 +503,7 @@ class CKGPelayananScraper:
                 if wrong:
                     raise RuntimeError(
                         f"Date filter mismatch on '{tab_name}' page {page_num}: "
-                        f"requested {self.date} but list-claim returned rows dated "
+                        f"requested {self.date} but the list returned rows dated "
                         f"{wrong}. Aborting to avoid emitting wrong-dated records."
                     )
 
@@ -523,18 +527,17 @@ class CKGPelayananScraper:
                 label = f"{rec.get('patient_full_name','?').strip()} ({rec.get('ticket_number','')})"
 
                 # Per-patient scrape with mid-run session-expiry recovery.
-                # If detail-screening or /encrypt returns 401/403, re-run login
-                # (CAPTCHA) + refresh mitra token + retry the same patient once.
+                # If the detail call returns 401, re-run login (CAPTCHA) and
+                # retry the same patient once.
                 _attempted_relogin = False
                 while True:
                     try:
                         detail = scrape_patient_via_api(
-                            page.context,
-                            base_url=self.base_url,
+                            page,
                             faskes_code=faskes_code,
                             screening_date=screening_date,
                             reg_id=reg_id,
-                            mitra=mitra,
+                            ticket_number=rec.get("ticket_number") or "",
                             patient_label=label,
                             pelayanan_nakes_only=bool(self.config.get("pelayanan_nakes_only", False)),
                             include_blank_forms=bool(self.config.get("include_blank_forms", False)),
@@ -571,16 +574,6 @@ class CKGPelayananScraper:
                                 "source_row": f"Page {page_num} reg_id={reg_id}",
                             })
                             break
-                        # Refresh mitra token with new session; reuse loop body.
-                        try:
-                            mitra = get_mitra_token(page.context, self.base_url)
-                        except Exception as mt_err:
-                            console.print(f"    [red]Could not refresh mitra after re-login: {mt_err}[/red]")
-                            enriched_rows.append({
-                                "error": f"mitra refresh failed: {mt_err}",
-                                "source_row": f"Page {page_num} reg_id={reg_id}",
-                            })
-                            break
                         # Loop retries the same patient with fresh credentials.
                     except Exception as e:
                         console.print(f"    [red]Error scraping {label}: {e}[/red]")
@@ -590,32 +583,12 @@ class CKGPelayananScraper:
                         })
                         break
 
-            self.interceptor.clear()
-            if not click_next_page(page):
+            if page_num >= api_total_pages:
                 console.print(f"  No more pages (finished at page {page_num})")
                 break
-
-            page.wait_for_timeout(2000)
             page_num += 1
 
         return enriched_rows
-
-    def _records_from_list_claim(self, page: Page, wait_ms: int = 4000) -> list[dict]:
-        """Pull the most recent /api/pkg/list-claim response from the interceptor.
-
-        list-claim is fired by the SPA every time the user changes date /
-        tab / page. We wait briefly for it to land if it hasn't yet.
-        """
-        deadline = time.time() + (wait_ms / 1000.0)
-        while time.time() < deadline:
-            for entry in reversed(self.interceptor.all_responses):
-                if entry["url"].endswith("/api/pkg/list-claim") and entry["status"] == 200:
-                    body = entry.get("body") or {}
-                    data = body.get("data") or []
-                    if isinstance(data, list):
-                        return data
-            page.wait_for_timeout(200)
-        return []
 
     def _ensure_on_tab(self, page: Page, tab_name: str):
         """Verify we're on /ckg-pelayanan with the right tab selected."""

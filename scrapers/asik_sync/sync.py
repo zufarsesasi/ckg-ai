@@ -64,6 +64,7 @@ from helpers import (  # noqa: E402
     close_popups,
     verify_session,
 )
+from helpers import ssi  # noqa: E402
 
 console = Console()
 
@@ -271,8 +272,16 @@ def _read_active_tab_count(page: Page) -> int | None:
 # while the search returned the 1 matching row. Gating on list-claim rejects
 # every tab. `specific-search` is also tab-scoped (0 rows on the wrong tab, 1 on
 # the right one), which is exactly the per-tab signal this loop needs.
+#
+# Since 2026-12 (seen live 2026-12-22) ASIK serves list AND search from ONE
+# encrypted endpoint, `POST /api/pkg/ssi/list-kunjungan-umum` (body `{"_d": …}`,
+# opened with the session's own key — helpers/ssi.py). It is tab-scoped too
+# (`status`), the NIK sits in `patient.nik`, and the screening date is
+# `register_date` (ASIK's page maps it so). Selecting the NIK filter refetches
+# the UNFILTERED list before the search fires, so both can land after the mark:
+# `_wait_search_rows` waits for the newest one to be the filtered one.
 # ---------------------------------------------------------------------------
-_SEARCH_ENDPOINT_NEEDLE = "specific-search"
+_SEARCH_ENDPOINT_NEEDLES = ("list-kunjungan-umum", "specific-search")
 
 
 def _extract_search_rows(body) -> list[dict] | None:
@@ -303,12 +312,16 @@ def _extract_search_rows(body) -> list[dict] | None:
     for row in rows:
         if not isinstance(row, dict):
             continue
-        nik = row.get("patient_nik") or row.get("nik")
+        patient = row.get("patient") if isinstance(row.get("patient"), dict) else {}
+        nik = row.get("patient_nik") or row.get("nik") or patient.get("nik")
         sdate = row.get("screening_date")
+        if sdate is None and isinstance(row.get("register_date"), str) and row["register_date"]:
+            sdate = row["register_date"][:10]  # SSI list: ASIK's own mapping
+        name = row.get("patient_full_name") or patient.get("fullname") or ""
         out.append({
             "nik": str(nik).strip() if nik is not None else "",
             "screening_date": str(sdate).strip() if sdate is not None else None,
-            "name": str(row.get("patient_full_name") or "").strip(),
+            "name": str(name).strip(),
         })
     return out
 
@@ -334,26 +347,32 @@ def _asik_year_skip(matched_rows: list[dict], filter_date: str | None) -> tuple[
 
 
 def _wait_search_rows(
-    page: Page, interceptor, since: int, timeout_ms: int = 5000
+    page: Page, interceptor, since: int, timeout_ms: int = 5000, nik: str | None = None
 ) -> list[dict] | None:
-    """Rows of the newest specific-search response captured AFTER index `since`.
+    """Rows of the newest search/list response captured AFTER index `since`.
 
     Scoping to responses that arrived after the caller's mark is what makes this
     a check on THIS search rather than on a stale response from a previous tab.
+    The newest response is the one the table renders. With `nik`, keep waiting
+    while that newest one still lists other NIKs (the unfiltered list fired by
+    the filter switch can arrive first); at the timeout return it anyway, and
+    the caller treats it as "filter not applied". A sealed body that cannot be
+    opened is skipped — never read as an empty tab.
     """
     elapsed = 0
     while True:
         found: list[dict] | None = None
         for entry in interceptor.all_responses[since:]:
-            if _SEARCH_ENDPOINT_NEEDLE not in (entry.get("url") or ""):
+            url = entry.get("url") or ""
+            if not any(n in url for n in _SEARCH_ENDPOINT_NEEDLES):
                 continue
-            rows = _extract_search_rows(entry.get("body"))
+            rows = _extract_search_rows(ssi.decode_body(page.context, entry.get("body")))
             if rows is not None:
                 found = rows  # keep scanning — we want the LAST one
-        if found is not None:
+        if found is not None and (nik is None or all(r["nik"] == nik for r in found)):
             return found
         if elapsed >= timeout_ms:
-            return None
+            return found
         page.wait_for_timeout(100)
         elapsed += 100
 
@@ -2043,7 +2062,7 @@ def run(args) -> dict:
                 mark = len(interceptor.all_responses)
                 _fill_search_input(page, nik)
                 page.wait_for_timeout(2500)
-                search_rows = _wait_search_rows(page, interceptor, mark)
+                search_rows = _wait_search_rows(page, interceptor, mark, nik=nik)
                 search_niks = None if search_rows is None else [r["nik"] for r in search_rows]
                 badge = _read_active_tab_count(page)
                 mulai_count = _find_mulai_button_count(page)
@@ -2053,11 +2072,11 @@ def run(args) -> dict:
                     f"search_rows={'?' if search_niks is None else len(search_niks)}"
                 )
                 if search_niks is None:
-                    # No parseable specific-search for THIS search. We cannot prove the
+                    # No parseable search response for THIS search. We cannot prove the
                     # filter applied, so we must not accept the tab on the DOM
                     # heuristic alone — that is the wrong-patient path.
                     console.print(
-                        "    [yellow]no parseable specific-search response — cannot verify "
+                        "    [yellow]no parseable search response — cannot verify "
                         "the NIK filter applied; skipping this tab[/yellow]"
                     )
                     continue
@@ -2085,7 +2104,7 @@ def run(args) -> dict:
                     # retry is worthwhile — not a missing patient.
                     result["error"] = (
                         "could not verify the NIK filter in any tab: no parseable "
-                        "specific-search response was captured"
+                        "search response was captured"
                     )
                     console.print(f"[red]{result['error']}[/red]")
                 else:
