@@ -431,9 +431,9 @@ def _click_exam_nav(page: Page, forward: bool) -> bool:
 
 
 def _navigate_exam_month(page: Page, year: int, month: int) -> bool:
-    """Page the exam calendar to (year, month) via the < / > header arrows. Best-effort:
-    returns False (caller then books the nearest selectable day) if the header can't be
-    read or a click doesn't move the calendar."""
+    """Page the exam calendar to (year, month) via the < / > header arrows. Returns
+    False (the caller then refuses to register) if the header can't be read or a
+    click doesn't move the calendar."""
     prev_state = None
     for _ in range(24):
         state = _exam_ym(page)
@@ -452,7 +452,11 @@ def _navigate_exam_month(page: Page, year: int, month: int) -> bool:
 
 
 def _scan_exam_buttons(page: Page) -> list[dict]:
-    """Read exam-day <button>s: first inner span = day, second = quota.
+    """Read exam-day <button>s: the first numeric span = day, the next = quota.
+
+    Not "span[0] = day": ASIK marks TODAY with an extra, empty dot span before the
+    day number. Reading span[0] skipped today's button entirely, so every
+    same-day registration was booked on the next day (BONANG I, 2026-12-22).
 
     Returns [{gi, day, quota, disabled}] where `gi` is the button's global
     index among ALL <button>s — identical to `page.locator('button').nth(gi)`
@@ -464,17 +468,13 @@ def _scan_exam_buttons(page: Page) -> list[dict]:
             const out = [];
             btns.forEach((b, gi) => {
                 if (b.offsetParent === null) return;
-                const spans = b.querySelectorAll('span');
-                if (!spans.length) return;
-                const dayTxt = (spans[0].innerText || '').trim();
-                if (!/^\\d{1,2}$/.test(dayTxt)) return;
-                const day = parseInt(dayTxt, 10);
+                const nums = Array.from(b.querySelectorAll('span'))
+                    .map(s => (s.innerText || '').trim())
+                    .filter(t => /^\\d+$/.test(t));
+                if (!nums.length || !/^\\d{1,2}$/.test(nums[0])) return;
+                const day = parseInt(nums[0], 10);
                 if (day < 1 || day > 31) return;
-                let quota = null;
-                if (spans.length >= 2) {
-                    const q = (spans[1].innerText || '').trim();
-                    if (/^\\d+$/.test(q)) quota = parseInt(q, 10);
-                }
+                const quota = nums.length >= 2 ? parseInt(nums[1], 10) : null;
                 out.push({ gi, day, quota, disabled: b.disabled === true || b.getAttribute('disabled') !== null });
             });
             return out;
@@ -492,33 +492,25 @@ def _click_exam_day(page: Page, target_day: int) -> dict:
     Pemeriksaan (the exact bug that broke the past-date create: day 18 quota 0 got
     booked as day 20 quota 40, so Konfirmasi Hadir — filtered by 18 — found no row).
 
-    Fall back to the nearest day ONLY when the requested day isn't clickable at all
-    (a greyed date), preferring a fallback that still has quota."""
+    There is NO fallback to another day: a requested day that is missing or greyed
+    raises, so the patient is never registered under a Tanggal Pemeriksaan that is
+    not the visit date (the old nearest-day fallback booked every same-day visit
+    on the next day — BONANG I, 2026-12-22)."""
     cands = _scan_exam_buttons(page)
     if not cands:
         raise RuntimeError("no exam-date day buttons found")
 
-    def clickable(c: dict) -> bool:  # greyed/disabled days can't be clicked; quota 0 CAN
-        return not c["disabled"]
-
-    def has_quota(c: dict) -> bool:
-        return c["quota"] is None or c["quota"] > 0
-
-    # 1. The requested day if it's clickable — even at quota 0 (Kuota-Habis confirm).
-    pick = next((c for c in cands if c["day"] == target_day and clickable(c)), None)
-    if pick is None:
-        # 2. Requested day not clickable → nearest clickable day, quota-bearing first.
-        clickables = [c for c in cands if clickable(c)]
-        pool = [c for c in clickables if has_quota(c)] or clickables
-        if pool:
-            pick = min(pool, key=lambda c: abs(c["day"] - target_day))
-            console.print(
-                f"    [yellow]exam day {target_day} not clickable; using nearest "
-                f"day {pick['day']} (quota={pick['quota']})[/yellow]"
-            )
-    if pick is None:
-        # 3. Last resort: the exact day regardless, else the very first candidate.
-        pick = next((c for c in cands if c["day"] == target_day), None) or cands[0]
+    # Greyed/disabled days can't be clicked; quota 0 CAN (Kuota-Habis confirm).
+    # An enabled match first: a greyed spill-over day of the next/previous month can
+    # carry the same number.
+    same = [c for c in cands if c["day"] == target_day]
+    pick = next((c for c in same if not c["disabled"]), None) or next(iter(same), None)
+    if pick is None or pick["disabled"]:
+        state = "not shown" if pick is None else "disabled"
+        raise RuntimeError(
+            f"exam day {target_day} is {state} on ASIK's calendar — not registering "
+            f"under another date"
+        )
 
     page.locator("button").nth(pick["gi"]).scroll_into_view_if_needed(timeout=2000)
     page.locator("button").nth(pick["gi"]).click(timeout=5000)
@@ -580,14 +572,17 @@ def _pick_exam_date(page: Page, exam_date: str) -> dict:
         now = datetime.now()
         y, m, d = now.year, now.month, now.day
     ym_before = _exam_ym(page)
-    navigated = _navigate_exam_month(page, y, m)  # best-effort
+    if not _navigate_exam_month(page, y, m):
+        # Clicking day `d` now would book the same number in another month.
+        console.print(f"    [yellow]exam-nav did not reach the target month; calendar={_exam_nav_debug(page)}[/yellow]")
+        raise RuntimeError(
+            f"exam calendar did not reach {y}-{m:02d} (shows {_exam_ym(page)}) — not registering"
+        )
     pick = _click_exam_day(page, d)
     console.print(
         f"    exam-date: requested {y}-{m:02d}-{d:02d} | calendar {ym_before} -> "
-        f"{_exam_ym(page)} | navigated={navigated} picked day={pick.get('day')}"
+        f"{_exam_ym(page)} | picked day={pick.get('day')}"
     )
-    if not navigated:
-        console.print(f"    [yellow]exam-nav did not reach the target month; calendar={_exam_nav_debug(page)}[/yellow]")
     # NOTE: for a past/full date the "Kuota Pemeriksaan Habis" confirm does NOT appear
     # here — it appears after 'Selanjutnya' and is handled in _read_outcome.
     page.wait_for_timeout(400)

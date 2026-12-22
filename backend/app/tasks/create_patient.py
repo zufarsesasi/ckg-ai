@@ -125,6 +125,17 @@ def _title_case_name(nama: str) -> str:
     return " ".join(w[:1].upper() + w[1:].lower() for w in (nama or "").split())
 
 
+def _asik_nama(nama: str) -> str:
+    """The name to type into ASIK's "Nama Lengkap": the part before a "|".
+
+    SIMPUS staff sometimes append a note after a pipe ("BUDI | SUTRISNO"); ASIK's
+    name field rejects "|" and keeps "Selanjutnya" disabled (BONANG I,
+    2026-12-22). If nothing stands before the pipe, the pipes are dropped instead.
+    """
+    head = (nama or "").split("|", 1)[0]
+    return _title_case_name(head if head.strip() else (nama or "").replace("|", " "))
+
+
 def _whatsapp_from_simpus(simpus: dict) -> tuple[str, bool]:
     """Normalize the SIMPUS phone to an ASIK-fillable number.
 
@@ -220,7 +231,7 @@ def _build_register_config(
     whatsapp, _used_default = _whatsapp_from_simpus(simpus)
     register: dict[str, Any] = {
         "nik": patient.nik,
-        "nama": _title_case_name(nama_raw),
+        "nama": _asik_nama(nama_raw),
         "dob": birth_date.isoformat(),
         "gender": gender,
         "whatsapp": whatsapp,

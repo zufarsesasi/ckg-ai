@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.tasks.create_patient import (
+    _asik_nama,
     _build_step2,
     _derive_from_nik,
     _title_case_name,
@@ -112,6 +113,14 @@ def test_whatsapp_falls_back_and_flags_default():
 
 def test_title_case_name():
     assert _title_case_name("SANTI ANI") == "Santi Ani"
+
+
+def test_asik_nama_drops_the_note_after_a_pipe():
+    # ASIK rejects "|" in Nama Lengkap and keeps Selanjutnya disabled (BONANG I, 2026-12-22).
+    assert _asik_nama("SITI AMINAH | SUPARNO") == "Siti Aminah"
+    assert _asik_nama("BUDI|X") == "Budi"
+    assert _asik_nama("| BUDI") == "Budi"
+    assert _asik_nama("SANTI ANI") == "Santi Ani"
 
 
 # --- _wali_block_reason: the own-NIK / age create gate (a wrong pass mis-assigns a
