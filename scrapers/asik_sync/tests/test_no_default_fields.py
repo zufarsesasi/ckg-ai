@@ -60,3 +60,21 @@ def test_config_key_reaches_every_form():
     assert 'no_default = frozenset(cfg.get("no_default_fields") or [])' in src
     assert "no_default=no_default," in src
     assert "_fill_required_defaults(page, default_values, no_default=no_default)" in src
+
+
+
+def test_nothing_outside_the_backend_map_is_ever_defaulted():
+    # Since 2026-12-22 only the backend's two allowed questions may be defaulted:
+    # no live "safe option", no "-" for text, no number guess for anything else.
+    for q in (
+        {"label": "Apakah Anda merokok?", "kind": "radio", "options": ["Ya", "Tidak"]},
+        {"label": "Jenis pemeriksaan", "kind": "dropdown", "options": ["Normal", "Abnormal"]},
+        {"label": "Keterangan", "kind": "text"},
+        {"label": "Berapa menit per hari?", "kind": "number"},
+        {"label": "Hasil Pemeriksaan Kreatinin", "kind": "number"},
+    ):
+        assert sync._resolve_default(q, {}) is None, q
+    allowed = {sync._normalize_default_label("Apakah Anda penyandang disabilitas?"):
+               {"value": "Non disabilitas", "kind": "radio"}}
+    q = {"label": "Apakah Anda penyandang disabilitas? *", "kind": "radio", "options": ["Disabilitas", "Non disabilitas"]}
+    assert sync._resolve_default(q, allowed) == "Non disabilitas"

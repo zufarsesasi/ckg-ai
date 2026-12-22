@@ -7,6 +7,13 @@ so reports can always tell real data from auto-filled.
 > One line: *ASIK won't let us submit with blanks on required questions. So we fill
 > the blanks with a safe default and write down exactly what we faked.*
 
+> **Since 2026-12-22 only TWO questions may be defaulted** (Zufar's decision):
+> "Apakah Anda penyandang disabilitas?" → *Non disabilitas* and "Apakah Anda pernah
+> dinyatakan tekanan darah tinggi?" → *Tidak* (`ALLOWED_DEFAULT_LABELS` in
+> `backend/app/services/asik_defaults.py`). Every other required question left
+> empty holds its form back instead. The derivation rules below still decide the
+> value of those two; the scraper's live fallbacks were removed.
+
 ---
 
 ## Where this sits in the flow

@@ -559,6 +559,16 @@ The merge (`backend/app/tasks/merge.py`) is **backend-deterministic**, not LLM-d
   fixed. Every sync entry (manual, cron batch, CREATE) passes it (test-pinned).
   Such a patient is still stamped `asik_synced_at` (held forms count as
   skipped); recovery comes from the correction rule below.
+- **Only two required questions may be default-filled** (decided 2026-12-22,
+  after a sync sent kreatinin 0.9 / ureum 25 / e-LFG 95 / lingkar perut 80 that
+  nobody measured): "Apakah Anda penyandang disabilitas?" → Non disabilitas and
+  "Apakah Anda pernah dinyatakan tekanan darah tinggi?" → Tidak
+  (`asik_defaults.ALLOWED_DEFAULT_LABELS`; the runner has no fallback of its
+  own). Any other empty required question holds its form back
+  (`incomplete_data`) — e.g. no lingkar perut in SIMPUS holds the Gizi form.
+  Pinned by `tests/test_asik_defaults.py` and
+  `scrapers/asik_sync/tests/test_no_default_fields.py`. Adding a question is a
+  product decision, not a code change.
 - **A corrected SIMPUS visit is re-merged and re-synced** (decided
   2026-12-17, `app/tasks/simpus.py`): `simpus_visits.content_hash` = HMAC of
   the visit's `simpus_to_asik` conversion — NOT the raw item, whose

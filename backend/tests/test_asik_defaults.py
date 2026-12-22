@@ -1,44 +1,32 @@
 """Tests for the ASIK default-value policy (app/services/asik_defaults.py).
 
-The sync fills a safe default for REQUIRED ASIK questions we have no data for.
-This guards the policy that decides those values (see ASIK_DEFAULT_FILLS.md):
-choice → lowest-risk option, number → clinical in-range value, age → never faked.
+Since 2026-12-22 the sync may default only TWO required questions
+(`ALLOWED_DEFAULT_LABELS`: disabilitas → Non disabilitas, pernah dinyatakan
+tekanan darah tinggi → Tidak); the first test pins that. The rest guard the
+derivation that values them (see ASIK_DEFAULT_FILLS.md): choice → lowest-risk
+option, number → clinical in-range value, age → never faked.
 """
 
-import importlib.util
-import sys
-from pathlib import Path
-
-import pytest
-
 from app.services.asik_defaults import (
+    _derived_default_values,
     _is_disease_option,
     build_default_values_map,
     normalize_label,
 )
 
-_SCRAPERS = Path(__file__).resolve().parents[2] / "scrapers"
-
-
-def _load_scraper_sync():
-    """Import scrapers/asik_sync/sync.py (the live scraper) for its pure helpers,
-    skipping if its runtime deps (playwright, rich, …) aren't installed."""
-    for p in (_SCRAPERS / "asik_sync", _SCRAPERS / "asik"):
-        if str(p) not in sys.path:
-            sys.path.insert(0, str(p))
-    try:
-        spec = importlib.util.spec_from_file_location(
-            "asik_sync_sync", _SCRAPERS / "asik_sync" / "sync.py"
-        )
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
-    except Exception as exc:  # pragma: no cover - env without scraper deps
-        pytest.skip(f"scraper module not importable: {exc}")
-
 
 def _default_for(label: str):
-    return build_default_values_map().get(normalize_label(label))
+    return _derived_default_values().get(normalize_label(label))
+
+
+def test_sync_may_default_only_the_two_allowed_questions():
+    # Decided 2026-12-22: a sync had sent kreatinin 0.9 / ureum 25 / e-LFG 95 /
+    # lingkar perut 80 that nobody measured. Any other empty required question
+    # must hold its form back, so the map the sync receives holds exactly these.
+    assert build_default_values_map() == {
+        "apakah anda penyandang disabilitas?": {"value": "Non disabilitas", "kind": "radio"},
+        "apakah anda pernah dinyatakan tekanan darah tinggi?": {"value": "Tidak", "kind": "radio"},
+    }
 
 
 def test_choice_defaults_to_lowest_risk_option():
@@ -71,7 +59,7 @@ def test_number_defaults_are_clinical_and_in_range():
 def test_age_is_never_defaulted():
     # Usia is derived from the patient's DOB — never fabricated.
     assert _default_for("Usia") is None
-    assert normalize_label("Usia") not in build_default_values_map()
+    assert normalize_label("Usia") not in _derived_default_values()
 
 
 def test_normalize_label_strips_number_prefix_and_asterisk():
@@ -80,7 +68,7 @@ def test_normalize_label_strips_number_prefix_and_asterisk():
 
 
 def test_map_is_nonempty_and_values_present():
-    m = build_default_values_map()
+    m = _derived_default_values()
     assert len(m) > 200
     for norm, entry in m.items():
         assert entry.get("value") is not None
@@ -106,7 +94,7 @@ def test_lab_results_never_default_to_positif():
 def test_no_default_is_ever_a_disease_present_result():
     # The strongest invariant: not one entry in the map may be a positive/abnormal
     # finding (Positif / Reaktif / Abnormal / Kusta …). New drift trips this.
-    for norm, entry in build_default_values_map().items():
+    for norm, entry in _derived_default_values().items():
         if entry["kind"] in ("radio", "dropdown"):
             assert not _is_disease_option(str(entry["value"])), (norm, entry)
 
@@ -136,15 +124,3 @@ def test_geriatric_performance_band_defaults_to_best_not_worst():
 def test_disease_only_question_is_not_fabricated():
     # An EKG "abnormality detail" whose only option is abnormal must NOT be defaulted.
     assert _default_for("Detail Abnormalitas (EKG)") is None
-
-
-def test_scraper_pick_safe_option_never_selects_abnormal():
-    # The scraper's live fallback mirrors the backend policy. Regression guard for the
-    # "normal" in "abnormal" substring bug: disease options are excluded BEFORE the
-    # keyword net, so ["Abnormal", "Normal"] must resolve to "Normal", never "Abnormal".
-    s = _load_scraper_sync()
-    assert s._pick_safe_option(["Abnormal", "Normal"]) == "Normal"
-    assert s._pick_safe_option(["Positif", "Negatif"]) == "Negatif"
-    assert s._pick_safe_option(["Ya", "Tidak"]) == "Tidak"
-    # A disease-only option list must not be fabricated → None (form fails safe).
-    assert s._pick_safe_option(["Abnormal Gambaran Abnormal Lainnya"]) is None

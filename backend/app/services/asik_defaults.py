@@ -15,6 +15,13 @@ Policy (see `ASIK_DEFAULT_FILLS.md`):
     also trip ASIK's own min/max validator).
   - **Usia (age) is never defaulted** — it is derived from the patient's DOB.
 
+**Only two questions may be defaulted** (decided by Zufar 2026-12-22, after a
+sync put fabricated lab values — kreatinin 0.9, ureum 25, e-LFG 95 — and a
+lingkar perut of 80 into ASIK): `ALLOWED_DEFAULT_LABELS`. Every other required
+question left empty keeps its form from being sent (the sync's coverage check
+holds it back), so ASIK never holds a value nobody measured. The derivation
+below still decides the VALUE of those two; the allowlist decides WHICH.
+
 The map is keyed by a *normalized* question label so the live ASIK title matches
 the documented `asik_form_mapping.json` label despite whitespace drift. The map is
 built here (backend) and passed to the sync scraper, which applies it at fill-time;
@@ -29,6 +36,13 @@ from functools import lru_cache
 from pathlib import Path
 
 _MAPPING_PATH = Path(__file__).resolve().parent.parent / "data" / "asik_form_mapping.json"
+
+# The ONLY required questions the sync may fill without data (normalized labels).
+# Adding one is a product decision, not a code cleanup — see the module docstring.
+ALLOWED_DEFAULT_LABELS = frozenset({
+    "apakah anda penyandang disabilitas?",                  # → Non disabilitas
+    "apakah anda pernah dinyatakan tekanan darah tinggi?",  # → Tidak
+})
 
 # Fixed clinical, in-range defaults for every number question in ASIK. Matched by
 # substring against the normalized label (ORDER MATTERS: more specific first, e.g.
@@ -209,12 +223,19 @@ def _question_kind(question: dict) -> str:
     return "unknown"
 
 
-@lru_cache(maxsize=1)
 def build_default_values_map() -> dict[str, dict]:
     """{normalized_label: {"value": <default>, "kind": <radio|dropdown|number|text>}}.
 
-    Covers every question in `asik_form_mapping.json` for which a safe default can
-    be derived. Questions with no derivable default (e.g. an unknown-type spec-only
+    What the sync may fill: only `ALLOWED_DEFAULT_LABELS`, valued by
+    `_derived_default_values`."""
+    return {k: v for k, v in _derived_default_values().items() if k in ALLOWED_DEFAULT_LABELS}
+
+
+@lru_cache(maxsize=1)
+def _derived_default_values() -> dict[str, dict]:
+    """The safe default derivable for every question in `asik_form_mapping.json`.
+
+    Not sent to the sync as a whole (see `build_default_values_map`). Questions with no derivable default (e.g. an unknown-type spec-only
     field, or Usia) are omitted — the scraper leaves those to its live fallback /
     keeps them blank (a still-blank required field means the form can't submit,
     which is the honest outcome rather than a fabricated number).

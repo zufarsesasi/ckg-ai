@@ -1038,52 +1038,6 @@ def _required_coverage(page: Page) -> dict:
 # ---------------------------------------------------------------------------
 # Consent modal, launch-retry, and default-fill (make the sync submittable)
 # ---------------------------------------------------------------------------
-# Negative / normal keywords for the live fallback when a required question is not
-# in the documented default map. Most-specific first.
-_DEFAULT_SAFE_KEYWORDS = (
-    "tidak ada", "tidak sama sekali", "tidak batuk", "negatif", "normal",
-    "non ", "tidak", "belum",
-)
-
-# Disease-present / abnormal result words. The live fallback must NEVER auto-select
-# one of these for a required question (a fabricated positive diagnosis is the worst
-# failure of this tool) — mirrors app/services/asik_defaults._is_disease_option so a
-# question ASIK renders that the map doesn't cover (drift) still fails safe.
-_DEFAULT_DISEASE_KEYWORDS = ("positif", "reaktif", "abnormal", "kusta", "bakteriologis", "klinis")
-_DEFAULT_NEGATION_TOKENS = ("non", "tidak", "bukan", "negatif")
-
-
-def _looks_disease_option(text: str) -> bool:
-    t = (text or "").lower()
-    if any(neg in t for neg in _DEFAULT_NEGATION_TOKENS):
-        return False
-    return any(w in t for w in _DEFAULT_DISEASE_KEYWORDS)
-
-
-def _pick_safe_option(options: list[str]) -> str | None:
-    """Choose the clinically-safe option from a live option list, or None.
-
-    A negative/normal keyword wins; otherwise the first non-disease option; never a
-    positive/abnormal finding. Shared by the map-miss fallback and the live dropdown
-    fallback so both layers apply the same policy as the backend default map.
-
-    Disease-present options are excluded FIRST — otherwise the "normal" keyword would
-    match "Abnormal" (substring) and select a fabricated abnormal finding. Mirrors
-    app/services/asik_defaults._is_disease_option being applied before the keyword net.
-    """
-    opts = [o for o in (options or []) if o]
-    if not opts:
-        return None
-    safe = [o for o in opts if not _looks_disease_option(o)]
-    if not safe:
-        return None
-    for kw in _DEFAULT_SAFE_KEYWORDS:
-        for o in safe:
-            if kw in o.lower():
-                return o
-    return safe[0]
-
-
 def _normalize_default_label(label: str) -> str:
     """Canonical form matching backend app/services/asik_defaults.normalize_label."""
     s = (label or "").replace(" ", " ")
@@ -1192,78 +1146,19 @@ def _unfilled_required_questions(page: Page) -> list[dict]:
     ) or []
 
 
-# Behavioural follow-up NUMBERS that appear on LIVE ASIK but are absent from the audited
-# mapping (drift), so they carry no documented default. GPAQ reveals these once an activity
-# is answered "Ya" (from real data): how many days/week and minutes/day. They are
-# activity-frequency values, NOT clinical measurements — safe to default minimally so the
-# form can submit. Matched by substring against the normalized live label. Deliberately
-# narrow: we still return None (never fabricate) for any OTHER unknown number (Hb, BP, …).
-_DRIFT_NUMBER_DEFAULTS = (
-    ("berapa hari dalam satu minggu", 1),   # days per week (valid 1–7)
-    ("berapa menit", 30),                    # minutes per day (a modest, in-range duration)
-)
-
-
 def _resolve_default(question: dict, default_values: dict) -> object | None:
-    """Safe default value for one required question, or None if we must not fill it.
+    """The default for one required question, or None if we must not fill it.
 
-    Prefers the documented map (built from asik_form_mapping.json); falls back to a
-    live heuristic for questions the map doesn't cover (ASIK drift). A number with no
-    documented default returns None — we never fabricate an unknown measurement, except
-    the narrow behavioural activity-frequency follow-ups in `_DRIFT_NUMBER_DEFAULTS`.
+    Only the backend's map (`app/services/asik_defaults.build_default_values_map`)
+    — since 2026-12-22 just two questions (disabilitas → Non disabilitas, pernah
+    dinyatakan tekanan darah tinggi → Tidak). Any other empty required field
+    stays empty, so the coverage check holds the form back instead of sending a
+    value nobody measured. No live heuristic, no "-" for text, no number guess.
     """
-    norm = _normalize_default_label(question.get("label", ""))
-    entry = default_values.get(norm)
+    entry = default_values.get(_normalize_default_label(question.get("label", "")))
     if entry and entry.get("value") is not None:
         return entry["value"]
-    kind = question.get("kind")
-    options = [o for o in (question.get("options") or []) if o]
-    if kind in ("radio", "checkbox", "dropdown") and options:
-        # No safe keyword → first non-disease option; never fabricate a positive/
-        # abnormal finding (None → field stays blank so the form fails the coverage
-        # check rather than submitting a false result).
-        return _pick_safe_option(options)
-    if kind == "text":
-        return "-"
-    if kind == "number":
-        for needle, val in _DRIFT_NUMBER_DEFAULTS:
-            if needle in norm:
-                return val
     return None
-
-
-def _read_dropdown_options(page: Page, data_name: str) -> list[str]:
-    """Open a SurveyJS dropdown, read its option texts, and close it.
-
-    `_unfilled_required_questions` can't list a dropdown's options (SurveyJS renders
-    them only once opened), so a required dropdown NOT in the documented map (ASIK
-    drift, e.g. the GPAQ questions missing from the audited mapping) had no options to
-    fall back on and was left blank. Reading them live lets `_pick_safe_option` choose.
-    """
-    q = page.locator(
-        f'.sd-question[data-name="{data_name}"], .sd-question[id="{data_name}"]'
-    ).first
-    trigger = q.locator('.sd-dropdown, [role="combobox"]').first
-    try:
-        trigger.scroll_into_view_if_needed(timeout=3000)
-        trigger.click(timeout=3000)
-    except Exception:
-        return []
-    page.wait_for_timeout(200)
-    try:
-        list_id = trigger.get_attribute("aria-controls")
-    except Exception:
-        list_id = None
-    scope = page.locator(f'[id="{list_id}"]') if list_id else page
-    try:
-        texts = scope.locator(".sv-list__item, .sd-list__item, [role='option']").all_inner_texts()
-    except Exception:
-        texts = []
-    try:
-        page.keyboard.press("Escape")
-    except Exception:
-        pass
-    return [t.strip() for t in texts if t and t.strip()]
 
 
 def _fill_required_defaults(
@@ -1292,9 +1187,6 @@ def _fill_required_defaults(
                 continue
             value = _resolve_default(q, default_values)
             kind = q.get("kind")
-            if value is None and kind == "dropdown":
-                # Map miss on a dropdown (drift): read its live options and pick safe.
-                value = _pick_safe_option(_read_dropdown_options(page, data_name))
             if value is None:
                 continue
             if kind in ("radio", "checkbox"):
