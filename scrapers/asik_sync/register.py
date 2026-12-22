@@ -633,19 +633,36 @@ def _maybe_skip_wali(page: Page) -> bool:
 
 
 def _click_selanjutnya(page: Page) -> bool:
-    """Genuine-click the styled DIV whose exact text is 'Selanjutnya' and that
-    is enabled (computed cursor != 'not-allowed'). `get_by_text(exact)` already
-    resolves to the leaf, so there is no need to reject parents with a same-text
-    child."""
-    loc = page.get_by_text("Selanjutnya", exact=True)
-    n = loc.count()
-    for i in range(n):
+    return _click_enabled_text(page, "Selanjutnya")
+
+
+def _visible_exact_text(page: Page, text: str) -> bool:
+    loc = page.get_by_text(text, exact=True)
+    for i in range(loc.count()):
+        try:
+            if loc.nth(i).is_visible():
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _click_enabled_text(page: Page, text: str) -> bool:
+    """Genuine-click the visible element whose exact text is `text` and that is
+    enabled: cursor != 'not-allowed' (ASIK's styled DIV buttons) and not inside a
+    disabled <button>. `get_by_text(exact)` already resolves to the leaf, so there
+    is no need to reject parents with a same-text child."""
+    loc = page.get_by_text(text, exact=True)
+    for i in range(loc.count()):
         el = loc.nth(i)
         try:
             if not el.is_visible():
                 continue
-            cursor = el.evaluate("e => getComputedStyle(e).cursor")
-            if cursor == "not-allowed":
+            blocked = el.evaluate(
+                "e => getComputedStyle(e).cursor === 'not-allowed'"
+                " || !!(e.closest('button') && e.closest('button').disabled)"
+            )
+            if blocked:
                 continue
             el.scroll_into_view_if_needed(timeout=3000)
             el.click(timeout=5000)
@@ -1051,6 +1068,11 @@ def _step3_select_and_commit(page: Page, nik: str) -> str | None:
     console.print("[bold cyan]Step 12: Daftarkan dengan NIK (COMMIT)[/bold cyan]")
     if not _click_button_by_text(page, "Daftarkan dengan NIK"):
         raise RuntimeError("'Daftarkan dengan NIK' not clickable (row not selected?)")
+    return _await_registered(page)
+
+
+def _await_registered(page: Page) -> str | None:
+    """After the commit click: wait for the success modal, read the ticket, close it."""
     if not _wait_for_text(page, ["Berhasil Daftar", "No. Tiket"], timeout_ms=20000):
         raise RuntimeError("no 'Berhasil Daftar' confirmation after Daftarkan")
     ticket = _read_ticket(page)
@@ -1059,6 +1081,22 @@ def _step3_select_and_commit(page: Page, nik: str) -> str | None:
     _click_button_by_text(page, "Tutup", timeout=5000)
     page.wait_for_timeout(1200)
     return ticket
+
+
+def _commit_registration(page: Page, nik: str) -> str | None:
+    """THE commit, from a filled step 2. Returns the success ticket.
+
+    Since 2026-12 ASIK's form has TWO steps: step 2 ends with "Kembali" +
+    "Daftarkan" (which commits) and the old step 3 ("List Data Individu" → Pilih →
+    "Daftarkan dengan NIK") is gone (seen live, BONANG I 2026-12-22). The old
+    3-step path stays for when step 2 still shows "Selanjutnya". Only an exact,
+    enabled "Daftarkan" is clicked — never "Daftarkan dengan NIK" / "Daftar Baru"."""
+    if _visible_exact_text(page, "Selanjutnya"):
+        return _step3_select_and_commit(page, nik)
+    console.print("[bold cyan]Step 10: Daftarkan (COMMIT)[/bold cyan]")
+    if not _click_enabled_text(page, "Daftarkan"):
+        raise RuntimeError("step-2 'Daftarkan' not clickable (still disabled — a field likely did not register)")
+    return _await_registered(page)
 
 
 def _set_terdaftar_date_filter(page: Page, exam_date: str) -> bool:
@@ -1321,7 +1359,7 @@ def _register_flow(page: Page, base_url: str, reg: dict, dry_run_probe: bool):
             if not reg.get("commit"):
                 outcome = "step2_filled"  # fill-only: nothing committed
             else:
-                ticket = _step3_select_and_commit(page, nik)
+                ticket = _commit_registration(page, nik)
                 hadir = _konfirmasi_hadir(
                     page, base_url, reg["nama"], nik, ticket, reg.get("exam_date")
                 )
