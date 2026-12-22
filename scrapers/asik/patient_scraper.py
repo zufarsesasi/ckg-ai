@@ -994,6 +994,7 @@ def scrape_patient_tatalaksana(page, *, faskes_code: str, reg_id: str,
 
 def scrape_patient_via_api(page, *, faskes_code: str, screening_date: str,
                            reg_id: str, ticket_number: str = "",
+                           expect_date: str | None = None,
                            patient_label: str = "",
                            pelayanan_nakes_only: bool = False,
                            include_blank_forms: bool = False,
@@ -1017,6 +1018,15 @@ def scrape_patient_via_api(page, *, faskes_code: str, screening_date: str,
     # Since 2026-12 the detail comes from the encrypted SSI endpoint, sent from
     # inside the page (helpers/ssi.py); normalised to the old field names.
     data = ssi.detail(page, reg_id=reg_id, ticket_number=ticket_number)
+    # Date-integrity guard: the list row carries no screening date, so the
+    # detail's is the one that proves the date filter took.
+    if expect_date:
+        got = ssi.local_date(data.get("screening_date"))
+        if got != expect_date:
+            raise ssi.ScreeningDateMismatch(
+                f"reg_id {reg_id}: screening date {got or 'unreadable'} is not the "
+                f"requested {expect_date}"
+            )
 
     result = {
         "detail_data": _format_detail_data_from_api(data),
@@ -1114,7 +1124,7 @@ def scrape_patient_via_api(page, *, faskes_code: str, screening_date: str,
                     faskes_code=faskes_code,
                     reg_id=reg_id,
                     program_code=data.get("program_code") or "pkg",
-                    screening_year=str(data.get("screening_date") or screening_date or "")[:4],
+                    screening_year=(ssi.local_date(data.get("screening_date")) or screening_date or "")[:4],
                     tab_pool=tab_pool,
                 )
                 if tata:

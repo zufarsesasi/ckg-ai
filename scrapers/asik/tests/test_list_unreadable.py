@@ -48,7 +48,20 @@ def test_deep_scrape_empty_tab_with_zero_badge_returns_nothing(monkeypatch):
     assert _scraper(0, monkeypatch, [])._deep_scrape_patients(None, "Selesai Pemeriksaan", "selesai_pemeriksaan") == []
 
 
-def test_deep_scrape_refuses_rows_of_another_date(monkeypatch):
-    rows = [{"reg_id": "R1", "screening_date": "2026-12-21", "patient_nik": "1"}]
+def test_deep_scrape_aborts_on_a_patient_of_another_date(monkeypatch):
+    """List rows carry no screening date (register_date is the registration day,
+    seen live: a 22 Dec list held rows registered on the 21st — must NOT abort);
+    the detail's date is checked, and a mismatch aborts the whole scrape."""
+    rows = [{"reg_id": "R1", "register_date": "2026-12-21", "screening_date": None, "patient_nik": "1"}]
+    seen = {}
+
+    def fake_detail(page, **kw):
+        seen.update(kw)
+        raise S.ssi.ScreeningDateMismatch("reg_id R1: screening date 2026-12-20 is not the requested 2026-12-22")
+    monkeypatch.setattr(S, "scrape_patient_via_api", fake_detail)
+    s = _scraper(1, monkeypatch, rows)
+    s.niks, s.mandiri_only = set(), False
+    s._save_progress = lambda *a: None
     with pytest.raises(RuntimeError, match="Date filter mismatch"):
-        _scraper(1, monkeypatch, rows)._deep_scrape_patients(None, "Belum Pemeriksaan", "belum_pemeriksaan")
+        s._deep_scrape_patients(SimpleNamespace(context=None), "Belum Pemeriksaan", "belum_pemeriksaan")
+    assert seen["expect_date"] == "2026-12-22"

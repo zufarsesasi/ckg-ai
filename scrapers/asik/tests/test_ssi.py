@@ -132,7 +132,7 @@ def test_list_page_payload_and_legacy_rows():
     rows, meta = ssi.list_page(page, tab_name="Sedang Pemeriksaan", date="2026-12-22")
     assert meta["total_page"] == 1
     assert rows == [{"reg_id": "R1", "ticket_number": "ABC-123", "register_date": "2026-12-22",
-                     "screening_date": "2026-12-22", "patient_nik": "3321000000000001",
+                     "screening_date": None, "patient_nik": "3321000000000001",
                      "patient_full_name": "BUDI", "patient_birth_date": "1986-01-02",
                      "faskes_code": "F1", "faskes_name": "PKM",
                      "screening_count_all": 8, "screening_count_done": 0}]
@@ -143,6 +143,15 @@ def test_list_page_payload_and_legacy_rows():
     _, body = page.requests[1]
     assert body["status"] == "hadir" and body["patient_nik"] == "3321000000000001"
     assert body["screening_start_date"] == ""  # a NIK search has no date filter, as on the page
+
+
+def test_local_date():
+    assert ssi.local_date("2026-12-22") == "2026-12-22"
+    assert ssi.local_date("2026-12-21T17:00:00Z") == "2026-12-22"        # UTC → WIB
+    assert ssi.local_date("2026-12-22T08:30:00.123+07:00") == "2026-12-22"
+    assert ssi.local_date("2026-12-22 08:30:00") == "2026-12-22"
+    assert ssi.local_date("22-12-2026") is None
+    assert ssi.local_date(None) is None
 
 
 def test_list_page_refuses_unknown_shape():
@@ -215,6 +224,18 @@ def test_scrape_patient_opens_the_submitted_forms(monkeypatch):
     assert opened == ["https://form.example/a", "https://form.example/p1"]
     assert out["detail_data"]["data_individu"]["Nama"] == "BUDI SANTOSO"
     assert len(out["pemeriksaan_mandiri"]) == 1 and len(out["pelayanan_nakes"]) == 1
+
+
+def test_detail_of_another_screening_date_is_refused(monkeypatch):
+    monkeypatch.setattr(P.ssi, "detail", lambda page, **kw: ssi.normalize_detail(SSI_DETAIL))
+    monkeypatch.setattr(P, "_batch_read_forms_via_tabs", lambda c, items, tab_pool=None: [])
+    page = FakeAsik(lambda *a: (200, {}))
+    with pytest.raises(ssi.ScreeningDateMismatch, match="2026-12-22 is not the requested 2026-12-21"):
+        P.scrape_patient_via_api(page, faskes_code="F1", screening_date="2026-12-21", reg_id="R1",
+                                 expect_date="2026-12-21", skip_forms=True)
+    out = P.scrape_patient_via_api(page, faskes_code="F1", screening_date="2026-12-22", reg_id="R1",
+                                   expect_date="2026-12-22", skip_forms=True)
+    assert out["detail_data"]["data_individu"]["NIK"] == "3321000000000001"
 
 
 def test_tatalaksana_unknown_shape_is_an_error_not_empty(monkeypatch):

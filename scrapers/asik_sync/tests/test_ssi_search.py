@@ -70,6 +70,12 @@ def test_extract_reads_the_ssi_row_shape():
         {"nik": NIK, "screening_date": "2026-12-22", "name": "X"}]
 
 
+def test_visit_day_prefers_check_in_in_wib_over_registration():
+    row = _row(NIK, date="2026-12-21")
+    row["treatment"] = {"attend_date": "2026-12-21T17:30:00Z"}  # 22 Dec 00:30 WIB
+    assert _extract_search_rows({"data": {"list": [row]}})[0]["screening_date"] == "2026-12-22"
+
+
 def test_waits_past_the_unfiltered_list_for_the_search():
     page = Page()
     unfiltered = page.sealed([_row("3321000000000999"), _row(NIK)])

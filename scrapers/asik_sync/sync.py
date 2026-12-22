@@ -276,8 +276,8 @@ def _read_active_tab_count(page: Page) -> int | None:
 # Since 2026-12 (seen live 2026-12-22) ASIK serves list AND search from ONE
 # encrypted endpoint, `POST /api/pkg/ssi/list-kunjungan-umum` (body `{"_d": …}`,
 # opened with the session's own key — helpers/ssi.py). It is tab-scoped too
-# (`status`), the NIK sits in `patient.nik`, and the screening date is
-# `register_date` (ASIK's page maps it so). Selecting the NIK filter refetches
+# (`status`), the NIK sits in `patient.nik`, and the only date is
+# `register_date` (the registration day). Selecting the NIK filter refetches
 # the UNFILTERED list before the search fires, so both can land after the mark:
 # `_wait_search_rows` waits for the newest one to be the filtered one.
 # ---------------------------------------------------------------------------
@@ -315,8 +315,13 @@ def _extract_search_rows(body) -> list[dict] | None:
         patient = row.get("patient") if isinstance(row.get("patient"), dict) else {}
         nik = row.get("patient_nik") or row.get("nik") or patient.get("nik")
         sdate = row.get("screening_date")
-        if sdate is None and isinstance(row.get("register_date"), str) and row["register_date"]:
-            sdate = row["register_date"][:10]  # SSI list: ASIK's own mapping
+        if sdate is None:
+            # SSI list rows carry no screening date. Best evidence of the visit
+            # day: the check-in (`treatment.attend_date`, a UTC timestamp, read
+            # in WIB); else the registration day (`register_date`), which can
+            # precede the exam — near New Year by a year.
+            treatment = row.get("treatment") if isinstance(row.get("treatment"), dict) else {}
+            sdate = ssi.local_date(treatment.get("attend_date")) or ssi.local_date(row.get("register_date"))
         name = row.get("patient_full_name") or patient.get("fullname") or ""
         out.append({
             "nik": str(nik).strip() if nik is not None else "",

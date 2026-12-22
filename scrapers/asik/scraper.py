@@ -486,26 +486,11 @@ class CKGPelayananScraper:
                     console.print(f"  Page {page_num}: no list rows — stopping")
                 break
 
-            # Date-integrity guard. Every list row carries `screening_date`
-            # (= register_date, as ASIK's own page maps it).
-            # When the date filter is correctly applied to a single day, ALL rows
-            # carry that exact date. If any row's date differs, the filter did not
-            # take and we're reading the page's DEFAULT range — refuse to emit
-            # rows that would be mislabeled with the requested date. (set_date_filter
-            # already raises on UI failure; this is the data-side backstop so no
-            # future picker regression can silently produce wrong-dated data.)
-            if self.date:
-                wrong = sorted({
-                    str(r.get("screening_date"))
-                    for r in records
-                    if r.get("screening_date") != self.date
-                })
-                if wrong:
-                    raise RuntimeError(
-                        f"Date filter mismatch on '{tab_name}' page {page_num}: "
-                        f"requested {self.date} but the list returned rows dated "
-                        f"{wrong}. Aborting to avoid emitting wrong-dated records."
-                    )
+            # Date-integrity guard: list rows carry no screening date (their
+            # register_date is the registration day), so each patient's detail
+            # is checked against self.date in scrape_patient_via_api, and a
+            # mismatch aborts the whole scrape (below) rather than emitting
+            # wrong-dated records.
 
             console.print(f"\n  [cyan]API scraping page {page_num}/{total_pages_label} "
                           f"({len(records)} patients)[/cyan]")
@@ -523,7 +508,7 @@ class CKGPelayananScraper:
 
                 reg_id = rec.get("reg_id")
                 faskes_code = rec.get("faskes_code")
-                screening_date = rec.get("screening_date") or self.date
+                screening_date = self.date
                 label = f"{rec.get('patient_full_name','?').strip()} ({rec.get('ticket_number','')})"
 
                 # Per-patient scrape with mid-run session-expiry recovery.
@@ -538,6 +523,7 @@ class CKGPelayananScraper:
                             screening_date=screening_date,
                             reg_id=reg_id,
                             ticket_number=rec.get("ticket_number") or "",
+                            expect_date=self.date,
                             patient_label=label,
                             pelayanan_nakes_only=bool(self.config.get("pelayanan_nakes_only", False)),
                             include_blank_forms=bool(self.config.get("include_blank_forms", False)),
@@ -548,6 +534,11 @@ class CKGPelayananScraper:
                         enriched_rows.append(detail)
                         self._save_progress(result_key, enriched_rows)
                         break
+                    except ssi.ScreeningDateMismatch as e:
+                        raise RuntimeError(
+                            f"Date filter mismatch on '{tab_name}' page {page_num}: {e}. "
+                            "Aborting to avoid emitting wrong-dated records."
+                        ) from e
                     except SessionExpiredError as e:
                         if _attempted_relogin:
                             console.print(f"    [red]Re-login still failed for {label}: {e}[/red]")

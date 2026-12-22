@@ -70,7 +70,7 @@ def _find_patient_tab_and_record(page: Page, nik: str) -> tuple[str | None, dict
     encrypted SSI list the page itself uses since 2026-12 — helpers/ssi.py;
     a NIK search has no date filter, as on the page). Strict
     ``patient_nik == nik``; when one tab holds several visits, the latest
-    screening date wins.
+    registration wins.
 
     Returns (tab_name, record) on success, (None, None) on miss.
     """
@@ -80,7 +80,8 @@ def _find_patient_tab_and_record(page: Page, nik: str) -> tuple[str | None, dict
         matches = [r for r in rows if r.get("patient_nik") == nik]
         console.print(f"  Tab {tab_name}: rows={len(rows)} nik_matches={len(matches)}")
         if matches:
-            matches.sort(key=lambda r: r.get("screening_date") or "", reverse=True)
+            # Latest registration first (rows carry no screening date).
+            matches.sort(key=lambda r: r.get("register_date") or "", reverse=True)
             return tab_name, matches[0]
     return None, None
 
@@ -170,7 +171,7 @@ def run(args) -> dict:
 
             reg_id = target.get("reg_id")
             faskes_code = target.get("faskes_code")
-            screening_date = target.get("screening_date")
+            screening_date = ""  # list rows carry none; the detail has it
             label = (
                 f"{(target.get('patient_full_name') or '').strip()} "
                 f"({target.get('ticket_number','')})"

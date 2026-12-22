@@ -40,13 +40,16 @@ CLI args → launch browser → login (CAPTCHA) → navigate to /ckg-pelayanan
 >   (`status` hadir / layanan-mulai / layanan-selesai) and page (10 rows,
 >   `meta.total_page`), not read from a tab click (re-clicking the active tab
 >   fires nothing). Rows are mapped to the old names as ASIK's page does
->   (`patient.nik` → `patient_nik`, `register_date` → `screening_date`).
+>   (`patient.nik` → `patient_nik`).
 > - detail → `POST /api/pkg/ssi/detail-screening-ssi` `{reg_id, ticket_number}`;
 >   snake_case form keys are mapped back to `FormLink` / `IsSubmitForm` / … as
 >   ASIK's own `xe` does. `/encrypt` / the mitra token are no longer used.
 > - tatalaksana → `POST /api/pkg/ssi/detail-tatalaksana`. Its response shape
 >   has **not been seen live**: only the old `tatalaksana[]` shape is read, any
 >   other shape lands as `tatalaksana: {"error": …}` (never as "none").
+> - List rows have NO screening date: `register_date` is the registration day
+>   (a 22 Dec list held rows registered on the 21st). The date guard checks each
+>   patient's detail `screening_date` (WIB) and aborts the scrape on a mismatch.
 > - Every body is `{"_d": …}`: HPKE (P-256 / HKDF-SHA256 / ChaCha20-Poly1305)
 >   with the session's own keys from cookie `asik_web_ctk`. Calls must be
 >   `fetch`ed **from inside the page** — the same call via `context.request`

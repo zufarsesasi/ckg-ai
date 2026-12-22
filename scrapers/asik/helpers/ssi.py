@@ -58,6 +58,33 @@ class SsiError(RuntimeError):
     """An SSI call failed or returned something we cannot read."""
 
 
+class ScreeningDateMismatch(RuntimeError):
+    """A patient's detail is for another screening date than the one asked for."""
+
+
+def local_date(value) -> str | None:
+    """`YYYY-MM-DD` (Asia/Jakarta) from an ASIK date / timestamp, else None.
+
+    A UTC timestamp is converted first: 2026-12-21T17:00:00Z is 22 Dec in WIB."""
+    from datetime import datetime, timedelta, timezone
+    if not isinstance(value, str) or len(value) < 10:
+        return None
+    s = value.strip()
+    if len(s) == 10:
+        try:
+            datetime.strptime(s, "%Y-%m-%d")
+        except ValueError:
+            return None
+        return s
+    try:
+        dt = datetime.fromisoformat(s)  # Python 3.11+ reads a trailing Z
+    except ValueError:
+        return None
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone(timedelta(hours=7)))
+    return dt.date().isoformat()
+
+
 # ── HPKE (RFC 9180, base mode) ─────────────────────────────────────────────
 _KEM_SUITE = b"KEM" + (16).to_bytes(2, "big")
 _HPKE_SUITE = b"HPKE" + (16).to_bytes(2, "big") + (1).to_bytes(2, "big") + (3).to_bytes(2, "big")
@@ -250,15 +277,19 @@ def post(page, path: str, payload: dict, *, user: dict | None = None,
 
 
 def legacy_row(r: dict) -> dict:
-    """A list-kunjungan-umum row in the old list-claim field names — the same
-    mapping ASIK's own page applies (`ra`): screening_date = register_date."""
+    """A list-kunjungan-umum row in the old list-claim field names.
+
+    No `screening_date`: the row has none. Its `register_date` is the day the
+    patient REGISTERED (seen live 2026-12-22: the 22 Dec list held rows
+    registered on the 21st), even though ASIK's own page labels it
+    screening_date. The list is filtered by screening date server-side; the
+    real date comes with the detail (checked by the scraper)."""
     patient = r.get("patient") if isinstance(r.get("patient"), dict) else {}
-    reg_date = r.get("register_date")
     return {
         "reg_id": r.get("reg_id"),
         "ticket_number": r.get("ticket_number"),
-        "register_date": reg_date,
-        "screening_date": reg_date[:10] if isinstance(reg_date, str) and reg_date else None,
+        "register_date": r.get("register_date"),
+        "screening_date": None,
         "patient_nik": str(patient.get("nik") or "").strip(),
         "patient_full_name": patient.get("fullname") or "",
         "patient_birth_date": patient.get("birth_date"),
