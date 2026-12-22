@@ -74,11 +74,12 @@ def _batch_read_forms_via_tabs(context, form_items: list[dict],
         tab close overhead).
 
     Race condition on the form page: SurveyJS renders question labels
-    before it receives/decrypts the answer XHR from
-    ``/cha/cha-formbuilder/.../skrining-layanan``. To avoid reading a DOM
-    that hasn't had its answers applied yet:
+    before it receives/decrypts the answer XHR (``.../form-get-one`` since
+    2026-12-22, ``/cha/cha-formbuilder/.../skrining-layanan`` before; see
+    ``ssi.is_form_answer_fetch``). To avoid reading a DOM that hasn't had its
+    answers applied yet:
       1. Subscribe a per-tab response listener that flips a flag when
-         skrining-layanan returns 200.
+         the answer fetch returns 200.
       2. After goto + DOMContentLoaded, poll the flag (up to 6s).
       3. Fixed 120ms wait so SurveyJS applies the decrypted answers.
       4. Read once with `_read_all_form_fields`.
@@ -120,7 +121,7 @@ def _batch_read_forms_via_tabs(context, form_items: list[dict],
             answer_flag = {"seen": False}
 
             def _on_response(resp, flag=answer_flag):
-                if "skrining-layanan" in resp.url and resp.status == 200:
+                if ssi.is_form_answer_fetch(resp.url) and resp.status == 200:
                     flag["seen"] = True
 
             try:

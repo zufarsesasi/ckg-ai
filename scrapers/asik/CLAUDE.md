@@ -54,6 +54,16 @@ CLI args → launch browser → login (CAPTCHA) → navigate to /ckg-pelayanan
 >   with the session's own keys from cookie `asik_web_ctk`. Calls must be
 >   `fetch`ed **from inside the page** — the same call via `context.request`
 >   got 403. A 401 is the session-expired path; other errors are `SsiError`.
+> - Form pages fetch the patient's answers via
+>   `POST form.kemkes.go.id/api/proxy/kes-screening/asik/screening/asik/form-get-one`
+>   (blank forms too), no longer `get/skrining-layanan`. Both answer gates (read
+>   here, write in `asik_sync`) use `ssi.is_form_answer_fetch`; with the old
+>   needle the sync refused every form and the read waited 6 s per form.
+> - Detail page (sync): a Nakes row is now `layanan | Status | Aksi` — the
+>   Diperiksa column / checkbox is gone, Input Data is enabled at once. Sync
+>   finds the Aksi cell as the row's last child, and the accordion label skips
+>   sibling rows (paket rows are direct siblings now).
+>   Tests: `../asik_sync/tests/test_nakes_rows.py`.
 > - Guard: a tab whose badge shows N > 0 while its list is empty raises
 >   `ASIK_LIST_UNREADABLE` (job FAILED) instead of an empty success —
 >   `_check_list_readable`. Tests: `tests/test_ssi.py`,

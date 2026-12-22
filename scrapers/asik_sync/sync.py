@@ -502,14 +502,16 @@ def _enumerate_forms(page: Page) -> list[dict]:
             }
             // Nakes: div.grid.grid-cols-5 rows whose anchor cell shows "Input Data"
             // (either as a real <button> or a <div class="cursor-not-allowed">).
-            // Nakes rows have exactly 4 children — col-span-2 layanan, Diperiksa,
-            // Status, Aksi. Match the Aksi cell (children[3]) text rather than
-            // any text in the row, so the header row ("Aksi") and stray
+            // The Aksi cell is the row's LAST child: since 2026-12-22 a row is
+            // col-span-2 layanan, Status, Aksi (seen live, BONANG I — the
+            // Diperiksa column and its checkbox are gone); before it was
+            // layanan, Diperiksa, Status, Aksi. Match that cell's text rather
+            // than any text in the row, so the header row ("Aksi") and stray
             // grid-cols-5 elsewhere on the page are excluded.
             const nakesRows = Array.from(document.querySelectorAll('div.grid.grid-cols-5'))
                 .filter(r => {
                     if (r.offsetParent === null) return false;
-                    const aksi = r.children[3];
+                    const aksi = r.lastElementChild;
                     if (!aksi) return false;
                     return /input\\s*data/i.test((aksi.innerText || '').trim());
                 });
@@ -520,10 +522,18 @@ def _enumerate_forms(page: Page) -> list[dict]:
             // parent label is its previousElementSibling's textContent. Capture
             // both so the section-index lookup can disambiguate paket slugs
             // that collide across multiple parent layanans.
+            // Sibling ROWS are skipped: since 2026-12-22 the paket rows are
+            // direct siblings (seen live, BONANG I), so the 2nd row's nearest
+            // previous sibling is the 1st row and its label read as the parent
+            // ("Pemeriksaan Penyakit Kusta" for Frambusia) — and the parent is
+            // the fallback section match, so a form could take another paket's
+            // values.
+            const isRowish = (e) => e.matches('div.grid.grid-cols-5') || !!e.querySelector('div.grid.grid-cols-5');
             const parentLabelOf = (row) => {
                 let p = row;
                 for (let i = 0; i < 8 && p; i++) {
-                    const prev = p.previousElementSibling;
+                    let prev = p.previousElementSibling;
+                    while (prev && isRowish(prev)) prev = prev.previousElementSibling;
                     if (prev && (prev.tagName === 'BUTTON' || prev.tagName === 'DIV')) {
                         const t = (prev.innerText || prev.textContent || '').trim();
                         if (t && t.length > 4 && t.length < 200) {
@@ -601,7 +611,7 @@ def _flip_diperiksa_toggle(page: Page, kind: str, idx: int) -> bool:
             const rows = Array.from(document.querySelectorAll('div.grid.grid-cols-5'))
                 .filter(r => {
                     if (r.offsetParent === null) return false;
-                    const aksi = r.children[3];
+                    const aksi = r.lastElementChild;
                     return aksi && /input\\s*data/i.test((aksi.innerText || '').trim());
                 });
             const row = rows[idx];
@@ -631,7 +641,7 @@ def _wait_input_data_button(page: Page, kind: str, idx: int, timeout_ms: int = 1
                 const rows = Array.from(document.querySelectorAll('div.grid.grid-cols-5'))
                     .filter(r => {
                         if (r.offsetParent === null) return false;
-                        const aksi = r.children[3];
+                        const aksi = r.lastElementChild;
                         return aksi && /input\\s*data/i.test((aksi.innerText || '').trim());
                     });
                 const row = rows[idx];
@@ -672,7 +682,7 @@ def _click_input_data(page: Page, kind: str, idx: int) -> bool:
             const rows = Array.from(document.querySelectorAll('div.grid.grid-cols-5'))
                 .filter(r => {
                     if (r.offsetParent === null) return false;
-                    const aksi = r.children[3];
+                    const aksi = r.lastElementChild;
                     return aksi && /input\\s*data/i.test((aksi.innerText || '').trim());
                 });
             const row = rows[idx];
@@ -700,7 +710,8 @@ def _wait_for_form_loaded(page: Page, timeout_ms: int = 20000) -> bool:
 
 # The form engine ships the patient's EXISTING answers in a separate XHR
 # (`.../cha-formbuilder/.../get/skrining-layanan`, AES ciphertext that SurveyJS
-# decrypts and applies). The question LABELS are already in the static HTML at
+# decrypts and applies; since 2026-12-22 it is `POST .../asik/form-get-one`,
+# fired for blank forms too — `ssi.is_form_answer_fetch` accepts both). The question LABELS are already in the static HTML at
 # DOMContentLoaded, so `_wait_for_form_loaded` returning True proves nothing
 # about the answers.
 #
@@ -765,9 +776,10 @@ class _AnswerGate:
     def _on_response(self, resp) -> None:
         try:
             url = resp.url
-            # `submit/<program_code>/skrining-layanan` (the WRITE endpoint) also
-            # contains the needle — only the read counts as "answers delivered".
-            if "skrining-layanan" not in url or "/submit/" in url:
+            # `form-get-one` since 2026-12-22 (`get/skrining-layanan` before);
+            # the WRITE endpoint `submit/<program_code>/skrining-layanan` is not
+            # "answers delivered" — see `ssi.is_form_answer_fetch`.
+            if not ssi.is_form_answer_fetch(url):
                 return
             self.observed += 1
             self.last_status = resp.status
@@ -1716,7 +1728,7 @@ def _process_form_inner(
             else "never requested"
         )
         record["error"] = (
-            "existing answers never arrived (get/skrining-layanan not seen in "
+            "existing answers never arrived (form answer fetch not seen in "
             f"{_ANSWER_XHR_TIMEOUT_MS} ms; {detail}) — refusing to fill or submit"
         )
         console.print(f"          [red]{record['error']}[/red]")

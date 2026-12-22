@@ -85,6 +85,18 @@ def local_date(value) -> str | None:
     return dt.date().isoformat()
 
 
+def is_form_answer_fetch(url: str) -> bool:
+    """True for the form page's request that delivers the patient's answers.
+
+    Since 2026-12-22 that is `POST form.kemkes.go.id/api/proxy/kes-screening/
+    asik/screening/asik/form-get-one` (fired for blank forms too); before it was
+    `.../cha-formbuilder/.../get/skrining-layanan`. The write endpoint
+    `submit/<program>/skrining-layanan` is not an answer fetch."""
+    if "form-get-one" in url:
+        return True
+    return "skrining-layanan" in url and "/submit/" not in url
+
+
 # ── HPKE (RFC 9180, base mode) ─────────────────────────────────────────────
 _KEM_SUITE = b"KEM" + (16).to_bytes(2, "big")
 _HPKE_SUITE = b"HPKE" + (16).to_bytes(2, "big") + (1).to_bytes(2, "big") + (3).to_bytes(2, "big")
