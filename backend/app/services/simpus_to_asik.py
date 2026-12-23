@@ -35,6 +35,7 @@ No LLM. No network. Pure dict-in dict-out.
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any
 
 from app.services.epus_to_asik import (
@@ -438,8 +439,57 @@ def _map_demografi(raw: dict, gender: str, years: int) -> tuple[str, dict[str, A
         out["Apakah Anda penyandang disabilitas?"] = "Penyandang disabilitas"
     if years >= 60:
         return "Demografi Lansia", out
-    return ("Demografi Dewasa Perempuan" if gender == "Perempuan"
-            else "Demografi Dewasa Laki-Laki"), out
+    if gender != "Perempuan":
+        return "Demografi Dewasa Laki-Laki", out
+    out["Apakah Anda sedang hamil?"] = "Ya" if _sedang_hamil(raw) else "Tidak"
+    return "Demografi Dewasa Perempuan", out
+
+
+# ICD-10 of a pregnancy still in progress: Z33 pregnant state, Z34/Z35
+# supervision of (high-risk) pregnancy, Z36 antenatal screening, O09 high-risk
+# supervision, O10–O48 conditions of pregnancy / maternal care for the fetus.
+# Not O00–O08 (pregnancy ended), O60–O92 (labour, delivery, puerperium) or
+# O94–O9A (may be puerperium).
+_ICD_HAMIL = ("Z33", "Z34", "Z35", "Z36", "O09",
+              *(f"O{n:02d}" for n in range(10, 49)))
+# A posyandu ibu-hamil visit still counts while usia_kehamilan (weeks) plus the
+# weeks since that visit is under this.
+_MAX_WEEKS_HAMIL = 42
+
+
+def _sedang_hamil(raw: dict) -> bool:
+    """"Apakah Anda sedang hamil?" (decided by Zufar 2026-12-23): Ya when
+    pemeriksaan.is_hamil = 1, else a pregnancy ICD on this visit, else a
+    posyandu ibu-hamil visit whose pregnancy is still running on the visit
+    date; otherwise Tidak (the fallback is "not pregnant")."""
+    if _code(_latest(raw.get("pemeriksaan")), "is_hamil") == "1":
+        return True
+    if _has_icd(_icd_codes(raw), _ICD_HAMIL):
+        return True
+    visit = _iso_date(raw.get("tanggal") or (raw.get("kunjungan") or {}).get("created_at"))
+    if visit is None:
+        return False
+    for kp in raw.get("posyandu") or []:
+        seen = _iso_date((kp or {}).get("tanggal"))
+        if seen is None or seen > visit:
+            continue
+        for r in (kp or {}).get("ibu_hamil") or []:
+            weeks = _num((r or {}).get("usia_kehamilan"))
+            if isinstance(weeks, (int, float)) and weeks > 0 and (
+                weeks + (visit - seen).days / 7 < _MAX_WEEKS_HAMIL
+            ):
+                return True
+    return False
+
+
+def _iso_date(v: Any) -> date | None:
+    m = re.match(r"^\s*(\d{4})-(\d{2})-(\d{2})", str(v or ""))
+    if not m:
+        return None
+    try:
+        return date(*(int(x) for x in m.groups()))
+    except ValueError:
+        return None
 
 
 def _map_telinga_mata(raw: dict, *, include_pupil: bool) -> dict[str, Any]:
@@ -971,6 +1021,7 @@ SIMPUS_BREADCRUMBS: dict[str, dict[str, str | None]] = {
        for f in ("Demografi Dewasa Laki-Laki", "Demografi Lansia")},
     "Demografi Dewasa Perempuan": {
         "Status Perkawinan": "pasien.status",
+        "Apakah Anda sedang hamil?": "pemeriksaan.is_hamil = 1 → diagnosa Z33–Z36/O09/O10–O48 → posyandu[].ibu_hamil[].usia_kehamilan (masih < 42 mgg) → else Tidak",
         "Apakah Anda penyandang disabilitas?": "catatan_medis.penyandang_cacat (1-6 only)",
     },
     **{f: {

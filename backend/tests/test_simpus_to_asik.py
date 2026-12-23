@@ -186,6 +186,64 @@ def test_disabilitas_only_from_nonzero_code():
         "Apakah Anda penyandang disabilitas?"] == "Penyandang disabilitas"
 
 
+def _hamil(raw) -> str | None:
+    return simpus_to_asik(raw)["Demografi Dewasa Perempuan"].get("Apakah Anda sedang hamil?")
+
+
+@pytest.mark.parametrize(("is_hamil", "expected"), [
+    (1, "Ya"), ("1", "Ya"), (0, "Tidak"), (None, "Tidak"),
+])
+def test_sedang_hamil_from_pemeriksaan_is_hamil(is_hamil, expected):
+    raw = _base()
+    raw["pemeriksaan"][0]["is_hamil"] = is_hamil
+    assert _hamil(raw) == expected
+
+
+def test_sedang_hamil_falls_back_to_tidak_without_any_source():
+    # No is_hamil column (older SIDAK-BE), no pregnancy ICD, no posyandu: Tidak.
+    assert _hamil(_base()) == "Tidak"
+
+
+@pytest.mark.parametrize(("kode", "expected"), [
+    ("Z34.0", "Ya"), ("Z33", "Ya"), ("Z36.9", "Ya"), ("O09.5", "Ya"), ("O24.4", "Ya"),
+    ("O48", "Ya"),
+    ("O80", "Tidak"), ("O86.4", "Tidak"), ("O03.9", "Tidak"), ("Z39.2", "Tidak"),
+    ("O99.0", "Tidak"),
+])
+def test_sedang_hamil_from_diagnosa_when_is_hamil_is_not_1(kode, expected):
+    raw = _base()
+    raw["pemeriksaan"][0]["is_hamil"] = 0
+    raw["diagnosa"] = [{"kode_diagnosa": "Z00.0"}, {"kode_diagnosa": kode}]
+    assert _hamil(raw) == expected
+
+
+@pytest.mark.parametrize(("seen", "weeks", "expected"), [
+    ("2026-12-01", 20, "Ya"),    # 20 + 3 weeks
+    ("2026-04-01", 3, "Ya"),     # 3 + ~37.9 weeks, still under 42
+    ("2026-02-01", 12, "Tidak"),  # 12 + ~45 weeks: delivered by now
+    ("2026-12-30", 20, "Tidak"),  # a posyandu visit AFTER this visit
+    ("2026-12-01", 0, "Tidak"),
+])
+def test_sedang_hamil_from_a_posyandu_pregnancy_still_running(seen, weeks, expected):
+    raw = _base()
+    raw["tanggal"] = "2026-12-22"
+    raw["posyandu"] = [{"tanggal": seen, "ibu_hamil": [{"usia_kehamilan": weeks}]}]
+    assert _hamil(raw) == expected
+
+
+def test_sedang_hamil_only_for_a_woman_under_60():
+    raw = _base(jk="L")
+    raw["pemeriksaan"][0]["is_hamil"] = 1
+    assert "Apakah Anda sedang hamil?" not in simpus_to_asik(raw)["Demografi Dewasa Laki-Laki"]
+    raw = _base(umur=65)
+    raw["pemeriksaan"][0]["is_hamil"] = 1
+    assert "Apakah Anda sedang hamil?" not in simpus_to_asik(raw)["Demografi Lansia"]
+    # The newest pemeriksaan row is the one in force.
+    raw = _base()
+    raw["pemeriksaan"] = [{"id": 47, "is_hamil": 0}, {"id": 46, "is_hamil": 1}]
+    assert _hamil(raw) == "Tidak"
+
+
 def test_age_from_birthdate_not_uncomputed_umur():
     raw = _base()
     raw["tanggal"] = "2026-12-14"

@@ -569,6 +569,12 @@ The merge (`backend/app/tasks/merge.py`) is **backend-deterministic**, not LLM-d
   Pinned by `tests/test_asik_defaults.py` and
   `scrapers/asik_sync/tests/test_no_default_fields.py`. Adding a question is a
   product decision, not a code change.
+  **"Apakah Anda sedang hamil?" is answered by the converter, never held**
+  (decided 2026-12-23): `simpus_to_asik._sedang_hamil` — `pemeriksaan.is_hamil`
+  = 1, else a pregnancy ICD (Z33–Z36, O09, O10–O48) on the visit, else a
+  posyandu ibu-hamil visit still under 42 weeks on the visit date → "Ya";
+  otherwise "Tidak". The "Tidak" fallback is Zufar's decision, not a runner
+  default — it is not a third entry in `ALLOWED_DEFAULT_LABELS`.
 - **A corrected SIMPUS visit is re-merged and re-synced** (decided
   2026-12-17, `app/tasks/simpus.py`): `simpus_visits.content_hash` = HMAC of
   the visit's `simpus_to_asik` conversion — NOT the raw item, whose
