@@ -676,6 +676,7 @@ def create_one_patient(
         f"[create] registering NIK {patient.nik} into ASIK "
         f"(exam date {patient.filter_date.isoformat()})",
     )
+    t_register = time.monotonic()
     out = _run_register(
         cfg=cfg,
         session_dir=session_dir,
@@ -686,6 +687,7 @@ def create_one_patient(
         cancel_key_str=cancel_key_str,
     )
     outcome = out.get("outcome") or "error"
+    register_s = time.monotonic() - t_register
     if out.get("login_exhausted"):
         # Breaker: count it; the caller (a batch) stops on this outcome.
         outcome = "login_exhausted"
@@ -706,7 +708,10 @@ def create_one_patient(
 
     if outcome != "created":
         reason = _REGISTER_FAIL_REASON.get(outcome) or out.get("error") or f"outcome {outcome}"
-        _log_line(redis_client, log_key, chan, f"[create] not created — {outcome}: {reason}")
+        _log_line(
+            redis_client, log_key, chan,
+            f"[create] not created — {outcome}: {reason} (daftar {register_s:.1f}s)",
+        )
         if outcome in skip.CREATE_BLOCK_OUTCOMES:
             # Same SIMPUS data → same answer: not retried until the visit changes.
             db.execute(
@@ -726,7 +731,7 @@ def create_one_patient(
     _log_line(
         redis_client, log_key, chan,
         f"[create] registered (ticket={out.get('ticket')} hadir={out.get('hadir')}) "
-        f"→ filling exam via sync",
+        f"in {register_s:.1f}s → filling exam via sync",
     )
     merged = simpus_to_asik(simpus)
     # No merge on this path: apply the merge's numeric bounds here, so an

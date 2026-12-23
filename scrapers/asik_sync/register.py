@@ -57,6 +57,7 @@ sys.path.insert(0, str(ASIK_DIR))
 
 # Parent-death watchdog: kill ourselves if the launching terminal closes.
 from _lifecycle import install as _install_lifecycle  # noqa: E402
+from helpers.timing import ts  # noqa: E402
 _install_lifecycle()
 
 from playwright.sync_api import sync_playwright, Page  # noqa: E402
@@ -1086,14 +1087,14 @@ def _step3_select_and_commit(page: Page, nik: str) -> str | None:
     """From step 2, advance to step 3, select our NIK's row, and click 'Daftarkan
     dengan NIK' (THE commit). Returns the success ticket. Raises before the final
     Daftarkan click if any stage is missing, so a failure never half-commits."""
-    console.print("[bold cyan]Step 10: Selanjutnya → List Data Individu[/bold cyan]")
+    console.print(f"{ts()} [bold cyan]Step 10: Selanjutnya → List Data Individu[/bold cyan]")
     if not _click_selanjutnya(page):
         raise RuntimeError("step-2 'Selanjutnya' (to step 3) not clickable")
     if not _wait_for_text(page, ["List Data Individu"], timeout_ms=15000):
         raise RuntimeError("step-3 'List Data Individu' not shown after Selanjutnya")
     page.wait_for_timeout(800)
 
-    console.print("[bold cyan]Step 11: Pilih matching individu[/bold cyan]")
+    console.print(f"{ts()} [bold cyan]Step 11: Pilih matching individu[/bold cyan]")
     picked = False
     try:
         row = page.locator("tr").filter(has_text=nik)
@@ -1109,7 +1110,7 @@ def _step3_select_and_commit(page: Page, nik: str) -> str | None:
         raise RuntimeError(f"step-3 'Pilih' for NIK {nik} not found")
     page.wait_for_timeout(1000)
 
-    console.print("[bold cyan]Step 12: Daftarkan dengan NIK (COMMIT)[/bold cyan]")
+    console.print(f"{ts()} [bold cyan]Step 12: Daftarkan dengan NIK (COMMIT)[/bold cyan]")
     if not _click_button_by_text(page, "Daftarkan dengan NIK"):
         raise RuntimeError("'Daftarkan dengan NIK' not clickable (row not selected?)")
     return _await_registered(page)
@@ -1137,7 +1138,7 @@ def _commit_registration(page: Page, nik: str) -> str | None:
     enabled "Daftarkan" is clicked — never "Daftarkan dengan NIK" / "Daftar Baru"."""
     if _visible_exact_text(page, "Selanjutnya"):
         return _step3_select_and_commit(page, nik)
-    console.print("[bold cyan]Step 10: Daftarkan (COMMIT)[/bold cyan]")
+    console.print(f"{ts()} [bold cyan]Step 10: Daftarkan (COMMIT)[/bold cyan]")
     if not _click_enabled_text(page, "Daftarkan"):
         raise RuntimeError("step-2 'Daftarkan' not clickable (still disabled — a field likely did not register)")
     return _await_registered(page)
@@ -1312,7 +1313,7 @@ def _register_flow(page: Page, base_url: str, reg: dict, dry_run_probe: bool):
     """Returns (outcome, served_detail, step2_dom, screenshot_path)."""
     nik = reg["nik"]
 
-    console.print("\n[bold cyan]Step 2: Open Cari/Daftarkan Individu[/bold cyan]")
+    console.print(f"\n{ts()} [bold cyan]Step 2: Open Cari/Daftarkan Individu[/bold cyan]")
     page.goto(base_url + REGISTER_PATH, wait_until="domcontentloaded")
     page.wait_for_timeout(2500)
     close_popups(page, silent=True)
@@ -1321,30 +1322,30 @@ def _register_flow(page: Page, base_url: str, reg: dict, dry_run_probe: bool):
 
     _wait_registration_page(page, base_url)
 
-    console.print("[bold cyan]Step 3: Daftar Baru → Formulir Pendaftaran[/bold cyan]")
+    console.print(f"{ts()} [bold cyan]Step 3: Daftar Baru → Formulir Pendaftaran[/bold cyan]")
     if not _click_button_by_text(page, "Daftar Baru"):
         raise RuntimeError("could not click 'Daftar Baru'")
     page.wait_for_timeout(1500)
     if not _wait_for_text(page, ["Formulir Pendaftaran", "Isi identitas", "Isi Identitas"], timeout_ms=15000):
         console.print("[yellow]'Formulir Pendaftaran' modal not confirmed by text — proceeding[/yellow]")
 
-    console.print("[bold cyan]Step 4: Fill identitas[/bold cyan]")
+    console.print(f"{ts()} [bold cyan]Step 4: Fill identitas[/bold cyan]")
     _fill_field(page, page.locator("#nik"), nik)                                   # NIK
     _fill_field(page, page.get_by_placeholder("Masukkan nama lengkap"), reg["nama"])   # Nama Lengkap
     _fill_field(page, page.get_by_placeholder("Masukkan nomor whatsapp"), reg["whatsapp"])  # No. Whatsapp
     _select_gender(page, reg["gender"])                                            # Jenis Kelamin
 
-    console.print("[bold cyan]Step 5: Tanggal Lahir (vue2-datepicker)[/bold cyan]")
+    console.print(f"{ts()} [bold cyan]Step 5: Tanggal Lahir (vue2-datepicker)[/bold cyan]")
     y, m, d = _parse_ymd(reg["dob"])
     _pick_dob(page, y, m, d)
 
-    console.print("[bold cyan]Step 6: Tanggal Pemeriksaan[/bold cyan]")
+    console.print(f"{ts()} [bold cyan]Step 6: Tanggal Pemeriksaan[/bold cyan]")
     pick = _pick_exam_date(page, reg["exam_date"])
     console.print(f"    picked exam day={pick.get('day')} quota={pick.get('quota')}")
 
     _maybe_skip_wali(page)
 
-    console.print("[bold cyan]Step 7: Selanjutnya[/bold cyan]")
+    console.print(f"{ts()} [bold cyan]Step 7: Selanjutnya[/bold cyan]")
     if not _click_selanjutnya(page):
         diag = page.evaluate(
             """() => {
@@ -1373,9 +1374,9 @@ def _register_flow(page: Page, base_url: str, reg: dict, dry_run_probe: bool):
         raise RuntimeError("'Selanjutnya' not clickable (still disabled — a field likely did not register)")
     page.wait_for_timeout(2500)
 
-    console.print("[bold cyan]Step 8: Read outcome[/bold cyan]")
+    console.print(f"{ts()} [bold cyan]Step 8: Read outcome[/bold cyan]")
     outcome, served_detail = _read_outcome(page)
-    console.print(f"    outcome = [bold]{outcome}[/bold]")
+    console.print(f"    {ts()} outcome = [bold]{outcome}[/bold]")
     if served_detail:
         console.print(f"    served: {served_detail[:200]}")
 
@@ -1385,7 +1386,7 @@ def _register_flow(page: Page, base_url: str, reg: dict, dry_run_probe: bool):
 
     if outcome == "would_create":
         if dry_run_probe:
-            console.print("[bold cyan]Step 9: Capture step-2 structure (dry-run probe) — NO commit[/bold cyan]")
+            console.print(f"{ts()} [bold cyan]Step 9: Capture step-2 structure (dry-run probe) — NO commit[/bold cyan]")
             step2_dom = _capture_step2(page)
             # Re-screenshot after the probe (dropdowns closed again).
             shot = _screenshot(page, nik) or shot
@@ -1399,7 +1400,7 @@ def _register_flow(page: Page, base_url: str, reg: dict, dry_run_probe: bool):
             step2 = reg.get("step2")
             if not step2:
                 raise RuntimeError("live mode requires reg.step2 (assembled step-2 values)")
-            console.print("[bold cyan]Step 9: Fill step-2 (Isi data pendukung)[/bold cyan]")
+            console.print(f"{ts()} [bold cyan]Step 9: Fill step-2 (Isi data pendukung)[/bold cyan]")
             _fill_step2(page, step2)
             shot = _screenshot(page, nik) or shot
             if not reg.get("commit"):

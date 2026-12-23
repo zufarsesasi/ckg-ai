@@ -17,6 +17,7 @@ from playwright.sync_api import Page
 from rich.console import Console
 
 from .constants import SCREENSHOT_DIR
+from .timing import ts
 
 console = Console()
 
@@ -69,14 +70,14 @@ def login(page: Page, base_url: str, credentials: dict, *,
     flow — covers the case where another device logged in and the server
     invalidated our session token.
     """
-    console.print("\n[bold cyan]Step 1: Login[/bold cyan]")
+    console.print(f"\n{ts()} [bold cyan]Step 1: Login[/bold cyan]")
 
     page.goto(f"{base_url}/ckg-pelayanan", wait_until="domcontentloaded")
     page.wait_for_timeout(2000)
 
     if "/login" not in page.url.lower() and "ckg" in page.url.lower():
         if verify_session(page.context, base_url):
-            console.print("  [green]Already logged in! (session reuse worked)[/green]")
+            console.print(f"  {ts()} [green]Already logged in! (session reuse worked)[/green]")
             return 0.0
         console.print("  [yellow]Restored session rejected by server — forcing fresh login[/yellow]")
         # Drop the dead session before re-login so /login flow starts clean.
@@ -129,7 +130,7 @@ def login(page: Page, base_url: str, credentials: dict, *,
         while time.time() - captcha_start < max_wait:
             if "/login" not in page.url.lower():
                 captcha_duration = time.time() - captcha_start
-                console.print("  [green]Login successful![/green]")
+                console.print(f"  {ts()} [green]Login successful![/green]")
                 page.wait_for_timeout(2000)
                 page.screenshot(path=str(SCREENSHOT_DIR / "02_after_login.png"))
                 return captcha_duration
@@ -248,7 +249,7 @@ def login(page: Page, base_url: str, credentials: dict, *,
         page.wait_for_timeout(3000)
 
         if "/login" not in page.url.lower():
-            console.print("  [green]Login successful![/green]")
+            console.print(f"  {ts()} [green]Login successful![/green]")
             page.wait_for_timeout(2000)
             page.screenshot(path=str(SCREENSHOT_DIR / "02_after_login.png"))
             return captcha_duration
@@ -292,7 +293,7 @@ def login(page: Page, base_url: str, credentials: dict, *,
 
 def navigate_to_pelayanan(page: Page, base_url: str):
     """Reach /ckg-pelayanan via direct navigation or sidebar click."""
-    console.print("\n[bold cyan]Step 2: Navigate to CKG Umum → Pelayanan[/bold cyan]")
+    console.print(f"\n{ts()} [bold cyan]Step 2: Navigate to CKG Umum → Pelayanan[/bold cyan]")
 
     if "/ckg-pelayanan" in page.url:
         console.print("  [green]Already on the Pelayanan page![/green]")

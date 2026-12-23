@@ -47,6 +47,7 @@ sys.path.insert(0, str(ASIK_DIR))
 
 # Parent-death watchdog: kill ourselves if the launching terminal closes.
 from _lifecycle import install as _install_lifecycle  # noqa: E402
+from helpers.timing import ts  # noqa: E402
 _install_lifecycle()
 
 from playwright.sync_api import sync_playwright, Page, TimeoutError as PWTimeout  # noqa: E402
@@ -462,7 +463,7 @@ def _start_pemeriksaan(page: Page) -> bool:
             if loc.count() and loc.first.is_visible():
                 loc.first.click(timeout=5000)
                 page.wait_for_timeout(2500)
-                console.print("    started exam (Mulai Pemeriksaan → Simpan) — Nakes forms unlocked")
+                console.print(f"    {ts()} started exam (Mulai Pemeriksaan → Simpan) — Nakes forms unlocked")
                 return True
         except Exception:
             continue
@@ -1561,7 +1562,7 @@ def _process_form_inner(
         return record
 
     console.print(
-        f"      [cyan]→ {kind}: {layanan} (matched={matched_slug}, {len(items)} fields"
+        f"      {ts()} [cyan]→ {kind}: {layanan} (matched={matched_slug}, {len(items)} fields"
         f"{', would_prune' if record['would_prune'] else ''})[/cyan]"
     )
 
@@ -1882,7 +1883,7 @@ def run(args) -> dict:
                         "shared ASIK session is not valid (session_mode=shared "
                         "never logs in — the batch bootstrap must refresh it)"
                     )
-                console.print("\n[bold cyan]Step 1: Login[/bold cyan]")
+                console.print(f"\n{ts()} [bold cyan]Step 1: Login[/bold cyan]")
                 console.print("  [green]Using the batch's shared session[/green]")
                 captcha_duration = 0.0
             else:
@@ -2080,7 +2081,7 @@ def run(args) -> dict:
                 console.print(f"  [yellow]{result['error']}[/yellow]")
                 return result
             console.print(
-                f"  [green]Patient found in: {patient_tab} "
+                f"  {ts()} [green]Patient found in: {patient_tab} "
                 f"(ASIK {row_years or ['?']} / ePus {epus_year})[/green]"
             )
 
@@ -2106,7 +2107,7 @@ def run(args) -> dict:
                     page.wait_for_timeout(1500)
 
             forms = _stamp_occurrences(_enumerate_forms(page))
-            console.print(f"  Detected {len(forms)} forms on detail page")
+            console.print(f"  {ts()} Detected {len(forms)} forms on detail page")
 
             # `forms` is the work list; `current_rows` is where those rows live
             # RIGHT NOW. They diverge as soon as a submit re-renders the page,
