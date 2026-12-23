@@ -39,6 +39,14 @@ migrations apply themselves when the backend container restarts.
    backfill / merge is pending or running, save its state and ASK the user:
    (a) kill it entirely, (b) kill + resume after rebuild, (c) wait for it to
    finish first, or (d) abort. Never silently kill running work.
+   **Exception — cron SYNC / CREATE batches drain themselves** (repo CLAUDE.md
+   §12.5): stopping `celery_worker` lets them finish the patients in progress
+   and hands the rest to the new worker, so a run at step `sync` / `create`
+   needs no kill/resume — just expect the stop to take up to a few minutes
+   (grace period 15 min). Say so in the inventory instead of asking. A scrape /
+   merge / other task is still waited for only up to 15 min, then killed.
+   Never shorten the stop (`-t`, `docker kill`) — a killed task is redelivered
+   only after 24 h and its cron run blocks that puskesmas' schedule.
 
 ## Environment facts (verify with preflight; update here if they drift)
 

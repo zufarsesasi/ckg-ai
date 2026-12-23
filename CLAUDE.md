@@ -747,6 +747,27 @@ first demakkab deploy, 2026-12-21). Celery formats its own. Read them with
   call site. No extra query just to enrich a log line (§5, §8).
 - Container logs vanish when a container is recreated (every deploy).
 
+### 12.5 A deploy drains the worker, it does not cut a batch
+
+(decided 2026-12-23) Stopping `celery_worker` (SIGTERM: `docker compose stop` /
+`up -d` recreate) sets a Redis flag (`app/core/worker_drain.py`, set in the
+`worker_shutting_down` handler, cleared by the next worker's `worker_ready`).
+The cron SYNC and CREATE batches check it **before each patient**: they finish
+the patients in progress, then `Task.replace` themselves with a task for the
+rest — same `link` / `link_error`, so the run advances only after its last
+patient, and the resumed task does not re-stamp `sync_total`. Celery waits for
+them; compose gives it `stop_grace_period: 15m`. Pinned by
+`tests/test_worker_drain.py`.
+
+- Only those two drain. A scrape / merge / single sync / manual create batch
+  still runs to the end within the grace period or is killed at 15 min.
+- A killed task's message only comes back after the broker's 24 h
+  `visibility_timeout`, and its cron run stays `running` (blocking that
+  puskesmas' next schedule) — so never `docker kill`, `stop -t <short>` or
+  shorten the grace period to speed a deploy up.
+- A new long-running per-patient loop must check `worker_drain.is_draining`
+  the same way, or it is cut mid-patient on every deploy.
+
 ## 13. Production is not a scratchpad
 
 The prod server (`simpus-app-prd`) runs the live app on **finite disk**. It has

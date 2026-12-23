@@ -107,6 +107,11 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
+    # Deploy drain (backend/app/core/worker_drain.py): on SIGTERM the cron
+    # SYNC / CREATE batches finish the patients in progress (one register + fill
+    # is ~3 min) and hand the rest to the next worker; Celery waits for them.
+    # Docker's default 10 s would kill them mid-patient instead.
+    stop_grace_period: 15m
     command: ["celery", "-A", "app.celery_app.celery_app", "worker", "--loglevel=info", "--concurrency=4"]
 
   # Beat is a singleton scheduler. Do NOT scale this service to >1 replica or

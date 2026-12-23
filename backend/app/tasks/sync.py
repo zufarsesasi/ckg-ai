@@ -22,6 +22,7 @@ from sqlalchemy.orm import load_only
 
 from app.celery_app import celery_app
 from app.config import settings
+from app.core import worker_drain
 from app.core.resource_sampler import ResourceSampler
 from app.crud import llm_log as llm_log_crud
 from app.crud import patient as patient_crud
@@ -845,8 +846,8 @@ def run_sync(self, job_id: str, headless: bool = True) -> None:
         db.close()
 
 
-@celery_app.task(name="sync.run_cron_batch")
-def run_cron_batch(cron_run_id: str) -> None:
+@celery_app.task(bind=True, name="sync.run_cron_batch")
+def run_cron_batch(self, cron_run_id: str, patient_ids: list[str] | None = None) -> None:
     """Cron SYNC step: push merged data into ASIK for every eligible patient of a
     (puskesmas, target_date), SEQUENTIALLY in one ASIK session (the session is
     reused across patients — one login, one account, no collision). Dispatched by
@@ -932,13 +933,20 @@ def run_cron_batch(cron_run_id: str) -> None:
         ]
         if sync_mode is CronSyncMode.NORMAL:
             conds.append(Patient.asik_synced_at.is_(None))
+        # `resume_ids`: this task replaced a batch a deploy drained
+        # (app/core/worker_drain.py) — only the patients it did not reach, still
+        # under the same eligibility, and the run keeps its original total.
+        resume_ids = patient_ids
+        if resume_ids is not None:
+            conds.append(Patient.id.in_([uuid.UUID(p) for p in resume_ids]))
         patient_ids = list(db.scalars(select(Patient.id).where(*conds)).all())
 
-        # Stamp the denominator before any job exists. SyncJobs are created
-        # lazily below, so a live "14/16 patients" needs this recorded up front —
-        # counting jobs alone would read 14/14 and look finished.
-        run.sync_total = len(patient_ids)
-        db.commit()
+        if resume_ids is None:
+            # Stamp the denominator before any job exists. SyncJobs are created
+            # lazily below, so a live "14/16 patients" needs this recorded up front —
+            # counting jobs alone would read 14/14 and look finished.
+            run.sync_total = len(patient_ids)
+            db.commit()
 
         cancel_key_str = cancel_key(cron_run_id)
         run_uuid = uuid.UUID(cron_run_id)
@@ -997,6 +1005,8 @@ def run_cron_batch(cron_run_id: str) -> None:
 
         def _run_one_threaded(pid) -> tuple[Any, str]:
             """Thread entry point: own DB session, own Redis client, own browser."""
+            if worker_drain.is_draining(redis_client):
+                return pid, "drained"  # not started: handed to the next worker
             session = SessionLocal()
             try:
                 return pid, _run_one(pid, "shared", session)
@@ -1030,12 +1040,16 @@ def run_cron_batch(cron_run_id: str) -> None:
         # Outcome per attempt (a requeued patient counts once per attempt); the
         # per-patient detail stays on its SyncJob row.
         tally: Counter[str] = Counter()
+        drained = False
         log.info(
             "sync batch start: run %s puskesmas %s target_date %s mode %s patients %d concurrency %d",
             cron_run_id, pk_id, target_date, sync_mode.value, len(patient_ids), concurrency,
         )
         while pending:
             if _is_cancelled(redis_client, cron_run_id):
+                break
+            if worker_drain.is_draining(redis_client):
+                drained = True
                 break
             # 1. Bootstrap: sequential, owns the profile, refreshes the session.
             bootstrap_id = pending.popleft()
@@ -1064,23 +1078,38 @@ def run_cron_batch(cron_run_id: str) -> None:
             round_size = min(len(pending), concurrency * _SYNC_ROUND_MULTIPLIER)
             chunk = [pending.popleft() for _ in range(round_size)]
             with ThreadPoolExecutor(max_workers=concurrency) as pool:
-                for pid, status in pool.map(_run_one_threaded, chunk):
-                    tally[status or "skipped"] += 1
-                    if status != "session_dead":
-                        continue
-                    if pid in requeued:
-                        # Already retried once behind a fresh login and still
-                        # dead → this is not a session problem. Drop it so the
-                        # batch cannot loop on one patient forever.
-                        log.warning("patient %s reported session_dead twice; giving up", pid)
-                        continue
-                    requeued.add(pid)
-                    pending.appendleft(pid)
+                results = list(pool.map(_run_one_threaded, chunk))
+            # Not started because of a drain → back to the queue, in order.
+            pending.extendleft(reversed([pid for pid, st in results if st == "drained"]))
+            for pid, status in results:
+                if status == "drained":
+                    continue
+                tally[status or "skipped"] += 1
+                if status != "session_dead":
+                    continue
+                if pid in requeued:
+                    # Already retried once behind a fresh login and still
+                    # dead → this is not a session problem. Drop it so the
+                    # batch cannot loop on one patient forever.
+                    log.warning("patient %s reported session_dead twice; giving up", pid)
+                    continue
+                requeued.add(pid)
+                pending.appendleft(pid)
             if _is_cancelled(redis_client, cron_run_id):
                 break
         log.info(
             "sync batch end: run %s puskesmas %s target_date %s tally %s not_attempted %d",
             cron_run_id, pk_id, target_date, dict(tally), len(pending),
         )
+        if drained and pending:
+            # Deploy drain: the replacement keeps this task's link / link_error,
+            # so the cron chain advances only when the LAST patient is done.
+            log.info(
+                "sync batch drained: run %s hands %d patients to the next worker",
+                cron_run_id, len(pending),
+            )
+            raise self.replace(run_cron_batch.si(
+                cron_run_id, patient_ids=[str(p) for p in pending],
+            ))
     finally:
         db.close()

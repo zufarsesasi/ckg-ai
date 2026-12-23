@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session, load_only
 
 from app.celery_app import celery_app
 from app.config import settings
+from app.core import worker_drain
 from app.core.security import decrypt_json
 from app.crud import puskesmas as puskesmas_crud
 from app.crud import simpus_visit as simpus_visit_crud
@@ -782,6 +783,7 @@ def create_batch(
     headless: bool = True,
     triggered_by_id: uuid.UUID | None = None,
     cron_run_id: uuid.UUID | None = None,
+    only_ids: list[uuid.UUID] | None = None,
 ) -> dict[str, Any]:
     """Register `epus_only + tandai_ckg` patients into ASIK, then fill — ONE SyncJob per
     patient (streamed to the sync-jobs log/history, exactly like a normal sync).
@@ -797,6 +799,10 @@ def create_batch(
     Each candidate runs through `create_one_patient` (register COMMIT → Konfirmasi Hadir →
     fill via `_execute_sync`), SEQUENTIALLY on the one shared ASIK session. Returns a tally
     + the created NIKs.
+
+    Cron batches stop for a deploy drain (app/core/worker_drain.py) before the next
+    patient and return its id and the rest as `drained_ids`; `only_ids` is how the
+    replacement task resumes them (same gates, and sync_total is not added again).
     """
     # cron cancel key lives in cron.py; import lazily to avoid an import cycle.
     from app.tasks.cron import cancel_key as _cron_cancel_key
@@ -873,6 +879,8 @@ def create_batch(
     # does not go through here.
     conds.append(~skip.has_same_year_asik())
     conds.append(Patient.asik_create_block.is_(None))
+    if only_ids is not None:
+        conds.append(Patient.id.in_(only_ids))
     patients = list(db.scalars(
         select(Patient)
         .options(load_only(
@@ -892,7 +900,7 @@ def create_batch(
     created_niks: list[str] = []
     blobs = simpus_visit_crud.blobs_for_patients(db, [p.id for p in patients])
     total = len(patients)
-    if cron_run_id is not None:
+    if cron_run_id is not None and only_ids is None:
         # The run page's "Isi dan daftarkan" row counts every SyncJob of the run
         # (sync AND create) against CronRun.sync_total, which the sync step
         # stamped with its own count only — add the patients this step will open
@@ -911,7 +919,12 @@ def create_batch(
     login_ok_recorded = False  # breaker: reset the failure counter at most once
     log.info("create start: puskesmas=%s (%s) candidates=%d", puskesmas.name, puskesmas_id, total)
 
+    drained_ids: list[uuid.UUID] = []
     for i, patient in enumerate(patients, start=1):
+        if cron_run_id is not None and worker_drain.is_draining(redis_client):
+            drained_ids = [p.id for p in patients[i - 1:]]
+            log.info("create: drain → %d patients handed to the next worker", len(drained_ids))
+            break
         nik = patient.nik
         simpus = _decrypt_visit(blobs.get(patient.id))
         if not simpus:
@@ -998,6 +1011,7 @@ def create_batch(
         "candidates": total,
         "tally": tally,
         "created_niks": created_niks,
+        "drained_ids": drained_ids,
     }
 
 
@@ -1033,8 +1047,8 @@ def run_create_batch(
         db.close()
 
 
-@celery_app.task(name="create.run_cron_batch")
-def run_create_cron_batch(cron_run_id: str) -> None:
+@celery_app.task(bind=True, name="create.run_cron_batch")
+def run_create_cron_batch(self, cron_run_id: str, patient_ids: list[str] | None = None) -> None:
     """Cron CREATE step: register this (puskesmas, target_date)'s epus_only + tandai_ckg
     patients into ASIK, then fill — SEQUENTIALLY in one ASIK session. Dispatched by
     cron.advance only when the parent config/backfill has create_new set (itself gated on
@@ -1054,8 +1068,16 @@ def run_create_cron_batch(cron_run_id: str) -> None:
         result = create_batch(
             db, run.puskesmas_id, target_date=run.target_date, limit=10_000,
             cron_run_id=run.id,
+            only_ids=None if patient_ids is None else [uuid.UUID(p) for p in patient_ids],
         )
         log.info("create.run_cron_batch: run=%s tally=%s", cron_run_id, result.get("tally"))
+        drained = result.get("drained_ids") or []
+        if drained:
+            # Deploy drain: the replacement keeps this task's link / link_error,
+            # so the cron chain advances only when the LAST patient is done.
+            raise self.replace(run_create_cron_batch.si(
+                cron_run_id, patient_ids=[str(p) for p in drained],
+            ))
     finally:
         db.close()
 
