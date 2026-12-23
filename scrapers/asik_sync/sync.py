@@ -37,6 +37,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 # Reuse asik helpers
 SYNC_DIR = Path(__file__).resolve().parent
@@ -596,6 +597,74 @@ def _resolve_current_row(rows: list[dict], target: dict) -> dict | None:
     matches = [r for r in rows if _form_identity(r) == key]
     occurrence = target.get("occurrence", 0)
     return matches[occurrence] if occurrence < len(matches) else None
+
+
+# How long a row that holds our data may be missing after a re-render before it
+# counts as gone. ASIK re-renders the list after a submit / Kembali in steps
+# (SSI loads), so an enumeration taken too early misses rows that are still
+# coming (BONANG I 2026-12-22: a Tekanan Darah row "vanished" that way).
+_ROW_SETTLE_MS = 5000
+
+
+def _missing_row(
+    page: Page, target: dict, rows: list[dict], merged_sections: dict,
+    settle_ms: int = _ROW_SETTLE_MS,
+) -> tuple[dict | None, list[dict], dict | None]:
+    """`target` is not among `rows`. Returns (row, fresh rows, record).
+
+    A form we have no data for is a skip whatever happened to its row: ASIK
+    removes some rows after a submit (Pemeriksaan Kadar CO goes once the
+    smoking answer is "Tidak"), and counting those as failed left the patient
+    unstamped, so every cron run re-synced it. A form we DO have data for is
+    re-enumerated until it is back; only a row still missing after
+    `settle_ms` fails (`row_vanished`, retried next run).
+    """
+    items, _ = _find_section(
+        merged_sections, target.get("layanan") or "", target.get("parent_layanan"),
+    )
+    if not items:
+        console.print(
+            f"      [dim]skip ({target.get('kind')}): {target.get('layanan')} "
+            f"(row gone after a re-render; no data for it)[/dim]"
+        )
+        return None, rows, _vanished_record(target, "skipped_no_section", None)
+    deadline = time.monotonic() + settle_ms / 1000
+    while time.monotonic() < deadline:
+        page.wait_for_timeout(500)
+        rows = _stamp_occurrences(_enumerate_forms(page))
+        row = _resolve_current_row(rows, target)
+        if row is not None:
+            console.print(
+                f"      [yellow]row came back after a re-render: "
+                f"{target.get('kind')}: {target.get('layanan')}[/yellow]"
+            )
+            return row, rows, None
+    console.print(
+        f"      [red]row vanished after a re-render: "
+        f"{target.get('kind')}: {target.get('layanan')}[/red]"
+    )
+    # Ids only (no screenshot: it would show the patient, and the job's
+    # screenshot dir is deleted with the job anyway).
+    error = (
+        f"row no longer present on the detail page ({len(rows)} rows after "
+        f"{settle_ms / 1000:.0f} s, page {urlparse(page.url).path})"
+    )
+    return None, rows, _vanished_record(target, "row_vanished", error)
+
+
+def _vanished_record(target: dict, status: str, error: str | None) -> dict:
+    return {
+        "layanan": target.get("layanan"),
+        "slug": _slugify_form(target.get("layanan") or ""),
+        "parent_layanan": target.get("parent_layanan"),
+        "kind": target.get("kind"),
+        "status": status,
+        "filled": 0,
+        "skipped": 0,
+        "submitted": False,
+        "defaults": [],
+        "error": error,
+    }
 
 
 def _flip_diperiksa_toggle(page: Page, kind: str, idx: int) -> bool:
@@ -1367,6 +1436,24 @@ def _normalize_slug(slug: str) -> str:
     return s
 
 
+def _find_section(
+    merged_sections: dict, layanan: str, parent_layanan: str | None,
+) -> tuple[list[dict], str | None]:
+    """Our items for a form row, and the slug they matched: the paket label
+    first, then the accordion's parent label (legacy flat data and the
+    asik_preview shape are keyed by it)."""
+    paket_slug = _slugify_form(layanan)
+    items = _match_section_items(merged_sections, paket_slug)
+    if items:
+        return items, paket_slug
+    if parent_layanan:
+        parent_slug = _slugify_form(parent_layanan)
+        items = _match_section_items(merged_sections, parent_slug)
+        if items:
+            return items, parent_slug
+    return [], None
+
+
 def _match_section_items(merged_sections: dict, form_slug: str) -> list[dict]:
     """Find items by slug, falling back to prefix + normalized + substring matches.
 
@@ -1514,18 +1601,13 @@ def _process_form_inner(
     # to parent so we catch legacy flat data and asik_preview shape.
     paket_slug = _slugify_form(layanan)
     parent_slug = _slugify_form(parent_layanan) if parent_layanan else None
-    items = _match_section_items(merged_sections, paket_slug)
-    matched_slug = paket_slug
-    if not items and parent_slug:
-        items = _match_section_items(merged_sections, parent_slug)
-        if items:
-            matched_slug = parent_slug
+    items, matched_slug = _find_section(merged_sections, layanan, parent_layanan)
     record = {
         "layanan": layanan,
         "slug": paket_slug,
         "parent_layanan": parent_layanan,
         "parent_slug": parent_slug,
-        "matched_slug": matched_slug if items else None,
+        "matched_slug": matched_slug,
         "kind": kind,
         "status": "skipped_no_section",
         "filled": 0,
@@ -2123,23 +2205,12 @@ def run(args) -> dict:
                     dom_dirty = False
                 row = _resolve_current_row(current_rows, f)
                 if row is None:
-                    console.print(
-                        f"      [red]row vanished after a re-render: "
-                        f"{f['kind']}: {f['layanan']}[/red]"
+                    row, current_rows, rec = _missing_row(
+                        page, f, current_rows, merged_sections,
                     )
-                    result["forms"].append({
-                        "layanan": f.get("layanan"),
-                        "slug": _slugify_form(f.get("layanan") or ""),
-                        "parent_layanan": f.get("parent_layanan"),
-                        "kind": f.get("kind"),
-                        "status": "row_vanished",
-                        "filled": 0,
-                        "skipped": 0,
-                        "submitted": False,
-                        "defaults": [],
-                        "error": "row no longer present on the detail page",
-                    })
-                    continue
+                    if rec is not None:
+                        result["forms"].append(rec)
+                        continue
                 if row["idx"] != f["idx"]:
                     # The exact bug this guard exists for: the row moved, so the
                     # enumerated ordinal now addresses a DIFFERENT form.
