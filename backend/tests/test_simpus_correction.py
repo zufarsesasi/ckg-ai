@@ -195,16 +195,22 @@ def test_corrected_visit_releases_a_create_block(db):
     nik = "3300000000000108"
     simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6)])
     db.execute(sa.update(Patient).where(Patient.puskesmas_id == pk, Patient.nik == nik)
-               .values(asik_create_block="dukcapil_invalid"))
+               .values(asik_create_block="already_served",
+                       asik_create_block_detail={"tempat": "X", "tanggal": "2026-08-10"}))
 
     def block():
         return db.scalar(select(Patient.asik_create_block).where(
             Patient.puskesmas_id == pk, Patient.nik == nik))
 
+    def detail():
+        return db.scalar(select(Patient.asik_create_block_detail).where(
+            Patient.puskesmas_id == pk, Patient.nik == nik))
+
     res = simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6, extra_field="x")])
     assert res["patients_create_retry"] == 0
-    assert block() == "dukcapil_invalid"
+    assert block() == "already_served"
 
     res = simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 60)])
     assert res["patients_create_retry"] == 1
     assert block() is None
+    assert detail() is None  # the stale "where/when" goes with the block

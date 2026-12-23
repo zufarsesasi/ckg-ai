@@ -102,6 +102,27 @@ def alasan_tanggal_lain(asik_date: date) -> str:
     )
 
 
+def alasan_sudah_dilayani(detail: dict | None) -> str:
+    """ALREADY_SERVED_REASON plus where / when ASIK says it happened (the
+    register-pre precheck's `asik_create_block_detail`), when known."""
+    detail = detail if isinstance(detail, dict) else {}
+    parts = []
+    if detail.get("layanan"):
+        parts.append(str(detail["layanan"]))
+    if detail.get("tempat"):
+        parts.append(f"di {detail['tempat']}")
+    try:
+        parts.append(f"pada {_tgl(date.fromisoformat(str(detail.get('tanggal'))[:10]))}")
+    except ValueError:
+        pass
+    if not parts:
+        return sfr.ALREADY_SERVED_REASON
+    return (
+        f"{sfr.ALREADY_SERVED_REASON[:-1]}: {' '.join(parts)}. CKG hanya sekali setahun,"
+        " jadi tidak didaftarkan lagi."
+    )
+
+
 def alasan_luar_jangkauan(days: int) -> str:
     return (
         f"Kunjungan lebih lama dari {days} hari terakhir, jadi tidak diproses jadwal harian."
@@ -291,7 +312,8 @@ def create_block(row, today: date, sched: Schedule) -> tuple[str, str] | None:
     has nothing to register from and skips it).
 
     ``row`` needs: match_status, asik_synced_at, has_simpus_data, epus_tandai_ckg,
-    filter_date, nik, birth_date, same_year_asik_date, asik_create_block, has_sync_job."""
+    filter_date, nik, birth_date, same_year_asik_date, asik_create_block,
+    asik_create_block_detail, has_sync_job."""
     if row.match_status != MatchStatus.EPUS_ONLY:
         return None
     if row.asik_synced_at is not None:
@@ -310,6 +332,8 @@ def create_block(row, today: date, sched: Schedule) -> tuple[str, str] | None:
         code = MENUNGGU_JADWAL
     if code == ADA_DI_ASIK_TANGGAL_LAIN:
         return code, alasan_tanggal_lain(row.same_year_asik_date)
+    if code == SUDAH_MENERIMA_LAYANAN:
+        return code, alasan_sudah_dilayani(row.asik_create_block_detail)
     return code, _ALASAN[code]
 
 

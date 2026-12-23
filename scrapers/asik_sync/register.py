@@ -73,6 +73,7 @@ from helpers import (  # noqa: E402
     close_popups,
     verify_session,
 )
+from helpers import ssi  # noqa: E402
 
 console = Console()
 
@@ -1307,6 +1308,73 @@ def _konfirmasi_hadir(
 
 
 # ---------------------------------------------------------------------------
+# Precheck: ask ASIK before filling anything (config `precheck`, decided 2026-12-23)
+# ---------------------------------------------------------------------------
+# "Selanjutnya" on step 1 posts the identity to `register-pre`; its answer is
+# what the page shows. Asked directly it costs ~0.2 s per patient instead of
+# ~84 s of typing per patient that ASIK then refuses (69 % of BONANG I's
+# attempts on 2026-12-23). Read-only: nothing is stored until `register-ckg`.
+# Verified live on 8 BONANG I patients whose register outcome was known.
+PRECHECK_PATH = "/api/pkg/ssi/register-pre"
+
+
+def _precheck_payload(item: dict) -> dict:
+    """The body the step-1 form sends, from a `register` identity block."""
+    return {
+        "nik": item["nik"],
+        "fullname": item["nama"],
+        "birth_date": item["dob"],
+        "gender": "PEREMPUAN" if item["gender"] == "Perempuan" else "LAKI-LAKI",
+        "phone_number": f"62{item['whatsapp']}",
+        "screening_date": item["exam_date"],
+        "wali": None,
+    }
+
+
+def _precheck_result(res: dict) -> dict:
+    """`{code, is_valid, served}` — never the name, NIK or other identity ASIK
+    echoes back. `served` = where / when / which service ASIK already has."""
+    data = res.get("data") if isinstance(res, dict) else None
+    data = data if isinstance(data, dict) else {}
+    out = {"code": data.get("validation_code"), "is_valid": data.get("is_valid"), "served": None}
+    alert = data.get("alert_detail")
+    if out["code"] == "ALREADY_SCREENED" and isinstance(alert, dict):
+        served = {
+            "tempat": alert.get("examining_health_centre"),
+            "tanggal": alert.get("screening_date"),
+            "layanan": alert.get("service_name"),
+        }
+        out["served"] = {k: v[:120] for k, v in served.items() if isinstance(v, str) and v.strip()}
+    return out
+
+
+def _precheck_flow(page: Page, base_url: str, items: list[dict]) -> dict:
+    """`{key: result}` for each item; an item whose call failed is left out, so
+    the backend registers it the normal way."""
+    console.print(f"\n{ts()} [bold cyan]Precheck: open Cari/Daftarkan Individu[/bold cyan]")
+    page.goto(base_url + REGISTER_PATH, wait_until="domcontentloaded")
+    page.wait_for_timeout(2500)
+    close_popups(page, silent=True)
+    _dismiss_consent_modal(page)
+    _wait_registration_page(page, base_url)
+    results: dict = {}
+    for i, item in enumerate(items, start=1):
+        try:
+            res = _precheck_result(ssi.post(page, PRECHECK_PATH, _precheck_payload(item)))
+        except ssi.SessionExpiredError:
+            if not results:
+                raise AsikSessionEnded("register-pre answered 401", before_fill=True)
+            console.print(f"{ts()} [yellow]precheck: session ended after {i - 1}/{len(items)}[/yellow]")
+            break
+        except Exception as exc:  # noqa: BLE001 - one failed call: that patient takes the normal flow
+            console.print(f"    {ts()} precheck {i}/{len(items)}: [yellow]{type(exc).__name__}[/yellow]")
+            continue
+        results[item["key"]] = res
+        console.print(f"    {ts()} precheck {i}/{len(items)}: {res['code']}")
+    return results
+
+
+# ---------------------------------------------------------------------------
 # The registration flow (step 1 + dry-run probe of step 2)
 # ---------------------------------------------------------------------------
 def _register_flow(page: Page, base_url: str, reg: dict, dry_run_probe: bool):
@@ -1429,8 +1497,9 @@ def run(args) -> dict:
     dry_run_probe = bool(cfg.get("dry_run_probe", False))
 
     reg = cfg.get("register") or {}
+    precheck_items = cfg.get("precheck")
     nik = reg.get("nik") or cfg.get("nik")
-    if not nik:
+    if not nik and precheck_items is None:
         raise ValueError("config.register.nik is required")
 
     OUTPUT_PATH = Path(args.output) if args.output else None
@@ -1469,6 +1538,16 @@ def run(args) -> dict:
             save_auth_state(context, page, base_url)
             result["captcha_seconds"] = round(captcha_duration or 0.0, 2)
 
+            if precheck_items is not None:
+                try:
+                    result["precheck"] = _precheck_flow(page, base_url, precheck_items)
+                except AsikSessionEnded as exc:
+                    console.print(f"[yellow]{exc} — logging in again (once)[/yellow]")
+                    login(page, base_url, cfg.get("credentials", {}), headless=headless, config=cfg)
+                    save_auth_state(context, page, base_url)
+                    result["precheck"] = _precheck_flow(page, base_url, precheck_items)
+                result["outcome"] = "precheck"
+                return result
             try:
                 outcome, served_detail, step2_dom, shot, extra = _register_flow(
                     page, base_url, reg, dry_run_probe

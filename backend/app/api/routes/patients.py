@@ -62,6 +62,7 @@ def _asik_status_cols() -> tuple:
     return (
         case((unsent_epus_only, skip.same_year_asik_date())).label("same_year_asik_date"),
         Patient.asik_create_block,
+        Patient.asik_create_block_detail,
         case((unsent_epus_only, skip.any_sync_job_exists(probe=True)), else_=false())
         .label("has_sync_job"),
         CronConfig.id.isnot(None).label("cfg_ada"),

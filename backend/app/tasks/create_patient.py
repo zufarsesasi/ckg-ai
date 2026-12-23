@@ -24,6 +24,7 @@ import tempfile
 import threading
 import time
 import uuid
+from collections import Counter
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -227,10 +228,29 @@ def _build_register_config(
     the assembled step-2 fill (from `_build_step2`) — supplied only on the LIVE
     path; the dry-run probe stops before step 2 and omits it.
     """
+    register = _register_identity(patient, simpus, exam_date)
+    if step2 is not None:
+        register["step2"] = step2
+    # commit=True enables register.py's live create path (step 3 "Daftarkan dengan
+    # NIK" = THE COMMIT → Konfirmasi Hadir). Only the create task sets this; the
+    # dry-run probe never does, so a probe can never write an ASIK record.
+    register["commit"] = bool(commit)
+    return {
+        **_runner_config(asik_creds, base_url, captcha_solver, headless),
+        # True = fill step-1, click Selanjutnya, read the guard, and STOP before
+        # any commit (Daftarkan dengan NIK). No ASIK record is created.
+        "dry_run_probe": dry_run_probe,
+        "register": register,
+    }
+
+
+def _register_identity(patient: Patient, simpus: dict, exam_date: date) -> dict[str, Any]:
+    """What step 1 of ASIK's registration form gets (and the register-pre
+    precheck sends). May raise ValueError for a malformed NIK."""
     birth_date, gender = _derive_from_nik(patient.nik)
     nama_raw = ((simpus or {}).get("pasien") or {}).get("nama_lengkap") or patient.nama
     whatsapp, _used_default = _whatsapp_from_simpus(simpus)
-    register: dict[str, Any] = {
+    return {
         "nik": patient.nik,
         "nama": _asik_nama(nama_raw),
         "dob": birth_date.isoformat(),
@@ -238,12 +258,11 @@ def _build_register_config(
         "whatsapp": whatsapp,
         "exam_date": exam_date.isoformat(),
     }
-    if step2 is not None:
-        register["step2"] = step2
-    # commit=True enables register.py's live create path (step 3 "Daftarkan dengan
-    # NIK" = THE COMMIT → Konfirmasi Hadir). Only the create task sets this; the
-    # dry-run probe never does, so a probe can never write an ASIK record.
-    register["commit"] = bool(commit)
+
+
+def _runner_config(
+    asik_creds: dict, base_url: str, captcha_solver: dict[str, Any], headless: bool,
+) -> dict[str, Any]:
     return {
         "base_url": base_url,
         "login_path": "/login",
@@ -261,11 +280,29 @@ def _build_register_config(
         # CAPTCHA solver mirrors the scrape/sync pipeline: LLM when configured,
         # manual fallback. A warm saved session skips CAPTCHA on the happy path.
         "captcha_solver": captcha_solver,
-        # True = fill step-1, click Selanjutnya, read the guard, and STOP before
-        # any commit (Daftarkan dengan NIK). No ASIK record is created.
-        "dry_run_probe": dry_run_probe,
-        "register": register,
     }
+
+
+# register-pre answers that settle the patient without opening the form
+# (register.py `precheck`, decided 2026-12-23). VALID or anything else → the
+# normal register flow, so a failed precheck never skips a patient.
+_PRECHECK_OUTCOME = {"ALREADY_SCREENED": "already_served", "INVALID_DATA": "dukcapil_invalid"}
+
+
+def _precheck_batch(
+    *, items: list[dict[str, Any]], asik_creds: dict, base_url: str,
+    captcha_solver: dict[str, Any], headless: bool, session_dir: Path,
+) -> dict[str, Any]:
+    """Ask ASIK's register-pre for every candidate in ONE runner (one login,
+    ~0.2 s each). Returns register.py's output: `precheck` = {patient id:
+    {code, is_valid, served}}, plus `login_exhausted` when the login gave up."""
+    cfg = {
+        **_runner_config(asik_creds, base_url, captcha_solver, headless),
+        "register": {},
+        "precheck": items,
+    }
+    timeout = max(1, int(settings.SYNC_SUBPROCESS_TIMEOUT_SECONDS))
+    return _run_register(cfg=cfg, session_dir=session_dir, timeout=timeout)
 
 
 def _read_register_output(out_path: Path) -> dict[str, Any]:
@@ -601,6 +638,7 @@ def create_one_patient(
     redis_client: "redis.Redis",
     cancel_key_str: str,
     celery_task_id: str = "",
+    precheck: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     """The ONE create+fill flow for a single SIMPUS-only patient, tracked on an EXISTING
     SyncJob (created by the caller — the manual route or the cron batch). Streams both
@@ -672,21 +710,31 @@ def create_one_patient(
 
     session_dir = _asik_session_dir(puskesmas.id)
     timeout = max(1, int(settings.SYNC_SUBPROCESS_TIMEOUT_SECONDS))
-    _log_line(
-        redis_client, log_key, chan,
-        f"[create] registering NIK {patient.nik} into ASIK "
-        f"(exam date {patient.filter_date.isoformat()})",
-    )
     t_register = time.monotonic()
-    out = _run_register(
-        cfg=cfg,
-        session_dir=session_dir,
-        timeout=timeout,
-        redis_client=redis_client,
-        log_key=log_key,
-        stream_chan=chan,
-        cancel_key_str=cancel_key_str,
-    )
+    pre_outcome = _PRECHECK_OUTCOME.get((precheck or {}).get("code"))
+    if pre_outcome is not None:
+        # ASIK already answered register-pre for this identity: the form would
+        # end on the same answer, so don't open it.
+        _log_line(
+            redis_client, log_key, chan,
+            f"[create] cek ASIK sebelum daftar (register-pre): {precheck['code']}",
+        )
+        out: dict[str, Any] = {"outcome": pre_outcome}
+    else:
+        _log_line(
+            redis_client, log_key, chan,
+            f"[create] registering NIK {patient.nik} into ASIK "
+            f"(exam date {patient.filter_date.isoformat()})",
+        )
+        out = _run_register(
+            cfg=cfg,
+            session_dir=session_dir,
+            timeout=timeout,
+            redis_client=redis_client,
+            log_key=log_key,
+            stream_chan=chan,
+            cancel_key_str=cancel_key_str,
+        )
     outcome = out.get("outcome") or "error"
     register_s = time.monotonic() - t_register
     if out.get("login_exhausted"):
@@ -715,10 +763,15 @@ def create_one_patient(
         )
         if outcome in skip.CREATE_BLOCK_OUTCOMES:
             # Same SIMPUS data → same answer: not retried until the visit changes.
+            served = (precheck or {}).get("served") if outcome == "already_served" else None
             db.execute(
                 update(Patient)
                 .where(Patient.id == patient.id, Patient.deleted_at.is_(None))
-                .values(asik_create_block=outcome, updated_at=func.now())
+                .values(
+                    asik_create_block=outcome,
+                    asik_create_block_detail=served or None,
+                    updated_at=func.now(),
+                )
             )
         sync_job_crud.mark_failed(db, job, f"{outcome}: {reason}"[:2000], datetime.now(UTC))
         try:
@@ -919,6 +972,40 @@ def create_batch(
     login_ok_recorded = False  # breaker: reset the failure counter at most once
     log.info("create start: puskesmas=%s (%s) candidates=%d", puskesmas.name, puskesmas_id, total)
 
+    # Ask ASIK first (register-pre, one runner for the whole batch): patients it
+    # already served or Dukcapil rejects are settled without opening the form.
+    visits = {p.id: _decrypt_visit(blobs.get(p.id)) for p in patients}
+    items = []
+    for p in patients:
+        if not visits[p.id] or _wali_block_reason(p.nik, p.birth_date, p.filter_date):
+            continue
+        try:
+            items.append({"key": str(p.id), **_register_identity(p, visits[p.id], p.filter_date)})
+        except ValueError:
+            continue  # create_one_patient reports it
+    prechecked: dict[str, Any] = {}
+    if items:
+        pre = _precheck_batch(
+            items=items, asik_creds=creds, base_url=base_url,
+            captcha_solver=captcha_solver, headless=headless,
+            session_dir=_asik_session_dir(puskesmas_id),
+        )
+        if pre.get("login_exhausted"):
+            # Same as a patient's exhausted login: count it, stop the batch.
+            log.error("create precheck: ASIK login exhausted for puskesmas %s → stop batch", puskesmas_id)
+            try:
+                breaker.record_login_exhausted(db, puskesmas_id)
+            except Exception as exc:
+                db.rollback()
+                log.warning("failed to record ASIK login failure: %s", exc)
+            patients = []
+        prechecked = pre.get("precheck") or {}
+        log.info(
+            "create precheck: puskesmas=%s asked=%d answered=%d codes=%s",
+            puskesmas_id, len(items), len(prechecked),
+            dict(Counter(str(r.get("code")) for r in prechecked.values())),
+        )
+
     drained_ids: list[uuid.UUID] = []
     for i, patient in enumerate(patients, start=1):
         if cron_run_id is not None and worker_drain.is_draining(redis_client):
@@ -926,7 +1013,7 @@ def create_batch(
             log.info("create: drain → %d patients handed to the next worker", len(drained_ids))
             break
         nik = patient.nik
-        simpus = _decrypt_visit(blobs.get(patient.id))
+        simpus = visits.get(patient.id)
         if not simpus:
             log.warning("create %d/%d NIK=%s: no SIMPUS visit", i, total, nik)
             tally["error"] += 1
@@ -974,6 +1061,7 @@ def create_batch(
                 headless=headless,
                 redis_client=redis_client,
                 cancel_key_str=cancel_key_str,
+                precheck=prechecked.get(str(patient.id)),
             )
         except Exception as exc:
             log.warning("create %d/%d NIK=%s: create_one_patient raised: %s", i, total, nik, exc)

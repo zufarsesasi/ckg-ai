@@ -47,7 +47,7 @@ def _row(**over):
         "match_status": MatchStatus.EPUS_ONLY, "asik_synced_at": None,
         "has_simpus_data": True, "epus_tandai_ckg": True, "filter_date": TODAY,
         "nik": ADULT_NIK, "birth_date": ADULT_BORN, "same_year_asik_date": None,
-        "asik_create_block": None, "has_sync_job": False,
+        "asik_create_block": None, "asik_create_block_detail": None, "has_sync_job": False,
     }
     vals.update(over)
     return SimpleNamespace(**vals)

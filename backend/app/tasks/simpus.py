@@ -134,7 +134,7 @@ def _release_create_block(db: Session, puskesmas_id: uuid.UUID, keys: set[tuple[
             Patient.asik_create_block.isnot(None),
             Patient.deleted_at.is_(None),
         )
-        .values(asik_create_block=None, updated_at=func.now())
+        .values(asik_create_block=None, asik_create_block_detail=None, updated_at=func.now())
         .execution_options(synchronize_session=False)
     ).rowcount or 0
 

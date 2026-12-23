@@ -662,6 +662,19 @@ Transient errors (`error`, a failed click) stay retried. Without this, the cron
 lookback re-registered the same patients every run (~80 s each, a failed job
 each — 17 of 32 BONANG I patients on 2026-12-22).
 
+**Ask ASIK before opening the form** (decided 2026-12-23): `create_batch` first
+sends every candidate's step-1 identity to ASIK's `register-pre` (the
+"Selanjutnya" validation, read-only — nothing is stored until `register-ckg`)
+in ONE runner (`register.py` config `precheck`, ~0.2 s each). `ALREADY_SCREENED`
+→ `already_served`, `INVALID_DATA` → `dukcapil_invalid`, settled without the
+~84 s form (69 % of BONANG I's attempts that day); `VALID`, any other code or no
+answer → the normal register flow, so a failed precheck never skips anyone.
+For `already_served` ASIK's `alert_detail` (health centre, screening date,
+service — never the name it echoes) goes to `patients.asik_create_block_detail`
+and into the petugas' reason ("…: CKG Umum di BONANG I pada 10/08/2026");
+cleared with the block. Pinned by `tests/test_create_precheck.py` and
+`scrapers/asik_sync/tests/test_precheck.py`.
+
 **ASIK allows one session per account** (measured 2026-12-22): a dead session
 still renders the page for ~1 s, then gets 401s and logs itself out to
 `/auth/login`. `register.py` therefore never trusts a visible "Daftar Baru"

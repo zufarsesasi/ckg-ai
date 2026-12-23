@@ -105,6 +105,13 @@ class Patient(UUIDPKMixin, TimestampMixin, SoftDeleteMixin, Base):
     # (app/tasks/simpus.py). NULL = not blocked. Values:
     # app/services/create_skip_reason.CREATE_BLOCK_OUTCOMES.
     asik_create_block: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # With already_served, what ASIK said it already has — {tempat, tanggal
+    # (YYYY-MM-DD), layanan}, from the register-pre precheck — so the petugas
+    # reads where and when the patient was served. NULL when unknown (the
+    # answer came from the full register flow); cleared with the block.
+    asik_create_block_detail: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True,
+    )
 
     puskesmas: Mapped["Puskesmas"] = relationship()
 
