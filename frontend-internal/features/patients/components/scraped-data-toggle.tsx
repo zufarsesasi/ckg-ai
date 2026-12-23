@@ -136,6 +136,7 @@ export function ScrapedDataToggle({
         patientId={patientId}
         fallbackName={fallbackName}
         fallbackNik={fallbackNik}
+        filterDate={decrypted.data.filter_date}
         rightSlot={toggle}
       />
     );

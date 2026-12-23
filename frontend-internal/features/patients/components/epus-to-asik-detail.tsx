@@ -17,11 +17,15 @@ export function EpusToAsikDetail({
   patientId,
   fallbackName,
   fallbackNik,
+  filterDate,
   rightSlot,
 }: {
   patientId: string;
   fallbackName: string;
   fallbackNik: string;
+  // The SIMPUS visit is paired to this row by (NIK, filter_date), so this is
+  // the visit's date in SIMPUS.
+  filterDate?: string;
   rightSlot?: React.ReactNode;
 }) {
   const { data, isLoading, error } = useAsikPreview(patientId, true);
@@ -90,6 +94,11 @@ export function EpusToAsikDetail({
               {fallbackNik && (
                 <div className="mt-1 font-mono text-[13px] tabular-nums text-[var(--muted-foreground)]">
                   NIK: {fallbackNik}
+                </div>
+              )}
+              {filterDate && (
+                <div className="mt-1 text-[13px] tabular-nums text-[var(--muted-foreground)]">
+                  Tanggal kunjungan SIMPUS: {filterDate}
                 </div>
               )}
               <p className="mt-3 max-w-prose text-[13px] leading-relaxed text-[var(--muted-foreground)]">

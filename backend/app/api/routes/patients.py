@@ -129,6 +129,8 @@ def _patient_list_stmt(
     min_age: int | None,
     max_age: int | None,
     implausible: bool | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> Select:
     stmt = select(
         Patient.id,
@@ -165,6 +167,10 @@ def _patient_list_stmt(
         )
     if filter_date is not None:
         stmt = stmt.where(Patient.filter_date == filter_date)
+    if date_from is not None:
+        stmt = stmt.where(Patient.filter_date >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(Patient.filter_date <= date_to)
     if merged is True:
         # Hits partial index ix_patients_merged_at (WHERE merged_at IS NOT NULL).
         stmt = stmt.where(Patient.merged_at.isnot(None))
@@ -190,6 +196,9 @@ def list_patients(
     puskesmas_id: uuid.UUID | None = Query(None),
     match_status: MatchStatus | None = Query(None),
     filter_date: date | None = Query(None),
+    # Visit-date range (inclusive), the list page's filter.
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
     q: str | None = Query(None, max_length=64),
     merged: bool | None = Query(None),
     min_age: int | None = Query(None, ge=0, le=150),
@@ -205,9 +214,14 @@ def list_patients(
             puskesmas_id = principal.puskesmas_id
         elif puskesmas_id != principal.puskesmas_id:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Forbidden")
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "date_from: tanggal awal tidak boleh setelah tanggal akhir",
+        )
     stmt = _patient_list_stmt(
         puskesmas_id, match_status, filter_date, q, merged, min_age, max_age,
-        implausible,
+        implausible, date_from, date_to,
     )
     items, total, pages = paginate_execute(db, stmt, params)
     today = skip.today_wib()

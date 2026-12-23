@@ -18,7 +18,8 @@ export type PatientListQuery = {
   q?: string;
   puskesmas_id?: string;
   match_status?: string;
-  filter_date?: string;
+  date_from?: string;
+  date_to?: string;
   merged?: boolean;
   min_age?: number;
   max_age?: number;

@@ -134,7 +134,8 @@ export function PatientList() {
   const page = usePatientsListStore((s) => s.page);
   const q = usePatientsListStore((s) => s.q);
   const puskesmasId = usePatientsListStore((s) => s.puskesmasId);
-  const filterDate = usePatientsListStore((s) => s.filterDate);
+  const dateFrom = usePatientsListStore((s) => s.dateFrom);
+  const dateTo = usePatientsListStore((s) => s.dateTo);
   const matchStatus = usePatientsListStore((s) => s.matchStatus);
   const merged = usePatientsListStore((s) => s.merged);
   const minAge = usePatientsListStore((s) => s.minAge);
@@ -144,7 +145,9 @@ export function PatientList() {
   const setPage = usePatientsListStore((s) => s.setPage);
   const setQ = usePatientsListStore((s) => s.setQ);
   const setPuskesmasId = usePatientsListStore((s) => s.setPuskesmasId);
-  const setFilterDate = usePatientsListStore((s) => s.setFilterDate);
+  const setDateFrom = usePatientsListStore((s) => s.setDateFrom);
+  const setDateTo = usePatientsListStore((s) => s.setDateTo);
+  const clearDates = usePatientsListStore((s) => s.clearDates);
   const setMatchStatus = usePatientsListStore((s) => s.setMatchStatus);
   const setMerged = usePatientsListStore((s) => s.setMerged);
   const setMinAge = usePatientsListStore((s) => s.setMinAge);
@@ -161,7 +164,8 @@ export function PatientList() {
       size: 20,
       q: debouncedQ.trim() || undefined,
       puskesmas_id: puskesmasId || undefined,
-      filter_date: filterDate || undefined,
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
       match_status: (matchStatus as MatchStatus) || undefined,
       merged:
         merged === "merged" ? true : merged === "unmerged" ? false : undefined,
@@ -173,7 +177,8 @@ export function PatientList() {
       page,
       debouncedQ,
       puskesmasId,
-      filterDate,
+      dateFrom,
+      dateTo,
       matchStatus,
       merged,
       debouncedMinAge,
@@ -201,21 +206,32 @@ export function PatientList() {
           />
         </div>
 
-        <div className="w-44 space-y-1.5">
+        <div className="space-y-1.5">
           <Label className="text-[13px] font-normal text-[var(--muted-foreground)]">Tanggal</Label>
-          <div className="flex gap-1">
+          <div className="flex items-center gap-1">
             <Input
               type="date"
-              value={filterDate}
-              onChange={(e) => setFilterDate(e.target.value)}
-              className="flex-1"
+              aria-label="Tanggal dari"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="w-40"
             />
-            {filterDate && (
+            <span className="text-[var(--muted-foreground)]">–</span>
+            <Input
+              type="date"
+              aria-label="Tanggal sampai"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="w-40"
+            />
+            {(dateFrom || dateTo) && (
               <Button
                 variant="ghost"
                 size="sm"
                 className="h-9 px-2 text-[var(--muted-foreground)]"
-                onClick={() => setFilterDate("")}
+                onClick={clearDates}
                 title="Hapus filter tanggal"
               >
                 ×

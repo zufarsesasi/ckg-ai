@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { AlertCircle, ArrowLeft, Ban } from "lucide-react";
+import { AlertCircle, ArrowLeft, Ban, User } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/common/page-header";
@@ -40,13 +40,9 @@ export default function SyncJobDetailPage() {
   return (
     <div className="space-y-6">
       <Button variant="ghost" size="sm" asChild className="h-8 -ml-2 px-2">
-        <Link
-          to={
-            job.data ? `/patients/${job.data.patient_id}` : "/patients"
-          }
-        >
+        <Link to="/sync-jobs">
           <ArrowLeft className="h-4 w-4" />
-          Kembali ke pasien
+          Kembali
         </Link>
       </Button>
 
@@ -58,15 +54,25 @@ export default function SyncJobDetailPage() {
             : "Memuat…"
         }
         actions={
-          cancellable ? (
-            <Button
-              variant="destructive"
-              onClick={handleCancel}
-              disabled={cancel.isPending}
-            >
-              <Ban className="h-4 w-4" />
-              Batalkan
-            </Button>
+          job.data ? (
+            <>
+              <Button variant="outline" asChild>
+                <Link to={`/patients/${job.data.patient_id}`}>
+                  <User className="h-4 w-4" />
+                  Lihat pasien
+                </Link>
+              </Button>
+              {cancellable && (
+                <Button
+                  variant="destructive"
+                  onClick={handleCancel}
+                  disabled={cancel.isPending}
+                >
+                  <Ban className="h-4 w-4" />
+                  Batalkan
+                </Button>
+              )}
+            </>
           ) : undefined
         }
       />
