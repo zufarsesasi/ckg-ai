@@ -49,6 +49,7 @@ from app.models.scrape_job import TriggererType
 from app.models.sync_job import SyncJob, SyncStatus
 from app.services import asik_login_breaker as breaker
 from app.services import create_skip_reason as skip
+from app.services import sync_failure_reason as sfr
 from app.services.create_skip_reason import derive_from_nik as _derive_from_nik
 from app.services.plausibility import clear_out_of_range
 from app.services.simpus_to_asik import (
@@ -84,7 +85,6 @@ _DEFAULT_WHATSAPP = "800000000"
 # ASIK step-2 "Isi data pendukung" defaults (field structure captured live —
 # documents/create-patient-asik/FINDINGS.md §Step2). ePus carries none of these
 # except a free-text address, so we default and log to asik_default_fills.
-_DEFAULT_STATUS_PERNIKAHAN = "Belum Menikah"
 _DEFAULT_DISABILITAS = "Tidak memiliki disabilitas"  # else "Memiliki disablilitas" (ASIK's typo)
 _DEFAULT_PEKERJAAN = "Lainnya"
 
@@ -166,7 +166,9 @@ def _build_step2(patient: Patient, simpus: dict, puskesmas: Puskesmas) -> dict[s
     required and we never guess a domicile.
 
     Sourcing (FINDINGS.md §Step2): Status Pernikahan + disabilitas read the SIMPUS
-    visit the same way `simpus_to_asik` does (default when SIMPUS lacks them);
+    visit the same way `simpus_to_asik` does. An empty status (or address) is
+    never defaulted — `skip.simpus_data_kurang` holds the patient first (decided
+    2026-12-28); disabilitas defaults to "Tidak memiliki disabilitas";
     Pekerjaan → always "Lainnya" (SIMPUS pekerjaan codes are not mapped); the
     Alamat cascade uses the puskesmas' configured Prov/Kota/Kec/Kel names;
     Detail Alamat = the SIMPUS address line (alamat, dusun, RT/RW).
@@ -178,10 +180,7 @@ def _build_step2(patient: Patient, simpus: dict, puskesmas: Puskesmas) -> dict[s
         return None
     simpus = simpus or {}
     pasien = simpus.get("pasien") or {}
-    status = (
-        _STATUS_KAWIN.get((_clean_text(pasien.get("status")) or "").lower())
-        or _DEFAULT_STATUS_PERNIKAHAN
-    )
+    status = _STATUS_KAWIN.get((_clean_text(pasien.get("status")) or "").lower())
     # catatan_medis.penyandang_cacat 1..6 = a disability type; 0 is also the unfilled
     # column default, so only 1..6 counts (same rule as simpus_to_asik).
     cacat = _code(_latest(simpus.get("catatan_medis")), "penyandang_cacat")
@@ -673,6 +672,19 @@ def create_one_patient(
         except Exception:
             pass
         return "needs_wali", "failed"
+
+    # Fields ASIK's registration requires and SIMPUS lacks (the pull already
+    # holds such rows; the manual route reaches here directly). Not defaulted.
+    kurang = skip.simpus_data_kurang(simpus)
+    if kurang:
+        msg = f"{sfr.SIMPUS_DATA_KURANG_MARKER} {', '.join(kurang)} kosong di SIMPUS"
+        _log_line(redis_client, log_key, chan, f"[create] {msg}")
+        sync_job_crud.mark_failed(db, job, msg, datetime.now(UTC))
+        try:
+            redis_client.publish(chan, "__failed__")
+        except Exception:
+            pass
+        return "simpus_data_kurang", "failed"
 
     step2 = _build_step2(patient, simpus, puskesmas)
     if step2 is None:

@@ -26,9 +26,11 @@ DAY = date(2026, 12, 14)
 NOW = datetime(2026, 12, 14, 20, 0, tzinfo=UTC)
 
 
-def _item(nik: str, bb: int, idk: int = 501, **extra) -> dict:
+def _item(nik: str, bb: int, idk: int = 501, pasien: dict | None = None, **extra) -> dict:
+    # A complete identity by default, so the SIMPUS data gate stays out of the way.
     return {"id_kunjungan": idk, "tanggal": DAY.isoformat(), "bb": bb,
-            "pasien": {"nik": nik, "nama_lengkap": "Uji"}, **extra}
+            "pasien": {"nik": nik, "nama_lengkap": "Uji", "alamat": "Jl. Uji",
+                       "status": "menikah", **(pasien or {})}, **extra}
 
 
 # ── hash (no DB) ────────────────────────────────────────────────────────────
@@ -214,3 +216,52 @@ def test_corrected_visit_releases_a_create_block(db):
     assert res["patients_create_retry"] == 1
     assert block() is None
     assert detail() is None  # the stale "where/when" goes with the block
+
+
+def _block(db, pk, nik):
+    return db.execute(select(Patient.asik_create_block, Patient.asik_create_block_detail).where(
+        Patient.puskesmas_id == pk, Patient.nik == nik)).one()
+
+
+def test_missing_address_or_status_holds_create_until_simpus_is_fixed(db):
+    # Decided 2026-12-28: ASIK's registration requires both; never defaulted.
+    pk = _pk(db)
+    nik = "3300000000000109"
+    res = simpus_mod.store_visits(db, pk, DAY, DAY, [
+        _item(nik, 6, pasien={"alamat": "", "status": None})])
+    assert res["patients_data_kurang"] == 1
+    assert _block(db, pk, nik) == ("simpus_data_kurang",
+                                   {"kurang": ["alamat", "status perkawinan"]})
+
+    # Only the status fixed: still held, for the address alone.
+    simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6, pasien={"alamat": ""})])
+    assert _block(db, pk, nik) == ("simpus_data_kurang", {"kurang": ["alamat"]})
+
+    # RT/RW alone is an address ASIK accepts.
+    res = simpus_mod.store_visits(db, pk, DAY, DAY, [
+        _item(nik, 6, pasien={"alamat": "", "rt": "003", "rw": "001"})])
+    assert res["patients_data_kurang"] == 0
+    assert _block(db, pk, nik) == (None, None)
+
+
+def test_data_gate_never_overwrites_a_register_answer(db):
+    pk = _pk(db)
+    nik = "3300000000000110"
+    simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6)])
+    db.execute(sa.update(Patient).where(Patient.puskesmas_id == pk, Patient.nik == nik)
+               .values(asik_create_block="already_served"))
+    # Same conversion (bb unchanged) → no release; the gap must not replace the answer.
+    simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6, pasien={"status": None})])
+    assert _block(db, pk, nik)[0] == "already_served"
+    # A complete visit never clears a register answer either.
+    simpus_mod.store_visits(db, pk, DAY, DAY, [_item(nik, 6)])
+    assert _block(db, pk, nik)[0] == "already_served"
+
+
+def test_newest_visit_of_the_day_decides(db):
+    # Same rule as the merge (highest id_kunjungan per NIK and day).
+    pk = _pk(db)
+    nik = "3300000000000111"
+    simpus_mod.store_visits(db, pk, DAY, DAY, [
+        _item(nik, 6, idk=1, pasien={"alamat": ""}), _item(nik, 6, idk=2)])
+    assert _block(db, pk, nik) == (None, None)

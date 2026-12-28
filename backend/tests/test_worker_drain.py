@@ -188,7 +188,7 @@ def test_create_batch_stops_before_the_next_patient_and_resumes(db, monkeypatch)
     monkeypatch.setattr(cp.puskesmas_crud, "get_cred_decrypted", lambda _p, _k: {"u": "x"})
     monkeypatch.setattr(cp, "_build_captcha_solver", lambda _db: None)
     monkeypatch.setattr(cp.simpus_visit_crud, "blobs_for_patients",
-                        lambda _db, ids: {i: encrypt_json({"x": 1}) for i in ids})
+                        lambda _db, ids: {i: encrypt_json({"pasien": {"alamat": "Jl. Uji", "status": "menikah"}}) for i in ids})
     done = []
 
     def one(_db, *, patient, **_k):
@@ -227,7 +227,7 @@ def test_create_batch_outside_cron_ignores_the_flag(db, monkeypatch):
     monkeypatch.setattr(cp.puskesmas_crud, "get_cred_decrypted", lambda _p, _k: {"u": "x"})
     monkeypatch.setattr(cp, "_build_captcha_solver", lambda _db: None)
     monkeypatch.setattr(cp.simpus_visit_crud, "blobs_for_patients",
-                        lambda _db, ids: {i: encrypt_json({"x": 1}) for i in ids})
+                        lambda _db, ids: {i: encrypt_json({"pasien": {"alamat": "Jl. Uji", "status": "menikah"}}) for i in ids})
     monkeypatch.setattr(cp, "create_one_patient", lambda *_a, **_k: ("created", "success"))
 
     result = cp.create_batch(db, pk.id, target_date=day, limit=10)
@@ -237,7 +237,7 @@ def test_create_batch_outside_cron_ignores_the_flag(db, monkeypatch):
 
 def _sync_fixture(db, monkeypatch, concurrency):
     pk, run = _puskesmas_and_run(db)
-    blob = encrypt_json({"x": 1})
+    blob = encrypt_json({"pasien": {"alamat": "Jl. Uji", "status": "menikah"}})
     ids = []
     for n in range(3):
         p = Patient(puskesmas_id=pk.id, nik=f"330000030180000{n}", nama="Uji",

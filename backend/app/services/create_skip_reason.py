@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import ColumnElement, exists, func, literal, select
@@ -25,6 +26,7 @@ from app.models.cron_config import CronSyncMode
 from app.models.patient import MatchStatus, Patient
 from app.models.sync_job import SyncJob
 from app.services import sync_failure_reason as sfr
+from app.services.simpus_to_asik import _STATUS_KAWIN, _clean_text, _map_identitas
 
 # ─────────────────────────── codes ───────────────────────────────────────────
 
@@ -37,6 +39,7 @@ PERLU_WALI_NIK = "perlu_wali_nik"
 ADA_DI_ASIK_TANGGAL_LAIN = "ada_di_asik_tanggal_lain"
 SUDAH_MENERIMA_LAYANAN = "sudah_menerima_layanan"
 DITOLAK_DUKCAPIL = "ditolak_dukcapil"
+DATA_SIMPUS_KURANG = "data_simpus_kurang"
 JADWAL_MATI = "jadwal_mati"
 ISI_ASIK_MATI = "isi_asik_mati"
 DAFTAR_BARU_MATI = "daftar_baru_mati"
@@ -120,6 +123,16 @@ def alasan_sudah_dilayani(detail: dict | None) -> str:
     return (
         f"{sfr.ALREADY_SERVED_REASON[:-1]}: {' '.join(parts)}. CKG hanya sekali setahun,"
         " jadi tidak didaftarkan lagi."
+    )
+
+
+def alasan_data_kurang(detail: dict | None) -> str:
+    kurang = (detail or {}).get("kurang") if isinstance(detail, dict) else None
+    fields = ", ".join(str(k) for k in kurang) if isinstance(kurang, list) and kurang else ""
+    what = f"{fields} pasien" if fields else "Data pasien"
+    return (
+        f"{what[0].upper()}{what[1:]} di SIMPUS kosong, padahal wajib saat pendaftaran ASIK."
+        " Lengkapi di SIMPUS; pasien didaftarkan pada jadwal berikutnya."
     )
 
 
@@ -222,6 +235,30 @@ def wali_block(nik: str, birth_date: date | None, exam_date: date) -> str | None
     return None
 
 
+# ─────────────────────────── SIMPUS data gate ─────────────────────────────────
+
+# Block value in patients.asik_create_block. Set and cleared by the SIMPUS pull
+# (app/tasks/simpus.py::_mark_simpus_data_gaps) from the visit itself — the
+# list reads it before any CREATE run, and a fixed visit is released by the
+# next pull. Not a register outcome: no ASIK call is made for it.
+SIMPUS_DATA_KURANG_BLOCK = "simpus_data_kurang"
+
+
+def simpus_data_kurang(visit: dict[str, Any] | None) -> list[str]:
+    """Fields ASIK's registration (step 2) requires that this SIMPUS visit
+    lacks, as petugas labels. Never default-filled (decided 2026-12-28): with
+    no address "Daftarkan" stays disabled (69 DEMAK I patients retried nightly,
+    2026-12-23..27); an empty status used to be sent as "Belum Menikah"."""
+    visit = visit or {}
+    pasien = visit.get("pasien") or {}
+    kurang = []
+    if not _map_identitas(visit).get("Alamat Domisili"):
+        kurang.append("alamat")
+    if not _STATUS_KAWIN.get((_clean_text(pasien.get("status")) or "").lower()):
+        kurang.append("status perkawinan")
+    return kurang
+
+
 # ─────────────────────────── shared SQL ──────────────────────────────────────
 
 
@@ -279,6 +316,12 @@ CREATE_BLOCK_OUTCOMES: dict[str, str] = {
     "already_served": SUDAH_MENERIMA_LAYANAN,
     "dukcapil_invalid": DITOLAK_DUKCAPIL,
 }
+# Every asik_create_block value → its list code (the register outcomes above,
+# plus the SIMPUS data gate the pull sets).
+_BLOCK_CODES: dict[str, str] = {
+    **CREATE_BLOCK_OUTCOMES,
+    SIMPUS_DATA_KURANG_BLOCK: DATA_SIMPUS_KURANG,
+}
 
 
 # ─────────────────────────── classifier ──────────────────────────────────────
@@ -334,6 +377,8 @@ def create_block(row, today: date, sched: Schedule) -> tuple[str, str] | None:
         return code, alasan_tanggal_lain(row.same_year_asik_date)
     if code == SUDAH_MENERIMA_LAYANAN:
         return code, alasan_sudah_dilayani(row.asik_create_block_detail)
+    if code == DATA_SIMPUS_KURANG:
+        return code, alasan_data_kurang(row.asik_create_block_detail)
     return code, _ALASAN[code]
 
 
@@ -347,7 +392,7 @@ def _patient_gate(row, today: date) -> str | None:
         return wali
     if row.same_year_asik_date is not None:
         return ADA_DI_ASIK_TANGGAL_LAIN
-    return CREATE_BLOCK_OUTCOMES.get(row.asik_create_block or "")
+    return _BLOCK_CODES.get(row.asik_create_block or "")
 
 
 def _schedule_gate(s: Schedule) -> str | None:

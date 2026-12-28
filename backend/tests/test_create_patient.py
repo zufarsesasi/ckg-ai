@@ -75,7 +75,9 @@ def test_build_step2_uses_cfg_names_and_simpus_detail():
     }, "catatan_medis": [{"id": 1, "penyandang_cacat": 0}]}
     s = _build_step2(None, simpus, pk)
     assert s["pekerjaan"] == "Lainnya"
-    assert s["status_pernikahan"] == "Belum Menikah"
+    # Empty status is never defaulted (decided 2026-12-28): the SIMPUS data gate
+    # holds such a patient before this runs.
+    assert s["status_pernikahan"] is None
     assert s["disabilitas"] == "Tidak memiliki disabilitas"
     assert s["alamat"] == {
         "provinsi": "Jawa Barat",

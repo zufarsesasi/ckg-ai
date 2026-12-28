@@ -73,6 +73,7 @@ def _code(row=None, sched=OPEN, today=TODAY):
     ({"same_year_asik_date": date(2026, 3, 1)}, skip.ADA_DI_ASIK_TANGGAL_LAIN),
     ({"asik_create_block": "already_served"}, skip.SUDAH_MENERIMA_LAYANAN),
     ({"asik_create_block": "dukcapil_invalid"}, skip.DITOLAK_DUKCAPIL),
+    ({"asik_create_block": "simpus_data_kurang"}, skip.DATA_SIMPUS_KURANG),
     ({"filter_date": TODAY - timedelta(days=3)}, skip.DI_LUAR_JANGKAUAN),
     # Out of the window after a failed attempt: the failure, not a backfill.
     ({"filter_date": TODAY - timedelta(days=3), "has_sync_job": True}, skip.GAGAL_DAFTAR),
@@ -169,11 +170,41 @@ def test_shared_sentences_are_the_sync_list_ones(code, error_message, shared):
 
 def test_every_code_has_a_sentence():
     computed = {skip.TERDAFTAR_MENUNGGU_BACA, skip.ADA_DI_ASIK_TANGGAL_LAIN,
-                skip.DI_LUAR_JANGKAUAN, skip.GAGAL_DAFTAR}
+                skip.DI_LUAR_JANGKAUAN, skip.GAGAL_DAFTAR, skip.DATA_SIMPUS_KURANG,
+                skip.SIMPUS_DATA_KURANG_BLOCK}
     assert set(skip.WALI_CODES) <= set(skip._ALASAN)
     codes = {v for k, v in vars(skip).items() if k.isupper() and isinstance(v, str)
              and k not in ("_NYALAKAN",)}
     assert codes - computed <= set(skip._ALASAN)
+
+
+# ───────────────────────────── SIMPUS data gate ──────────────────────────────
+
+
+@pytest.mark.parametrize("pasien,kurang", [
+    ({"alamat": "Jl. A", "status": "menikah"}, []),
+    ({"alamat": "", "rt": "003", "status": "belum_menikah"}, []),  # RT/RW alone is an address
+    ({"dusun": "Krajan", "status": "janda"}, []),
+    ({"alamat": " ", "status": "menikah"}, ["alamat"]),
+    ({"alamat": "Jl. A", "status": None}, ["status perkawinan"]),
+    ({"alamat": "Jl. A", "status": "cerai"}, ["status perkawinan"]),  # not an ASIK value
+    ({}, ["alamat", "status perkawinan"]),
+])
+def test_simpus_data_kurang(pasien, kurang):
+    assert skip.simpus_data_kurang({"pasien": pasien}) == kurang
+    assert skip.simpus_data_kurang(None) == ["alamat", "status perkawinan"]
+
+
+def test_data_kurang_reason_names_the_fields():
+    r = skip.create_block(_row(asik_create_block="simpus_data_kurang",
+                               asik_create_block_detail={"kurang": ["alamat", "status perkawinan"]}),
+                          TODAY, OPEN)
+    assert r == (skip.DATA_SIMPUS_KURANG, (
+        "Alamat, status perkawinan pasien di SIMPUS kosong, padahal wajib saat"
+        " pendaftaran ASIK. Lengkapi di SIMPUS; pasien didaftarkan pada jadwal berikutnya."))
+    assert skip.alasan_data_kurang(None).startswith("Data pasien di SIMPUS kosong")
+    assert failure_reason(SyncStatus.FAILED, "simpus_data_kurang: alamat kosong di SIMPUS", None) \
+        is sfr.SIMPUS_DATA_KURANG_REASON
 
 
 def test_wali_gate_is_shared_with_create_patient():
@@ -431,7 +462,8 @@ def test_register_answer_that_cannot_change_blocks_the_retry_db(
     monkeypatch.setattr(cp, "_run_register", lambda **_k: {"outcome": outcome})
 
     got, status = cp.create_one_patient(
-        db, job=job, patient=p, simpus={"x": 1}, puskesmas=pk, base_url="http://asik",
+        db, job=job, patient=p, simpus={"pasien": {"alamat": "Jl. Uji", "status": "menikah"}}, puskesmas=pk,
+            base_url="http://asik",
         creds={}, captcha_solver={}, headless=True, redis_client=object(),
         cancel_key_str="k",
     )

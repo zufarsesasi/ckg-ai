@@ -23,6 +23,7 @@ from app.services import create_skip_reason as skip
 from app.services import sync_failure_reason as sfr
 from app.tasks import create_patient as cp
 
+FULL = {"pasien": {"nama_lengkap": "Uji", "alamat": "Jl. Uji", "status": "menikah"}}
 SERVED = {"tempat": "BONANG I", "tanggal": "2026-08-10", "layanan": "CKG Umum"}
 
 
@@ -92,14 +93,14 @@ def batch(db, monkeypatch, tmp_path):
         db.add(p)
         db.flush()
         ids[label] = p.id
+    visits: dict = {}
     monkeypatch.setattr(cp.redis, "from_url", lambda *_a, **_k: FakeRedis())
     monkeypatch.setattr(cp.puskesmas_crud, "get_cred_decrypted", lambda _p, _k: {"email": "x"})
     monkeypatch.setattr(cp, "_build_captcha_solver", lambda _db: None)
     monkeypatch.setattr(cp, "_asik_session_dir", lambda _pk: tmp_path)
     monkeypatch.setattr(cp, "_build_step2", lambda *_a: {})
     monkeypatch.setattr(cp.simpus_visit_crud, "blobs_for_patients",
-                        lambda _db, pids: {i: encrypt_json({"pasien": {"nama_lengkap": "Uji"}})
-                                           for i in pids})
+                        lambda _db, pids: {i: encrypt_json(visits.get(i, FULL)) for i in pids})
     registered = []
 
     def fake_register(*, cfg, **_k):
@@ -107,7 +108,7 @@ def batch(db, monkeypatch, tmp_path):
         return {"outcome": "error", "error": "stub"}
 
     monkeypatch.setattr(cp, "_run_register", fake_register)
-    return pk, ids, registered, day
+    return pk, ids, registered, day, visits
 
 
 def _state(db, pid):
@@ -120,7 +121,7 @@ def _job_error(db, pid):
 
 
 def test_precheck_settles_served_and_invalid_without_the_form(db, monkeypatch, batch):
-    pk, ids, registered, day = batch
+    pk, ids, registered, day, _visits = batch
     asked = []
 
     def fake_precheck(*, items, **_k):
@@ -152,7 +153,7 @@ def test_precheck_settles_served_and_invalid_without_the_form(db, monkeypatch, b
 
 
 def test_no_precheck_answer_means_the_normal_flow_for_everyone(db, monkeypatch, batch):
-    pk, _ids, registered, day = batch
+    pk, _ids, registered, day, _visits = batch
     monkeypatch.setattr(cp, "_precheck_batch",
                         lambda **_k: {"outcome": "error", "error": "runner crashed"})
     cp.create_batch(db, pk.id, target_date=day, limit=10)
@@ -160,7 +161,7 @@ def test_no_precheck_answer_means_the_normal_flow_for_everyone(db, monkeypatch, 
 
 
 def test_exhausted_login_in_the_precheck_stops_the_batch(db, monkeypatch, batch):
-    pk, _ids, registered, day = batch
+    pk, _ids, registered, day, _visits = batch
     monkeypatch.setattr(cp, "_precheck_batch",
                         lambda **_k: {"outcome": "error", "login_exhausted": True})
     counted = []
@@ -168,3 +169,18 @@ def test_exhausted_login_in_the_precheck_stops_the_batch(db, monkeypatch, batch)
     cp.create_batch(db, pk.id, target_date=day, limit=10)
     assert registered == []  # no second login with the same credential
     assert counted == [pk.id]
+
+
+def test_a_visit_missing_required_identity_is_never_registered(db, monkeypatch, batch):
+    # Defense in depth: the SIMPUS pull normally holds these rows; one that
+    # slipped through (or the manual route) fails without opening ASIK's form,
+    # and nothing is defaulted ("Belum Menikah" was, until 2026-12-28).
+    pk, ids, registered, day, visits = batch
+    visits[ids["valid"]] = {"pasien": {"nama_lengkap": "Uji", "alamat": "", "status": None}}
+    monkeypatch.setattr(cp, "_precheck_batch", lambda **_k: {"outcome": "precheck", "precheck": {
+        str(i): {"code": "VALID", "is_valid": True, "served": None} for i in ids.values()}})
+    cp.create_batch(db, pk.id, target_date=day, limit=10)
+    assert "3300000303800003" not in registered
+    assert len(registered) == 3
+    assert sfr.failure_reason(SyncStatus.FAILED, _job_error(db, ids["valid"]), 0, None) \
+        is sfr.SIMPUS_DATA_KURANG_REASON

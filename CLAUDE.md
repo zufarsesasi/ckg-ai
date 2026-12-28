@@ -675,6 +675,18 @@ and into the petugas' reason ("…: CKG Umum di BONANG I pada 10/08/2026");
 cleared with the block. Pinned by `tests/test_create_precheck.py` and
 `scrapers/asik_sync/tests/test_precheck.py`.
 
+**A visit missing what ASIK's registration requires is held, never defaulted**
+(decided 2026-12-28): `create_skip_reason.simpus_data_kurang` — no address
+(`pasien.alamat` / dusun / RT-RW all empty: "Daftarkan" stays disabled; 69
+DEMAK I patients were retried every night, ~50 min/night, 2026-12-23..27) or
+no recognised `pasien.status` (was sent as "Belum Menikah"). The SIMPUS pull
+(`simpus._mark_simpus_data_gaps`, after `_release_create_block`) sets
+`asik_create_block = simpus_data_kurang` with `{"kurang": [...]}` and clears it
+once a pull sees the visit complete; it never overwrites a register answer.
+The list shows `data_simpus_kurang` naming the fields; `create_one_patient`
+refuses such a visit too (manual route). Pinned by `tests/test_simpus_correction.py`,
+`tests/test_create_skip_reason.py`, `tests/test_create_precheck.py`.
+
 **ASIK allows one session per account** (measured 2026-12-22): a dead session
 still renders the page for ~1 s, then gets 401s and logs itself out to
 `/auth/login`. `register.py` therefore never trusts a visible "Daftar Baru"

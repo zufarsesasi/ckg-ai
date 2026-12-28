@@ -692,7 +692,8 @@ def test_create_one_patient_reports_exhausted_login(monkeypatch):
         patient=SimpleNamespace(
             nik="3201014101900001", birth_date=date(1990, 1, 1), filter_date=date(2026, 12, 1),
         ),
-        simpus={}, puskesmas=pk, base_url="https://asik.example.id", creds={},
+        simpus={"pasien": {"alamat": "Jl. Uji", "status": "menikah"}},
+            puskesmas=pk, base_url="https://asik.example.id", creds={},
         captcha_solver={}, headless=True, redis_client=FakeRedis(), cancel_key_str="c",
     )
     assert out == ("login_exhausted", "failed")

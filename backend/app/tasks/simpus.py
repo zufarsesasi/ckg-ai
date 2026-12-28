@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select, tuple_, update
+from sqlalchemy import delete, func, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -139,6 +139,54 @@ def _release_create_block(db: Session, puskesmas_id: uuid.UUID, keys: set[tuple[
     ).rowcount or 0
 
 
+def _mark_simpus_data_gaps(
+    db: Session, puskesmas_id: uuid.UUID, rows: list[dict[str, Any]], items: list[dict[str, Any]],
+) -> int:
+    """Hold CREATE for visits missing a field ASIK's registration requires
+    (`skip.simpus_data_kurang`): asik_create_block = simpus_data_kurang with
+    {"kurang": [...]}, and release rows whose visit is now complete. Re-judged
+    on every pull, so it never needs the hash rule. Never overwrites a register
+    answer (already_served / dukcapil_invalid). One UPDATE per distinct gap set
+    (at most 3) plus one release — not per patient."""
+    # Imported here: create_skip_reason → sync_failure_reason imports this module.
+    from app.services import create_skip_reason as skip
+
+    best: dict[tuple[str, date], tuple[int, dict[str, Any]]] = {}
+    for r, it in zip(rows, items, strict=True):
+        k = (r["nik"], r["tanggal"])
+        if r["nik"] and (k not in best or r["id_kunjungan"] > best[k][0]):
+            best[k] = (r["id_kunjungan"], it)
+    gaps: dict[tuple[str, ...], list[tuple[str, date]]] = {}
+    complete: list[tuple[str, date]] = []
+    for k, (_idk, it) in best.items():
+        kurang = tuple(skip.simpus_data_kurang(it))
+        (gaps.setdefault(kurang, []) if kurang else complete).append(k)
+    base = (
+        Patient.puskesmas_id == puskesmas_id,
+        Patient.deleted_at.is_(None),
+    )
+    held = 0
+    for kurang, keys in gaps.items():
+        held += db.execute(
+            update(Patient)
+            .where(*base, tuple_(Patient.nik, Patient.filter_date).in_(keys),
+                   or_(Patient.asik_create_block.is_(None),
+                       Patient.asik_create_block == skip.SIMPUS_DATA_KURANG_BLOCK))
+            .values(asik_create_block=skip.SIMPUS_DATA_KURANG_BLOCK,
+                    asik_create_block_detail={"kurang": list(kurang)}, updated_at=func.now())
+            .execution_options(synchronize_session=False)
+        ).rowcount or 0
+    if complete:
+        db.execute(
+            update(Patient)
+            .where(*base, tuple_(Patient.nik, Patient.filter_date).in_(complete),
+                   Patient.asik_create_block == skip.SIMPUS_DATA_KURANG_BLOCK)
+            .values(asik_create_block=None, asik_create_block_detail=None, updated_at=func.now())
+            .execution_options(synchronize_session=False)
+        )
+    return held
+
+
 def _birth_date(item: dict[str, Any]) -> date | None:
     raw = ((item.get("pasien") or {}).get("tanggal_lahir") or "")[:10]
     try:
@@ -195,11 +243,14 @@ def store_visits(
     paired = simpus_visit_crud.sync_match(db, puskesmas_id, start=start, end=end)
     remerge = _reset_corrected(db, puskesmas_id, corrected)
     create_retry = _release_create_block(db, puskesmas_id, corrected)
+    # After the release: a corrected visit still missing a field is held again.
+    data_gaps = _mark_simpus_data_gaps(db, puskesmas_id, rows, items)
     db.commit()
     return {
         "stored": len(rows), "removed": removed or 0, "patients_created": created,
         "patients_pruned": pruned, "patients_resynced": paired,
         "patients_remerge": remerge, "patients_create_retry": create_retry,
+        "patients_data_kurang": data_gaps,
     }
 
 

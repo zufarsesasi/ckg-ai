@@ -34,6 +34,12 @@ DUKCAPIL_REASON = (
 )
 WALI_REASON = "Pasien perlu didaftarkan dengan data wali. Daftarkan manual di ASIK."
 NO_ALAMAT_REASON = "Alamat default pasien baru belum diisi. Isi di menu Jadwal Otomatis."
+# create_skip_reason.SIMPUS_DATA_KURANG_MARKER: a field ASIK's registration
+# requires is empty in SIMPUS (decided 2026-12-28).
+SIMPUS_DATA_KURANG_MARKER = "simpus_data_kurang:"
+SIMPUS_DATA_KURANG_REASON = (
+    "Data pasien di SIMPUS belum lengkap untuk pendaftaran ASIK. Lengkapi di SIMPUS."
+)
 # scrapers/asik_sync/register.py SESSION_ENDED_MSG (test-pinned). ASIK allows one
 # session per account: a login elsewhere ends CKG Bot's.
 SESSION_ENDED_MARKER = "ASIK session ended"
@@ -61,6 +67,7 @@ _RULES: tuple[tuple[str, str], ...] = _ACCOUNT_RULES + (
     ("dukcapil_invalid:", DUKCAPIL_REASON),
     ("wali flow not yet supported", WALI_REASON),
     ("no ASIK default alamat configured", NO_ALAMAT_REASON),
+    (SIMPUS_DATA_KURANG_MARKER, SIMPUS_DATA_KURANG_REASON),
     (SESSION_ENDED_MARKER, SESSION_ENDED_REASON),
 )
 
