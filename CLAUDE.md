@@ -687,6 +687,16 @@ The list shows `data_simpus_kurang` naming the fields; `create_one_patient`
 refuses such a visit too (manual route). Pinned by `tests/test_simpus_correction.py`,
 `tests/test_create_skip_reason.py`, `tests/test_create_precheck.py`.
 
+**A Nakes form we have data for is never silently dropped** (decided
+2026-12-31): on an exam the batch itself just started (create flow), ASIK
+sometimes loses every Nakes row — or its Input Data button — after the first
+submit until the page is loaded again. The runner reloads the detail page
+(`_row_after_reload`, at most `_MAX_DETAIL_RELOADS` per patient) before
+recording `row_vanished` / `no_button`, and both count as **failed**
+(`FORM_FAILED` in `app/tasks/sync.py`), so the patient is retried. `no_button`
+used to count as skipped and stamped 4 patients with unsent Nakes forms.
+`tests/test_sync_form_status.py` pins that every runner status counts exactly once.
+
 **ASIK allows one session per account** (measured 2026-12-22): a dead session
 still renders the page for ~1 s, then gets 401s and logs itself out to
 `/auth/login`. `register.py` therefore never trusts a visible "Daftar Baru"

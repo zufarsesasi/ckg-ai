@@ -119,6 +119,37 @@ def _calc_cost(tokens: int | None, rate: Decimal | None) -> Decimal | None:
 log = logging.getLogger(__name__)
 
 
+# These three sets decide `mark_synced`, so every status the runner can emit
+# must land in exactly one of them. A status in NONE of them is counted
+# nowhere, keeps `failed == 0`, and therefore stamps asik_synced_at on a patient
+# whose form was never pushed — it would never be retried. `toggle_failed` /
+# `toggle_no_button` were in that gap; they are retry-worthy, so they count as
+# failed. Pinned by tests/test_sync_form_status.py.
+# "would_submit" only appears in dry_run (fills + defaults verified, no Kirim).
+FORM_SUCCEEDED = frozenset({"submitted", "would_submit"})
+FORM_FAILED = frozenset({
+    "validation_error", "submit_unknown", "no_kirim_button",
+    "form_load_timeout",
+    # We reached the form but deliberately did not submit, because we could not
+    # prove ASIK's existing answers had loaded — filling then would overwrite
+    # real values with fabricated defaults.
+    "answers_unconfirmed",
+    # The row disappeared from the detail page between enumeration and
+    # processing, so its data was never pushed.
+    "row_vanished",
+    "toggle_failed", "toggle_no_button",
+    # A form we have data for whose Input Data button is missing (the runner
+    # reloads the page first). Counted as skipped until 2026-12-31, which
+    # stamped patients whose Nakes forms never reached ASIK (2026-12-29..30).
+    "no_button",
+})
+FORM_SKIPPED = frozenset({
+    "skipped_no_section", "skipped_no_real_data", "no_match", "incomplete_data",
+    # ASIK already holds every value this form would push.
+    "skipped_unchanged",
+})
+
+
 def _log_key(job_id: str) -> str:
     return f"sync:job:{job_id}:log"
 
@@ -537,33 +568,11 @@ def _execute_sync(
                 return "failed"
 
             forms = output.get("forms") or []
-            # These three sets decide `mark_synced` (below), so every status the
-            # runner can emit must land in exactly one of them. A status in NONE
-            # of them is counted nowhere, keeps `failed == 0`, and therefore
-            # stamps asik_synced_at on a patient whose form was never pushed —
-            # it would never be retried. `toggle_failed` / `toggle_no_button`
-            # were in that gap; they are retry-worthy, so they count as failed.
-            #
-            # "would_submit" only appears in dry_run (fills + defaults verified, no Kirim).
-            succeeded = sum(1 for f in forms if f.get("status") in ("submitted", "would_submit"))
-            failed = sum(1 for f in forms if f.get("status") in (
-                "validation_error", "submit_unknown", "no_kirim_button",
-                "form_load_timeout",
-                # We reached the form but deliberately did not submit, because we
-                # could not prove ASIK's existing answers had loaded — filling
-                # then would overwrite real values with fabricated defaults.
-                "answers_unconfirmed",
-                # The row disappeared from the detail page between enumeration
-                # and processing, so its data was never pushed.
-                "row_vanished",
-                "toggle_failed", "toggle_no_button",
-            ))
-            skipped = sum(1 for f in forms if f.get("status") in (
-                "skipped_no_section", "skipped_no_real_data", "no_match",
-                "no_button", "incomplete_data",
-                # ASIK already holds every value this form would push.
-                "skipped_unchanged",
-            ))
+            # FORM_SUCCEEDED / FORM_FAILED / FORM_SKIPPED decide `mark_synced`
+            # (below) — see their definition.
+            succeeded = sum(1 for f in forms if f.get("status") in FORM_SUCCEEDED)
+            failed = sum(1 for f in forms if f.get("status") in FORM_FAILED)
+            skipped = sum(1 for f in forms if f.get("status") in FORM_SKIPPED)
 
             notes_lines: list[str] = []
             if not output.get("patient_found"):

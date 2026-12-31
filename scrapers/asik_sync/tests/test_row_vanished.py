@@ -104,3 +104,51 @@ def test_the_parent_label_counts_as_our_data_too(page):
     ours = {_slugify_form(_GROUP): [{"field": "x", "value": "1"}]}
     _, _, rec = _missing_row(page, _target(_TD), [], ours, settle_ms=600)
     assert rec["status"] == "row_vanished"
+
+
+# ── reload before giving up (2026-12-31) ────────────────────────────────────
+# On an exam the batch just started, ASIK sometimes drops every Nakes row (or
+# its Input Data button) after the first submit, and they stay gone until the
+# page is loaded again.
+
+_DETAIL = "https://asik.test/ckg-pelayanan/detail/1"
+
+
+def _serve(page, versions):
+    """Serve `versions[n]` on the n-th load of _DETAIL (last one repeats)."""
+    loads = []
+
+    def handler(route):
+        html = versions[min(len(loads), len(versions) - 1)]
+        loads.append(1)
+        route.fulfill(status=200, content_type="text/html", body=html)
+
+    page.route(_DETAIL, handler)
+    page.goto(_DETAIL)
+    return loads
+
+
+def test_a_reload_brings_the_row_back(page):
+    from sync import _row_after_reload
+
+    loads = _serve(page, [_page_html([_CO]), _page_html([_CO, _TD])])
+    row, rows, rec = _row_after_reload(page, _DETAIL, _target(_TD), _OURS, settle_ms=600)
+    assert len(loads) == 2
+    assert rec is None
+    assert row["layanan"] == _TD
+    assert [r["layanan"] for r in rows] == [_CO, _TD]
+
+
+def test_still_gone_after_the_reload_is_row_vanished(page):
+    from sync import _row_after_reload
+
+    _serve(page, [_page_html([_CO])])
+    row, _rows, rec = _row_after_reload(page, _DETAIL, _target(_TD), _OURS, settle_ms=600)
+    assert row is None
+    assert rec["status"] == "row_vanished"
+
+
+def test_reloads_are_capped_per_patient():
+    import sync
+
+    assert 1 <= sync._MAX_DETAIL_RELOADS <= 3

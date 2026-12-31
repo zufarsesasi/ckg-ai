@@ -652,6 +652,37 @@ def _missing_row(
     return None, rows, _vanished_record(target, "row_vanished", error)
 
 
+# A row that holds our data and is gone (`row_vanished`) or shows no Input Data
+# button (`no_button`) after a submit's re-render: reload the detail page and
+# look again before giving up. Seen only on an exam the batch itself just
+# started (create flow, "Belum Pemeriksaan" → Mulai): 5 of 54 such patients on
+# 2026-12-30 lost every Nakes row after their first submit, 0 of 12 already
+# examined ones did. Capped per patient so a page that never recovers costs a
+# bounded time.
+_MAX_DETAIL_RELOADS = 3
+_RELOAD_SETTLE_MS = 2000
+
+
+def _row_after_reload(
+    page: Page, detail_url: str, target: dict, merged_sections: dict,
+    settle_ms: int = _ROW_SETTLE_MS,
+) -> tuple[dict | None, list[dict], dict | None]:
+    """Reload the detail page, then find `target` again — same contract as
+    `_missing_row` (row, fresh rows, record-if-still-gone)."""
+    console.print(
+        f"      {ts()} [yellow]reloading the detail page for "
+        f"{target.get('kind')}: {target.get('layanan')}[/yellow]"
+    )
+    page.goto(detail_url, wait_until="domcontentloaded", timeout=_NAV_TIMEOUT_MS)
+    page.wait_for_timeout(_RELOAD_SETTLE_MS)
+    close_popups(page, silent=True)
+    rows = _stamp_occurrences(_enumerate_forms(page))
+    row = _resolve_current_row(rows, target)
+    if row is not None:
+        return row, rows, None
+    return _missing_row(page, target, rows, merged_sections, settle_ms)
+
+
 def _vanished_record(target: dict, status: str, error: str | None) -> dict:
     return {
         "layanan": target.get("layanan"),
@@ -2198,27 +2229,10 @@ def run(args) -> dict:
             # so this costs ~7-12 extra DOM walks per patient, not 35.
             current_rows = forms
             dom_dirty = False
+            reloads = 0
 
-            for f in forms:
-                if dom_dirty:
-                    current_rows = _stamp_occurrences(_enumerate_forms(page))
-                    dom_dirty = False
-                row = _resolve_current_row(current_rows, f)
-                if row is None:
-                    row, current_rows, rec = _missing_row(
-                        page, f, current_rows, merged_sections,
-                    )
-                    if rec is not None:
-                        result["forms"].append(rec)
-                        continue
-                if row["idx"] != f["idx"]:
-                    # The exact bug this guard exists for: the row moved, so the
-                    # enumerated ordinal now addresses a DIFFERENT form.
-                    console.print(
-                        f"      [yellow]row index drifted {f['idx']} → {row['idx']} "
-                        f"for {f['kind']}: {f['layanan']}[/yellow]"
-                    )
-                rec = _process_form(
+            def _run_form(row: dict) -> dict:
+                return _process_form(
                     page,
                     base_url=base_url,
                     kind=row["kind"],
@@ -2233,6 +2247,39 @@ def run(args) -> dict:
                     prune_unchanged=prune_unchanged,
                     no_default=no_default,
                 )
+
+            for f in forms:
+                if dom_dirty:
+                    current_rows = _stamp_occurrences(_enumerate_forms(page))
+                    dom_dirty = False
+                row = _resolve_current_row(current_rows, f)
+                if row is None:
+                    row, current_rows, rec = _missing_row(
+                        page, f, current_rows, merged_sections,
+                    )
+                    if rec is not None and rec["status"] == "row_vanished" \
+                            and reloads < _MAX_DETAIL_RELOADS:
+                        reloads += 1
+                        row, current_rows, rec = _row_after_reload(
+                            page, detail_url, f, merged_sections,
+                        )
+                    if rec is not None:
+                        result["forms"].append(rec)
+                        continue
+                if row["idx"] != f["idx"]:
+                    # The exact bug this guard exists for: the row moved, so the
+                    # enumerated ordinal now addresses a DIFFERENT form.
+                    console.print(
+                        f"      [yellow]row index drifted {f['idx']} → {row['idx']} "
+                        f"for {f['kind']}: {f['layanan']}[/yellow]"
+                    )
+                rec = _run_form(row)
+                if rec.get("status") == "no_button" and reloads < _MAX_DETAIL_RELOADS:
+                    reloads += 1
+                    row, current_rows, gone = _row_after_reload(
+                        page, detail_url, f, merged_sections,
+                    )
+                    rec = gone if gone is not None else _run_form(row)
                 result["forms"].append(rec)
                 # After submit / back, ensure we are on detail page; some forms
                 # cause the redirect to drop the modal-cleared state, so always
